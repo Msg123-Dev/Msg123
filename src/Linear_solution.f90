@@ -3,7 +3,7 @@ module linear_solution
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE, DINFI, UROUND
   use types_module, only: kryl_set, amgt_set, matrix_set
-  use utility_module, only: sum_block, st_mpi, add_sum_block
+  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block
   use initial_module, only: st_ctrl
   use prep_calculation, only: st_time
   use check_simulation, only: check_insol
@@ -21,6 +21,7 @@ module linear_solution
   ! -- local
   real(DP), parameter :: DIVERGE_RATIO = 1.00E+03_DP
   real(DP) :: bnorm, rnorm
+  real(DP), allocatable :: dmat_color(:), lmat_color(:), umat_color(:), d_color(:), z_color(:)
 
   contains
 
@@ -31,9 +32,9 @@ module linear_solution
     ! -- module
     ! -- inout
     type(kryl_set), intent(inout) :: st_kryl
-    type(matrix_set), intent(in) :: st_matrix
+    type(matrix_set), intent(inout) :: st_matrix
     ! -- local
-    integer(I4) :: i
+    integer(I4) :: i, cell_num
     !-------------------------------------------------------------------------------------------
     allocate(st_kryl%resi(st_matrix%nreg_num))
     allocate(st_kryl%d(st_matrix%nreg_num), st_kryl%z(st_matrix%nreg_num),&
@@ -50,6 +51,17 @@ module linear_solution
       st_kryl%rs(i) = DZERO ; st_kryl%t(i) = DZERO ; st_kryl%x_rmin(i) = DZERO
     end do
     !$omp end parallel do
+    if (st_ctrl%dilu_type == 1) then
+      cell_num = st_matrix%crs_index(1)%unknow
+      ! -- Make multicolor order of cell columns (color_order)
+        call make_color_order(cell_num, st_matrix%crs_index(1)%offind,&
+                              st_matrix%crs_index(1)%offrow, st_matrix%dir_conn, st_matrix)
+      ! -- Make multicolor pattern of the lower and upper parts (color_pattern)
+        call make_color_pattern(cell_num, st_matrix%crs_index(1)%offind,&
+                                st_matrix%crs_index(1)%offrow, st_matrix)
+      allocate(dmat_color(cell_num), d_color(cell_num), z_color(cell_num))
+      allocate(lmat_color(st_matrix%low_ind(cell_num)), umat_color(st_matrix%upp_ind(cell_num)))
+    end if
 
   end subroutine allocate_krylov
 
@@ -190,11 +202,17 @@ module linear_solution
                            st_kryl%d)
       end if
 #else
-      ! -- Preconditon incomplete lu diagonal (dilu)
-        call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
-                         st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
-                         st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
-                         st_kryl%d)
+      if (st_ctrl%dilu_type == 1) then
+        ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
+          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
+                                 st_matrix%array_var(level)%lumat, st_matrix)
+      else
+        ! -- Preconditon incomplete lu diagonal (dilu)
+          call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
+                           st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
+                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+                           st_kryl%d)
+      end if
 #endif
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
@@ -227,10 +245,15 @@ module linear_solution
                            st_matrix%array_var(level)%lumat, st_kryl%z)
         end if
 #else
-        ! -- Solve ilu factorization (ilu)
-          call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                         st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
-                         st_matrix%array_var(level)%lumat, st_kryl%z)
+        if (st_ctrl%dilu_type == 1) then
+          ! -- Solve multicolor ilu factorization (color_ilu)
+            call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
+        else
+          ! -- Solve ilu factorization (ilu)
+            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
+                           st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
+                           st_matrix%array_var(level)%lumat, st_kryl%z)
+        end if
 #endif
       else if (st_ctrl%precon_type == 1) then
         ! -- Loop cycle for amg (amg)
@@ -442,11 +465,17 @@ module linear_solution
                            st_kryl%d)
       end if
 #else
-      ! -- Preconditon incomplete lu diagonal (dilu)
-        call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
-                         st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
-                         st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
-                         st_kryl%d)
+      if (st_ctrl%dilu_type == 1) then
+        ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
+          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
+                                 st_matrix%array_var(level)%lumat, st_matrix)
+      else
+        ! -- Preconditon incomplete lu diagonal (dilu)
+          call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
+                           st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
+                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+                           st_kryl%d)
+      end if
 #endif
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
@@ -528,10 +557,15 @@ module linear_solution
                            st_matrix%array_var(level)%lumat, st_kryl%z)
         end if
 #else
-        ! -- Solve ilu factorization (ilu)
-          call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                         st_matrix%crs_index(level)%offrow, st_kryl%p, st_kryl%d,&
-                         st_matrix%array_var(level)%lumat, st_kryl%z)
+        if (st_ctrl%dilu_type == 1) then
+          ! -- Solve multicolor ilu factorization (color_ilu)
+            call solve_color_ilu(d_size, st_kryl%p, st_kryl%z, st_matrix)
+        else
+          ! -- Solve ilu factorization (ilu)
+            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
+                           st_matrix%crs_index(level)%offrow, st_kryl%p, st_kryl%d,&
+                           st_matrix%array_var(level)%lumat, st_kryl%z)
+        end if
 #endif
       else if (st_ctrl%precon_type == 1) then
         ! -- Loop cycle for amg (amg)
@@ -632,10 +666,15 @@ module linear_solution
                              st_matrix%array_var(level)%lumat, st_kryl%z)
           end if
 #else
-          ! -- Solve ilu factorization (ilu)
-            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
-                           st_matrix%array_var(level)%lumat, st_kryl%z)
+          if (st_ctrl%dilu_type == 1) then
+            ! -- Solve multicolor ilu factorization (color_ilu)
+              call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
+          else
+            ! -- Solve ilu factorization (ilu)
+              call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
+                             st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
+                             st_matrix%array_var(level)%lumat, st_kryl%z)
+          end if
 #endif
         else if (st_ctrl%precon_type == 1) then
         ! -- Loop cycle for amg (amg)
@@ -1194,6 +1233,393 @@ module linear_solution
 !    !$omp end parallel do
 
   end subroutine solve_ilu
+
+  subroutine make_color_order(npre, offind, offrow, dir_conn, st_matrix)
+  !*********************************************************************************************
+  ! make_color_order -- Make multicolor order of cell columns
+  !*********************************************************************************************
+    ! -- modules
+    use utility_module, only: write_logf
+
+    ! -- inout
+    integer(I4), intent(in) :: npre
+    integer(I4), intent(in) :: offind(0:), offrow(:), dir_conn(:)
+    type(matrix_set), intent(inout) :: st_matrix
+    ! -- local
+    integer(I4) :: i, j, k, h, g, c, p, q, adj_num, column_num, level_num, start, deg_min
+    integer(I4) :: done_num, head, tail, cmin, cmax
+    integer(I4), allocatable :: up_cell(:), down_cell(:), cell_column(:), column_top(:)
+    integer(I4), allocatable :: list_ind(:), cell_list(:), column_color(:), column_order(:)
+    integer(I4), allocatable :: column_level(:), column_queue(:), column_mark(:)
+    integer(I4), allocatable :: adj_ind(:), adj_column(:), color_fill(:)
+    character(200) :: log_line
+    !-------------------------------------------------------------------------------------------
+    allocate(up_cell(npre), down_cell(npre), cell_column(npre), cell_list(npre))
+    do i = 1, npre
+      up_cell(i) = 0 ; down_cell(i) = 0 ; cell_column(i) = 0 ; cell_list(i) = 0
+    end do
+    do i = 1, npre
+      do k = offind(i-1)+1, offind(i)
+        if (offrow(k) > npre) then
+          call write_err_stop("Multicolor order: a connection is out of the calculation cells.")
+        end if
+        if (dir_conn(k) == 1) then
+          up_cell(i) = offrow(k)
+        else if (dir_conn(k) == 6) then
+          down_cell(i) = offrow(k)
+        end if
+      end do
+    end do
+    do i = 1, npre
+      if (up_cell(i) /= 0) then
+        if (down_cell(up_cell(i)) /= i) then
+          call write_err_stop("Multicolor order: up and down connections do not pair.")
+        end if
+      end if
+      if (down_cell(i) /= 0) then
+        if (up_cell(down_cell(i)) /= i) then
+          call write_err_stop("Multicolor order: up and down connections do not pair.")
+        end if
+      end if
+    end do
+
+    ! -- Columns: chains from the top cells (no up connection), top to bottom
+    column_num = 0
+    do i = 1, npre
+      if (up_cell(i) == 0) then
+        column_num = column_num + 1
+      end if
+    end do
+    allocate(column_top(column_num), list_ind(0:column_num), column_color(column_num))
+    allocate(column_order(column_num), column_mark(column_num))
+    h = 0
+    do i = 1, npre
+      if (up_cell(i) == 0) then
+        h = h + 1 ; column_top(h) = i
+      end if
+    end do
+    p = 0 ; list_ind(0) = 0
+    do h = 1, column_num
+      i = column_top(h)
+      do while (i /= 0)
+        p = p + 1
+        if (p > npre) then
+          call write_err_stop("Multicolor order: a column does not end.")
+        end if
+        cell_list(p) = i ; cell_column(i) = h
+        i = down_cell(i)
+      end do
+      list_ind(h) = p
+    end do
+    if (p /= npre) then
+      call write_err_stop("Multicolor order: some cells are not in a column.")
+    end if
+
+    ! -- Neighbor columns
+    allocate(adj_ind(0:column_num), column_level(column_num), column_queue(column_num))
+    do h = 1, column_num
+      column_mark(h) = 0 ; column_level(h) = 0
+    end do
+    adj_ind(0) = 0
+    do h = 1, column_num
+      adj_num = 0
+      do p = list_ind(h-1)+1, list_ind(h)
+        i = cell_list(p)
+        do k = offind(i-1)+1, offind(i)
+          g = cell_column(offrow(k))
+          if (g /= h) then
+            if (column_mark(g) /= h) then
+              column_mark(g) = h ; adj_num = adj_num + 1
+            end if
+          end if
+        end do
+      end do
+      adj_ind(h) = adj_ind(h-1) + adj_num
+    end do
+    allocate(adj_column(adj_ind(column_num)))
+    do h = 1, column_num
+      column_mark(h) = 0
+    end do
+    do h = 1, column_num
+      adj_num = adj_ind(h-1)
+      do p = list_ind(h-1)+1, list_ind(h)
+        i = cell_list(p)
+        do k = offind(i-1)+1, offind(i)
+          g = cell_column(offrow(k))
+          if (g /= h) then
+            if (column_mark(g) /= h) then
+              column_mark(g) = h ; adj_num = adj_num + 1 ; adj_column(adj_num) = g
+            end if
+          end if
+        end do
+      end do
+    end do
+
+    ! -- Levels of a breadth-first search from a column of the fewest neighbors
+    deg_min = huge(deg_min) ; start = 1
+    do h = 1, column_num
+      if (adj_ind(h) - adj_ind(h-1) < deg_min) then
+        deg_min = adj_ind(h) - adj_ind(h-1) ; start = h
+      end if
+    end do
+    level_num = 0 ; head = 1 ; tail = 0 ; done_num = 0 ; g = start
+    do while (done_num < column_num)
+      if (g == 0) then
+        do h = column_num, 1, -1
+          if (column_level(h) == 0) then
+            g = h
+          end if
+        end do
+      end if
+      level_num = level_num + 1
+      column_level(g) = level_num
+      tail = tail + 1 ; column_queue(tail) = g ; done_num = done_num + 1
+      do while (head <= tail)
+        h = column_queue(head) ; head = head + 1
+        do q = adj_ind(h-1)+1, adj_ind(h)
+          j = adj_column(q)
+          if (column_level(j) == 0) then
+            column_level(j) = column_level(h) + 1
+            tail = tail + 1 ; column_queue(tail) = j ; done_num = done_num + 1
+            level_num = max(level_num, column_level(j))
+          end if
+        end do
+      end do
+      g = 0
+    end do
+
+    ! -- Reversed levels, cyclic colors
+    st_matrix%ncolor = min(st_ctrl%color_num, level_num)
+    do h = 1, column_num
+      column_color(h) = mod(level_num-column_level(h), st_matrix%ncolor) + 1
+    end do
+
+    ! -- No two connected columns of the same color
+    do i = 1, npre
+      do k = offind(i-1)+1, offind(i)
+        g = cell_column(offrow(k)) ; h = cell_column(i)
+        if (g /= h) then
+          if (column_color(g) == column_color(h)) then
+            call write_err_stop("Multicolor order: two connected columns have the same color.")
+          end if
+        end if
+      end do
+    end do
+
+    ! -- Order: colors, the columns of a color in the natural order, cells top to bottom
+    allocate(st_matrix%color_ind(0:st_matrix%ncolor), st_matrix%column_ind(0:column_num))
+    allocate(st_matrix%pos_cell(npre), st_matrix%cell_pos(npre), color_fill(st_matrix%ncolor))
+    do c = 0, st_matrix%ncolor
+      st_matrix%color_ind(c) = 0
+    end do
+    do h = 1, column_num
+      c = column_color(h)
+      st_matrix%color_ind(c) = st_matrix%color_ind(c) + 1
+    end do
+    cmin = column_num ; cmax = 0
+    do c = 1, st_matrix%ncolor
+      cmin = min(cmin, st_matrix%color_ind(c)) ; cmax = max(cmax, st_matrix%color_ind(c))
+      st_matrix%color_ind(c) = st_matrix%color_ind(c-1) + st_matrix%color_ind(c)
+      color_fill(c) = 0
+    end do
+    do h = 1, column_num
+      c = column_color(h)
+      color_fill(c) = color_fill(c) + 1
+      column_order(st_matrix%color_ind(c-1)+color_fill(c)) = h
+    end do
+    p = 0 ; st_matrix%column_ind(0) = 0
+    do q = 1, column_num
+      h = column_order(q)
+      do j = list_ind(h-1)+1, list_ind(h)
+        p = p + 1
+        st_matrix%pos_cell(p) = cell_list(j) ; st_matrix%cell_pos(cell_list(j)) = p
+      end do
+      st_matrix%column_ind(q) = p
+    end do
+
+    write(log_line,'(a,i0,a,i0,a,i0,a,i0,a,i0,a,i0)') "Multicolor order: cells ", npre,&
+      ", columns ", column_num, ", levels ", level_num, ", colors ", st_matrix%ncolor,&
+      ", columns per color ", cmin, " to ", cmax
+    call write_logf(trim(log_line))
+
+  end subroutine make_color_order
+
+  subroutine make_color_pattern(npre, offind, offrow, st_matrix)
+  !*********************************************************************************************
+  ! make_color_pattern -- Make multicolor pattern of the lower and upper parts
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: npre
+    integer(I4), intent(in) :: offind(0:), offrow(:)
+    type(matrix_set), intent(inout) :: st_matrix
+    ! -- local
+    integer(I4) :: p, i, k, q, j, offr, low_num, upp_num, pair_num
+    !-------------------------------------------------------------------------------------------
+    allocate(st_matrix%low_ind(0:npre), st_matrix%upp_ind(0:npre))
+    st_matrix%low_ind(0) = 0 ; st_matrix%upp_ind(0) = 0
+    do p = 1, npre
+      i = st_matrix%pos_cell(p) ; low_num = 0 ; upp_num = 0
+      do k = offind(i-1)+1, offind(i)
+        offr = offrow(k)
+        if (st_matrix%cell_pos(offr) < p) then
+          low_num = low_num + 1
+        else if (st_matrix%cell_pos(offr) > p) then
+          upp_num = upp_num + 1
+        end if
+      end do
+      st_matrix%low_ind(p) = st_matrix%low_ind(p-1) + low_num
+      st_matrix%upp_ind(p) = st_matrix%upp_ind(p-1) + upp_num
+    end do
+    low_num = st_matrix%low_ind(npre) ; upp_num = st_matrix%upp_ind(npre)
+    allocate(st_matrix%low_row(low_num), st_matrix%low_lupos(low_num))
+    allocate(st_matrix%low_pair(low_num))
+    allocate(st_matrix%upp_row(upp_num), st_matrix%upp_lupos(upp_num))
+    do p = 1, npre
+      i = st_matrix%pos_cell(p)
+      low_num = st_matrix%low_ind(p-1) ; upp_num = st_matrix%upp_ind(p-1)
+      do k = offind(i-1)+1, offind(i)
+        offr = offrow(k)
+        if (st_matrix%cell_pos(offr) < p) then
+          low_num = low_num + 1
+          st_matrix%low_row(low_num) = st_matrix%cell_pos(offr)
+          st_matrix%low_lupos(low_num) = k
+        else if (st_matrix%cell_pos(offr) > p) then
+          upp_num = upp_num + 1
+          st_matrix%upp_row(upp_num) = st_matrix%cell_pos(offr)
+          st_matrix%upp_lupos(upp_num) = k
+        end if
+      end do
+    end do
+
+    ! -- The upper entry of the earlier row that connects back to this row
+    do p = 1, npre
+      do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
+        offr = st_matrix%low_row(q) ; pair_num = 0
+        do j = st_matrix%upp_ind(offr-1)+1, st_matrix%upp_ind(offr)
+          if (st_matrix%upp_row(j) == p) then
+            pair_num = pair_num + 1 ; st_matrix%low_pair(q) = j
+          end if
+        end do
+        if (pair_num /= 1) then
+          call write_err_stop("Multicolor order: a connection has no single connection back.")
+        end if
+      end do
+    end do
+
+  end subroutine make_color_pattern
+
+  subroutine precon_color_dilu(npre, pre_ind, pre_inlu, st_matrix)
+  !*********************************************************************************************
+  ! precon_color_dilu -- Precondition multicolor incomplete lu diagonal
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: npre
+    real(DP), intent(in) :: pre_ind(:), pre_inlu(:)
+    type(matrix_set), intent(in) :: st_matrix
+    ! -- local
+    integer(I4) :: c, h, p, q
+    real(DP) :: d_invk, d_floor
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel do private(p, q)
+    do p = 1, npre
+      dmat_color(p) = pre_ind(st_matrix%pos_cell(p))
+      do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
+        lmat_color(q) = pre_inlu(st_matrix%low_lupos(q))
+      end do
+      do q = st_matrix%upp_ind(p-1)+1, st_matrix%upp_ind(p)
+        umat_color(q) = pre_inlu(st_matrix%upp_lupos(q))
+      end do
+    end do
+    !$omp end parallel do
+
+    !$omp parallel private(c)
+    do c = 1, st_matrix%ncolor
+      !$omp do private(h, p, q, d_invk, d_floor)
+      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
+        do p = st_matrix%column_ind(h-1)+1, st_matrix%column_ind(h)
+          d_color(p) = dmat_color(p)
+          do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
+            d_invk = DONE/d_color(st_matrix%low_row(q))
+            d_color(p) = d_color(p) - lmat_color(q)*d_invk*umat_color(st_matrix%low_pair(q))
+          end do
+          if (st_ctrl%dilu_shift > DZERO) then
+            d_floor = st_ctrl%dilu_shift*abs(dmat_color(p))
+            if (abs(d_color(p)) < d_floor) then
+              d_color(p) = sign(d_floor, dmat_color(p))
+            end if
+          end if
+        end do
+      end do
+      !$omp end do
+    end do
+    !$omp end parallel
+
+  end subroutine precon_color_dilu
+
+  subroutine solve_color_ilu(npre, inrhs, outx, st_matrix)
+  !*********************************************************************************************
+  ! solve_color_ilu -- Solve multicolor ilu factorization
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: npre
+    real(DP), intent(in) :: inrhs(:)
+    real(DP), intent(out) :: outx(:)
+    type(matrix_set), intent(in) :: st_matrix
+    ! -- local
+    integer(I4) :: c, h, p, q
+    real(DP) :: temp_outx
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel private(c)
+    !$omp do private(p)
+    do p = 1, npre
+      z_color(p) = inrhs(st_matrix%pos_cell(p))
+    end do
+    !$omp end do
+
+    ! Forward Substitution
+    do c = 1, st_matrix%ncolor
+      !$omp do private(h, p, q, temp_outx)
+      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
+        do p = st_matrix%column_ind(h-1)+1, st_matrix%column_ind(h)
+          temp_outx = z_color(p)
+          do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
+            temp_outx = temp_outx - lmat_color(q)*z_color(st_matrix%low_row(q))
+          end do
+          z_color(p) = temp_outx/d_color(p)
+        end do
+      end do
+      !$omp end do
+    end do
+
+    ! Backward Substitution
+    do c = st_matrix%ncolor, 1, -1
+      !$omp do private(h, p, q, temp_outx)
+      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
+        do p = st_matrix%column_ind(h), st_matrix%column_ind(h-1)+1, -1
+          temp_outx = DZERO
+          do q = st_matrix%upp_ind(p-1)+1, st_matrix%upp_ind(p)
+            temp_outx = temp_outx + umat_color(q)*z_color(st_matrix%upp_row(q))
+          end do
+          z_color(p) = z_color(p) - temp_outx/d_color(p)
+        end do
+      end do
+      !$omp end do
+    end do
+
+    !$omp do private(p)
+    do p = 1, npre
+      outx(st_matrix%pos_cell(p)) = z_color(p)
+    end do
+    !$omp end do
+    !$omp end parallel
+
+  end subroutine solve_color_ilu
 
   subroutine calc_matvec(nmv, offind, offrow, invec, indmat, inlumat, outvec)
   !*********************************************************************************************

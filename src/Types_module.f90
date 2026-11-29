@@ -31,6 +31,7 @@ module types_module
     integer(I4) :: incr_iter, decr_iter, maxbeta_iter
     integer(I4) :: conv_type, noconv_type, datum_type, picard_btr, outstep_type
     integer(I4) :: nlevel, maxvcy_iter, amg_nlevel, max_sweep
+    integer(I4) :: dilu_type, color_num
     integer(I4) :: noclas_flag = 0
     real(DP) :: criteria, errtol, res_abs_tol, res_rel_tol
     real(DP) :: dilu_shift, dsat_max, dstor_max
@@ -368,7 +369,9 @@ module types_module
     integer(I4) :: ncolor = 1
     integer(I4), allocatable :: dir_conn(:), dir_seal(:)
     integer(I4), allocatable :: left_offr(:), right_offr(:)
-    integer(I4), allocatable :: perm(:), iperm(:), color_ptr(:)
+    integer(I4), allocatable :: pos_cell(:), cell_pos(:), color_ind(:), column_ind(:)
+    integer(I4), allocatable :: low_ind(:), low_row(:), low_lupos(:), low_pair(:)
+    integer(I4), allocatable :: upp_ind(:), upp_row(:), upp_lupos(:)
     type(matrix_int), allocatable :: crs_index(:)
     type(matrix_real), allocatable :: array_var(:)
     type(prolo_vec), allocatable :: pro_var(:)

@@ -218,6 +218,7 @@ module initial_module
     st_ctrl%criteria = 1.00E-03_DP ; st_ctrl%errtol = DZERO
     st_ctrl%res_abs_tol = DZERO ; st_ctrl%res_rel_tol = 1.00E-05_DP
     st_ctrl%dilu_shift = DZERO ; st_ctrl%dsat_max = DZERO ; st_ctrl%expd_type = 0
+    st_ctrl%dilu_type = 0 ; st_ctrl%color_num = 4
     st_ctrl%conv_type = 1 ; st_ctrl%datum_type = 0
     st_ctrl%noconv_type = 0 ; st_ctrl%outstep_type = 0 ; st_ctrl%dstor_max = DZERO
     st_ctrl%picard_btr = 0 ; st_ctrl%picard_btol = 1.05_DP

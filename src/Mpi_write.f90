@@ -91,8 +91,7 @@ module mpi_write
   ! write_mpi_3dbin -- Write MPI 3d binary
   !*********************************************************************************************
     ! -- module
-    use mpi_set, only: write_3d_ind
-    use set_cell, only: no_ncalc, seal_cnum
+    use mpi_set, only: write_3d_ind, write_3d_num
     ! -- inout
     integer(I4), intent(in) :: out_fh, out_totn
     integer(I4), intent(in) :: calc_num(:)
@@ -110,7 +109,7 @@ module mpi_write
     if (present(out_base)) then
       base_val = out_base
     end if
-    all_ncalc = ncalc + no_ncalc + seal_cnum + 1
+    all_ncalc = write_3d_num
     allocate(istat(MPI_STATUS_SIZE))
     allocate(vari_sp(all_ncalc))
     !$omp parallel
@@ -322,7 +321,7 @@ module mpi_write
   !*********************************************************************************************
     ! -- module
     use types_module, only: matrix_set
-    use utility_module, only: iquick_sort, iquick_sort2, gmap_init, gmap_put
+    use utility_module, only: iheap_sort, iheap_sort2, gmap_init, gmap_put
     use set_cell, only: recv_cind, neib_num
     ! -- inout
     type(matrix_set), intent(in) :: st_matrix
@@ -380,9 +379,9 @@ module mpi_write
 
     do i = 1, neib_mpi_totn
       sta_ind = temp_send_cind(i-1) + 1 ; end_ind = temp_send_cind(i)
-      call iquick_sort2(temp_send_glo, send_wtab_citem, sta_ind, end_ind)
+      call iheap_sort2(temp_send_glo, send_wtab_citem, sta_ind, end_ind)
       sta_ind = temp_recv_cind(i-1) + 1 ; end_ind = temp_recv_cind(i)
-      call iquick_sort(temp_recv_glo, sta_ind, end_ind)
+      call iheap_sort(temp_recv_glo, sta_ind, end_ind)
     end do
     call gmap_init(recv_wtab_map, temp_rnum)
     do i = 1, temp_rnum

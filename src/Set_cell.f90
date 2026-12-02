@@ -3,7 +3,7 @@ module set_cell
   use kind_module, only: I4, SP
   use constval_module, only: FACE, SNOVAL, VARLEN
   use types_module, only: conn_set, gmap_set
-  use utility_module, only: st_mpi, iquick_sort, iquick_sort2, open_new_rtxt, write_err_stop
+  use utility_module, only: st_mpi, iheap_sort, iheap_sort2, open_new_rtxt, write_err_stop
   use utility_module, only: gmap_init, gmap_put, gmap_get, gmap_free, get_hash_start
   use initial_module, only: st_sim, st_grid, st_clas, in_type, st_ctrl, st_in_type, st_in_unit
   use read_module, only: read_2d_calcreg, read_3d_calcreg
@@ -356,8 +356,8 @@ module set_cell
     end do
 
 #ifdef MPI_MSG
-    ! -- Add orphan sea cells to nocalc (orphan nocalc)
-      call add_orphan_nocalc()
+    ! -- Add unowned cells to nocalc (unowned nocalc)
+      call add_unowned_nocalc()
 #endif
     deallocate(read_reg, read_mpi)
 
@@ -424,7 +424,7 @@ module set_cell
       call set_dist_unknum(st_conn%loc2glo_ij(1:ncals), ncals, nxy, loc2unk_ij)
       call set_dist_unknum(st_conn%loc2glo_ijk(1:ncalc), ncalc, st_grid%nxyz, loc2unk_ijk)
 
-    allocate(sort_sglo(ncals+no_ncals+seal_snum), sort_cglo(ncalc+no_ncalc+seal_cnum))
+    allocate(sort_sglo(ncals+no_ncals), sort_cglo(ncalc+no_ncalc))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncals
@@ -434,11 +434,6 @@ module set_cell
     !$omp do private(i)
     do i = 1, no_ncals
       sort_sglo(ncals+i) = loc2glo_nos(i)
-    end do
-    !$omp end do
-    !$omp do private(i)
-    do i = 1, seal_snum
-      sort_sglo(ncals+no_ncals+i) = st_conn%loc2glo_ij(mpi_ncals+i)
     end do
     !$omp end do
 
@@ -452,15 +447,10 @@ module set_cell
       sort_cglo(ncalc+i) = loc2glo_noc(i)
     end do
     !$omp end do
-    !$omp do private(i)
-    do i = 1, seal_cnum
-      sort_cglo(ncalc+no_ncalc+i) = st_conn%loc2glo_ijk(mpi_ncalc+i)
-    end do
-    !$omp end do
     !$omp end parallel
 
-    call iquick_sort(sort_sglo, 1, ncals+no_ncals+seal_snum)
-    call iquick_sort(sort_cglo, 1, ncalc+no_ncalc+seal_cnum)
+    call iheap_sort(sort_sglo, 1, ncals+no_ncals)
+    call iheap_sort(sort_cglo, 1, ncalc+no_ncalc)
 
     ! -- Set calculation view (calc_view)
       call set_calc_view(ncals, ncalc, st_conn%loc2glo_ij, st_conn%loc2glo_ijk)
@@ -1377,7 +1367,7 @@ module set_cell
         cand_raw = cand_raw + 1 ; cand_list(cand_raw) = key
       end do
       if (cand_raw > 1) then
-        call iquick_sort(cand_list, 1, cand_raw)
+        call iheap_sort(cand_list, 1, cand_raw)
       end if
       allocate(key_list(cand_raw + 1))
       nkey = 0
@@ -1663,10 +1653,10 @@ module set_cell
       end do
 
       if (calc_cnt > 1) then
-        call iquick_sort2(own_calc_glo, own_calc_reg, 1, calc_cnt)
+        call iheap_sort2(own_calc_glo, own_calc_reg, 1, calc_cnt)
       end if
       if (nocal_cnt > 1) then
-        call iquick_sort(own_nocal_glo, 1, nocal_cnt)
+        call iheap_sort(own_nocal_glo, 1, nocal_cnt)
       end if
 
       deallocate(send_count, recv_count, fill_pos)
@@ -2080,15 +2070,15 @@ module set_cell
       !$omp end do
       !$omp end parallel
 
-      call iquick_sort2(temp_sort, loc_send_num, 1, neib_ncalc)
+      call iheap_sort2(temp_sort, loc_send_num, 1, neib_ncalc)
       k = 1
       do i = 2, neib_ncalc
         if (temp_sort(i) /= temp_sort(k)) then
-          call iquick_sort(loc_send_num, k, i-1)
+          call iheap_sort(loc_send_num, k, i-1)
           k = i
         end if
       end do
-      call iquick_sort(loc_send_num, k, neib_ncalc)
+      call iheap_sort(loc_send_num, k, neib_ncalc)
       do i = 1, neib_ncalc
         sort_mpi_num(i) = temp_mpi_num(loc_send_num(i))
       end do
@@ -2306,158 +2296,42 @@ module set_cell
   end subroutine set_rel_seareg
 
 #ifdef MPI_MSG
-  subroutine add_orphan_nocalc()
+  subroutine add_unowned_nocalc()
   !*********************************************************************************************
-  ! add_orphan_nocalc -- Add orphan sea cells to nocalc
+  ! add_unowned_nocalc -- Add unowned cells of the read range to nocalc
   !*********************************************************************************************
     ! -- modules
 
     ! -- local
-    integer(I4) :: g, n, j, k, norphan, dir_num, read_end, nb_gnum, out_raw, nout
-    integer(I4) :: base_num, rem_num, proc_id, dest_rank, send_tot, recv_tot, pos
-    integer(I4) :: neib_gnum(6)
-    integer(I4), allocatable :: temp_nocal(:), cand_list(:), out_key(:), out_home(:)
-    integer(I4), allocatable :: send_count(:), recv_count(:), fill_pos(:)
-    integer(I4), allocatable :: q_gnum(:), recv_gnum(:), reply_own(:), ans_own(:)
-    logical :: is_orphan
-    type(gmap_set) :: out_map
+    integer(I4) :: i, nocal_num, unown_num
+    integer(I4), allocatable :: temp_nocal(:)
     !-------------------------------------------------------------------------------------------
-    read_end = read_sta + read_num - 1
-    base_num = st_grid%nxyz/st_mpi%totn ; rem_num = mod(st_grid%nxyz, st_mpi%totn)
-
-    allocate(cand_list(6*read_num + 1))
-    out_raw = 0
-    do g = read_sta, read_end
-      if (read_mpi(g-read_sta+1) /= 0) then
-        cycle
-      end if
-      call get_neib_cnum(g, neib_gnum, dir_num)
-      do n = 1, dir_num
-        nb_gnum = neib_gnum(n)
-        if (nb_gnum < read_sta .or. nb_gnum > read_end) then
-          out_raw = out_raw + 1 ; cand_list(out_raw) = nb_gnum
-        end if
-      end do
-    end do
-    if (out_raw > 1) then
-      call iquick_sort(cand_list, 1, out_raw)
-    end if
-    allocate(out_key(out_raw + 1))
-    nout = 0
-    do k = 1, out_raw
-      if (k == 1) then
-        nout = 1 ; out_key(1) = cand_list(1)
-      else if (cand_list(k) /= cand_list(k-1)) then
-        nout = nout + 1 ; out_key(nout) = cand_list(k)
+    unown_num = 0
+    do i = 1, read_num
+      if (read_mpi(i) == 0) then
+        unown_num = unown_num + 1
       end if
     end do
-
-    allocate(ans_own(nout + 1))
-    do k = 1, nout + 1
-      ans_own(k) = 0
-    end do
-    if (st_mpi%totn /= 1) then
-      allocate(out_home(nout + 1), send_count(st_mpi%totn), fill_pos(st_mpi%totn))
-      do k = 1, nout
-        if (out_key(k) <= rem_num*(base_num+1)) then
-          out_home(k) = (out_key(k)-1)/(base_num+1)
-        else
-          out_home(k) = rem_num + (out_key(k) - 1 - rem_num*(base_num+1))/base_num
-        end if
-      end do
-      do proc_id = 1, st_mpi%totn
-        send_count(proc_id) = 0
-      end do
-      do k = 1, nout
-        dest_rank = out_home(k) + 1 ; send_count(dest_rank) = send_count(dest_rank) + 1
-      end do
-      send_tot = 0
-      do proc_id = 1, st_mpi%totn
-        fill_pos(proc_id) = send_tot ; send_tot = send_tot + send_count(proc_id)
-      end do
-      allocate(q_gnum(send_tot + 1))
-      do k = 1, nout
-        dest_rank = out_home(k) + 1
-        fill_pos(dest_rank) = fill_pos(dest_rank) + 1
-        q_gnum(fill_pos(dest_rank)) = out_key(k)
-      end do
-      allocate(recv_count(st_mpi%totn))
-      call alltoall_val(send_count, "orphan neighbour count", recv_count)
-      recv_tot = 0
-      do proc_id = 1, st_mpi%totn
-        recv_tot = recv_tot + recv_count(proc_id)
-      end do
-      allocate(recv_gnum(recv_tot + 1), reply_own(recv_tot + 1))
-      call alltoallv_val(q_gnum, send_count, recv_count, "orphan neighbour key", recv_gnum)
-      do k = 1, recv_tot
-        reply_own(k) = read_mpi(recv_gnum(k) - read_sta + 1)
-      end do
-      call alltoallv_val(reply_own, recv_count, send_count, "orphan neighbour owner", ans_own)
-      call gmap_init(out_map, send_tot)
-      do k = 1, send_tot
-        call gmap_put(out_map, q_gnum(k), k)
-      end do
-      deallocate(out_home, send_count, fill_pos, recv_count, recv_gnum, reply_own)
-    else
-      call gmap_init(out_map, max(nout,1))
+    if (unown_num == 0) then
+      return
     end if
 
-    norphan = 0
-    do j = 1, 2
-      if (j == 2) then
-        if (norphan == 0) then
-          exit
-        end if
-        allocate(temp_nocal(size(own_nocal_glo) + norphan))
-        do k = 1, size(own_nocal_glo)
-          temp_nocal(k) = own_nocal_glo(k)
-        end do
-        norphan = size(own_nocal_glo)
+    nocal_num = size(own_nocal_glo)
+    allocate(temp_nocal(nocal_num + unown_num))
+    do i = 1, nocal_num
+      temp_nocal(i) = own_nocal_glo(i)
+    end do
+    unown_num = 0
+    do i = 1, read_num
+      if (read_mpi(i) == 0) then
+        unown_num = unown_num + 1
+        temp_nocal(nocal_num+unown_num) = read_sta + i - 1
       end if
-      do g = read_sta, read_end
-        if (read_mpi(g-read_sta+1) /= 0) then
-          cycle
-        end if
-        call get_neib_cnum(g, neib_gnum, dir_num)
-        is_orphan = .true.
-        do n = 1, dir_num
-          nb_gnum = neib_gnum(n)
-          if (nb_gnum >= read_sta .and. nb_gnum <= read_end) then
-            if (read_mpi(nb_gnum-read_sta+1) > 0) then
-              is_orphan = .false. ; exit
-            end if
-          else
-            pos = gmap_get(out_map, nb_gnum)
-            if (pos /= 0) then
-              if (ans_own(pos) > 0) then
-                is_orphan = .false. ; exit
-              end if
-            end if
-          end if
-        end do
-        if (is_orphan) then
-          norphan = norphan + 1
-          if (j == 2) then
-            temp_nocal(norphan) = g
-          end if
-        end if
-      end do
     end do
+    call move_alloc(temp_nocal, own_nocal_glo)
+    call iheap_sort(own_nocal_glo, 1, size(own_nocal_glo))
 
-    call gmap_free(out_map)
-
-    deallocate(cand_list, out_key, ans_own)
-
-    if (allocated(q_gnum)) then
-      deallocate(q_gnum)
-    end if
-
-    if (allocated(temp_nocal)) then
-      call move_alloc(temp_nocal, own_nocal_glo)
-      call iquick_sort(own_nocal_glo, 1, size(own_nocal_glo))
-    end if
-
-  end subroutine add_orphan_nocalc
+  end subroutine add_unowned_nocalc
 #endif
 
 #ifdef MPI_MSG
@@ -2532,7 +2406,7 @@ module set_cell
       recv_orig(list_pos) = list_pos
     end do
     if (recv_tot > 1) then
-      call iquick_sort2(recv_gnum, recv_orig, 1, recv_tot)
+      call iheap_sort2(recv_gnum, recv_orig, 1, recv_tot)
     end if
 
     my_count(1) = recv_tot
@@ -2674,7 +2548,7 @@ module set_cell
     end do
 
     if (cand_raw > 1) then
-      call iquick_sort(cand_list, 1, cand_raw)
+      call iheap_sort(cand_list, 1, cand_raw)
     end if
 
     allocate(halo_gnum(cand_raw + 1))

@@ -393,7 +393,7 @@ module set_condition
   !*********************************************************************************************
     ! -- modules
 #ifdef MPI_MSG
-    use set_cell, only: neib_ncals
+    use mpi_set, only: seal_2d_glo
 #endif
     ! -- inout
     integer(I4), intent(in) :: fnum, ftype, int_ft, rsnum
@@ -405,7 +405,7 @@ module set_condition
     integer(I4) :: i, j, cnum
     integer(I4) :: gridx, gridy, gridz, gridxyz
 #ifdef MPI_MSG
-    integer(I4) :: k, s, mpi_ncals
+    integer(I4) :: k, s
     real(SP), allocatable :: array_seas(:)
 #else
     integer(I4) :: dummy
@@ -460,10 +460,9 @@ module set_condition
       !$omp end do
       !$omp end parallel
       call read_mpi_file(ftype, int_ft, fnum, rsnum, array_seas)
-      mpi_ncals = ncals + neib_ncals
       !$omp parallel do private(i, j, k, s)
       do i = 1, rsnum
-        s = 0 ; s = st_conn%loc2glo_ij(mpi_ncals+i)
+        s = 0 ; s = seal_2d_glo(i)
         if (s /= 0) then
           do j = 1, gridz
             k = gridx*gridy*(j-1) + s
@@ -517,7 +516,7 @@ module set_condition
   !*********************************************************************************************
     ! -- modules
 #ifdef MPI_MSG
-    use set_cell, only: neib_ncalc
+    use mpi_set, only: seal_3d_glo
 #endif
     ! -- inout
     integer(I4), intent(in) :: fnum, ftype, int_ft, rcnum
@@ -529,7 +528,7 @@ module set_condition
     integer(I4) :: i, k, cnum
     integer(I4) :: gridx, gridy, gridz, gridxyz
 #ifdef MPI_MSG
-    integer(I4) :: c, mpi_ncalc
+    integer(I4) :: c
     real(SP), allocatable :: array_seac(:)
 #else
     integer(I4) :: dummy
@@ -584,10 +583,9 @@ module set_condition
       !$omp end do
       !$omp end parallel
       call read_mpi_file(ftype, int_ft, fnum, rcnum, array_seac)
-      mpi_ncalc = ncalc + neib_ncalc
       !$omp parallel do private(i, c)
       do i = 1, rcnum
-        c = 0 ; c = st_conn%loc2glo_ijk(mpi_ncalc+i)
+        c = 0 ; c = seal_3d_glo(i)
         if (c /= 0) then
           array_flat(c) = array_seac(i)
         end if
@@ -2910,7 +2908,7 @@ module set_condition
   !*********************************************************************************************
     ! -- modules
     use types_module, only: gmap_set
-    use utility_module, only: iquick_sort, gmap_init, gmap_put
+    use utility_module, only: iheap_sort, gmap_init, gmap_put
     ! -- inout
     integer(I4), intent(in) :: cnum
     integer(I4), intent(out) :: col_num
@@ -2928,7 +2926,7 @@ module set_condition
     end do
     !$omp end parallel do
     if (cnum > 1) then
-      call iquick_sort(col_sort, 1, cnum)
+      call iheap_sort(col_sort, 1, cnum)
     end if
 
     col_num = 0

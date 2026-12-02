@@ -22,8 +22,9 @@ module mpi_set
   integer(I4), public :: cals_r4view, cals_r4hview, calc_r4view, calc_r4hview
   integer(I4), public :: surf_r4view, surf_r4hview, cell_r4view, cell_r4hview
   integer(I4), public :: rest_view
-  integer(I4), public :: write_2dview, write_3dview, write_2d_num
+  integer(I4), public :: write_2dview, write_3dview, write_2d_num, write_3d_num
   integer(I4), allocatable, public :: write_2d_ind(:), write_3d_ind(:)
+  integer(I4), allocatable, public :: seal_2d_glo(:), seal_3d_glo(:)
 
   interface scatter_xyval
     module procedure scatter_i4xy
@@ -811,7 +812,7 @@ module mpi_set
   ! set_seal_view -- Set seal view
   !*********************************************************************************************
     ! -- module
-
+    use utility_module, only: iheap_sort
     ! -- inout
     integer(I4), intent(in) :: loc_seas, loc_seac
     integer(I4), intent(in) :: l2g_ij(:), l2g_ijk(:)
@@ -822,6 +823,16 @@ module mpi_set
     integer(KIND=MPI_ADDRESS_KIND), allocatable :: xydis(:), xyzdis(:)
     !-------------------------------------------------------------------------------------------
     ierr = 0
+    allocate(seal_2d_glo(loc_seas), seal_3d_glo(loc_seac))
+    do i = 1, loc_seas
+      seal_2d_glo(i) = l2g_ij(i)
+    end do
+    do i = 1, loc_seac
+      seal_3d_glo(i) = l2g_ijk(i)
+    end do
+    call iheap_sort(seal_2d_glo, 1, loc_seas)
+    call iheap_sort(seal_3d_glo, 1, loc_seac)
+
     allocate(xyblock(loc_seas), xydis(loc_seas), xytype(loc_seas))
     !$omp parallel
     !$omp do private(i)
@@ -833,7 +844,7 @@ module mpi_set
 
     !$omp do private(i)
     do i = 1, loc_seas
-      xydis(i) = int((l2g_ij(i)-1)*4, kind=MPI_ADDRESS_KIND)
+      xydis(i) = int((seal_2d_glo(i)-1)*4, kind=MPI_ADDRESS_KIND)
     end do
     !$omp end do
     !$omp end parallel
@@ -882,7 +893,7 @@ module mpi_set
 
     !$omp do private(i)
     do i = 1, loc_seas
-      xydis(i+1) = int(l2g_ij(i)*4, kind=MPI_ADDRESS_KIND)
+      xydis(i+1) = int(seal_2d_glo(i)*4, kind=MPI_ADDRESS_KIND)
     end do
     !$omp end do
     !$omp end parallel
@@ -931,7 +942,7 @@ module mpi_set
 
     !$omp do private(i)
     do i = 1, loc_seac
-      xyzdis(i) = int((l2g_ijk(i)-1)*4, kind=MPI_ADDRESS_KIND)
+      xyzdis(i) = int((seal_3d_glo(i)-1)*4, kind=MPI_ADDRESS_KIND)
     end do
     !$omp end do
     !$omp end parallel
@@ -981,7 +992,7 @@ module mpi_set
 
     !$omp do private(i)
     do i = 1, loc_seac
-      xyzdis(i+1) = int(l2g_ijk(i)*4, kind=MPI_ADDRESS_KIND)
+      xyzdis(i+1) = int(seal_3d_glo(i)*4, kind=MPI_ADDRESS_KIND)
     end do
     !$omp end do
     !$omp end parallel
@@ -1433,6 +1444,7 @@ module mpi_set
     deallocate(xyblock, xydis, xytype, sort_all)
 
     loc_calc = size(sort_nc(:)) + 1
+    write_3d_num = loc_calc
     allocate(xyzblock(loc_calc), xyzdis(loc_calc), xyztype(loc_calc))
     allocate(write_3d_ind(calc))
     xyzdis(1) = 0_MPI_ADDRESS_KIND

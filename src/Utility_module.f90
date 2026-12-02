@@ -15,7 +15,7 @@ module utility_module
   public :: write_logf, write_success
   public :: write_err_read, write_err_write, write_err_close, write_err_stop
   public :: conv_unit, get_ilen, conv_i2s, conv_lower
-  public :: iquick_sort, iquick_sort2
+  public :: iheap_sort, iheap_sort2
   public :: gmap_init, gmap_put, gmap_get, gmap_free, get_hash_start
   public :: add_sum_block
 
@@ -394,9 +394,9 @@ module utility_module
 
   end subroutine conv_i2s
 
-  recursive subroutine iquick_sort(in_x, first, last)
+  subroutine iheap_sort(in_x, first, last)
   !*********************************************************************************************
-  ! iquick_sort -- integer quick sort
+  ! iheap_sort -- integer heap sort
   !*********************************************************************************************
     ! -- modules
 
@@ -404,38 +404,46 @@ module utility_module
     integer(I4), intent(inout) :: in_x(:)
     integer(I4), intent(in) :: first, last
     ! -- local
-    integer(I4) :: i, j, k, t
+    integer(I4) :: heap_end, sift_root, parent, child, sift_key
     !-------------------------------------------------------------------------------------------
     if (last <= first) then
       return
     end if
 
-    k = in_x((first+last)/2) ; i = first ; j = last
+    sift_root = (last-first+1)/2 + 1 ; heap_end = last - first + 1
     do
-      do while(in_x(i) < k)
-        i = i + 1
-      end do
-      do while(k < in_x(j))
-        j = j - 1
-      end do
-      if (i >= j) then
-        exit
+      if (sift_root > 1) then
+        sift_root = sift_root - 1 ; sift_key = in_x(first+sift_root-1)
+      else
+        sift_key = in_x(first+heap_end-1) ; in_x(first+heap_end-1) = in_x(first)
+        heap_end = heap_end - 1
+        if (heap_end == 1) then
+          in_x(first) = sift_key
+          exit
+        end if
       end if
-      t = in_x(i) ; in_x(i) = in_x(j) ; in_x(j) = t
-      i = i + 1 ; j=j-1
+      parent = sift_root ; child = 2*sift_root
+      do while (child <= heap_end)
+        if (child < heap_end) then
+          if (in_x(first+child-1) < in_x(first+child)) then
+            child = child + 1
+          end if
+        end if
+        if (sift_key < in_x(first+child-1)) then
+          in_x(first+parent-1) = in_x(first+child-1)
+          parent = child ; child = 2*child
+        else
+          exit
+        end if
+      end do
+      in_x(first+parent-1) = sift_key
     end do
-    if (first < i-1) then
-      call iquick_sort(in_x, first, i-1)
-    end if
-    if (j+1 < last) then
-      call iquick_sort(in_x, j+1, last)
-    end if
 
-  end subroutine iquick_sort
+  end subroutine iheap_sort
 
-  recursive subroutine iquick_sort2(key_x, val_x, first, last)
+  subroutine iheap_sort2(key_x, val_x, first, last)
   !*********************************************************************************************
-  ! iquick_sort2 -- integer quick sort of key_x, carrying val_x along with the same swaps
+  ! iheap_sort2 -- integer heap sort of key_x, carrying val_x along with the same moves
   !*********************************************************************************************
     ! -- modules
 
@@ -443,35 +451,45 @@ module utility_module
     integer(I4), intent(inout) :: key_x(:), val_x(:)
     integer(I4), intent(in) :: first, last
     ! -- local
-    integer(I4) :: low_pos, high_pos, pivot, swap_tmp
+    integer(I4) :: heap_end, sift_root, parent, child, sift_key, sift_val
     !-------------------------------------------------------------------------------------------
     if (last <= first) then
       return
     end if
 
-    pivot = key_x((first+last)/2) ; low_pos = first ; high_pos = last
+    sift_root = (last-first+1)/2 + 1 ; heap_end = last - first + 1
     do
-      do while(key_x(low_pos) < pivot)
-        low_pos = low_pos + 1
-      end do
-      do while(pivot < key_x(high_pos))
-        high_pos = high_pos - 1
-      end do
-      if (low_pos >= high_pos) then
-        exit
+      if (sift_root > 1) then
+        sift_root = sift_root - 1
+        sift_key = key_x(first+sift_root-1) ; sift_val = val_x(first+sift_root-1)
+      else
+        sift_key = key_x(first+heap_end-1) ; sift_val = val_x(first+heap_end-1)
+        key_x(first+heap_end-1) = key_x(first) ; val_x(first+heap_end-1) = val_x(first)
+        heap_end = heap_end - 1
+        if (heap_end == 1) then
+          key_x(first) = sift_key ; val_x(first) = sift_val
+          exit
+        end if
       end if
-      swap_tmp = key_x(low_pos) ; key_x(low_pos) = key_x(high_pos) ; key_x(high_pos) = swap_tmp
-      swap_tmp = val_x(low_pos) ; val_x(low_pos) = val_x(high_pos) ; val_x(high_pos) = swap_tmp
-      low_pos = low_pos + 1 ; high_pos = high_pos - 1
+      parent = sift_root ; child = 2*sift_root
+      do while (child <= heap_end)
+        if (child < heap_end) then
+          if (key_x(first+child-1) < key_x(first+child)) then
+            child = child + 1
+          end if
+        end if
+        if (sift_key < key_x(first+child-1)) then
+          key_x(first+parent-1) = key_x(first+child-1)
+          val_x(first+parent-1) = val_x(first+child-1)
+          parent = child ; child = 2*child
+        else
+          exit
+        end if
+      end do
+      key_x(first+parent-1) = sift_key ; val_x(first+parent-1) = sift_val
     end do
-    if (first < low_pos-1) then
-      call iquick_sort2(key_x, val_x, first, low_pos-1)
-    end if
-    if (high_pos+1 < last) then
-      call iquick_sort2(key_x, val_x, high_pos+1, last)
-    end if
 
-  end subroutine iquick_sort2
+  end subroutine iheap_sort2
 
   subroutine gmap_init(g_map, entry_num)
   !*********************************************************************************************

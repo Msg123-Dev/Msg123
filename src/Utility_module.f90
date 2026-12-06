@@ -212,6 +212,7 @@ module utility_module
 
     !-------------------------------------------------------------------------------------------
     write(log_fnum,'(a)') err_mes
+    flush(log_fnum)
 
   end subroutine write_logf
 
@@ -230,6 +231,7 @@ module utility_module
     allocate(character(get_ilen(file_num)) :: file_str)
     call conv_i2s(file_num, file_str)
     write(log_fnum,'(a)') "Succeed!! "//suc_mes//" as file number "//file_str//"."
+    flush(log_fnum)
 
     deallocate(file_str)
 
@@ -307,7 +309,15 @@ module utility_module
     integer(I4) :: i, ierr
 #endif
     !-------------------------------------------------------------------------------------------
+#ifdef MPI_MSG
+    if (st_mpi%rank /= 0) then
+      write(log_fnum,'(a,i0,a)') "Error!! Rank ", st_mpi%rank, ": "//err_mes
+    else
+      write(log_fnum,'(a)') "Error!! "//err_mes
+    end if
+#else
     write(log_fnum,'(a)') "Error!! "//err_mes
+#endif
     flush(log_fnum)
 
 #ifdef MPI_MSG

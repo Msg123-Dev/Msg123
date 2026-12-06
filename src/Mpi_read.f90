@@ -1,5 +1,6 @@
 module mpi_read
   ! -- modules
+  use, intrinsic :: iso_fortran_env, only: iostat_end
   use kind_module, only: I4, SP, DP
   use utility_module, only: st_mpi, write_err_read, write_err_stop
   use mpi_utility, only: mpimax_val
@@ -72,9 +73,15 @@ module mpi_read
       ierr = MPI_ERR_NO_SUCH_FILE ; mpi_fh = MPI_FILE_NULL
     else
       call MPI_FILE_OPEN(st_mpi%comm, mpi_path, MPI_MODE_RDONLY, MPI_INFO_NULL, mpi_fh, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "open "//err_mes//" file error", max_ierr)
-      ierr = max_ierr
+      if (stop_flag == 1) then
+        if (ierr /= MPI_SUCCESS) then
+          call write_err_stop("Open "//err_mes//" file.")
+        end if
+      else
+        ! -- Max value for MPI (val)
+          call mpimax_val(ierr, "open "//err_mes//" file error", max_ierr)
+        ierr = max_ierr
+      end if
     end if
 
     if (ierr == MPI_SUCCESS) then
@@ -103,32 +110,20 @@ module mpi_read
     character(*), intent(in) :: mpi_path, err_mes
     integer(I4), intent(out) :: mpi_fh
     ! -- local
-    integer(I4) :: ierr, max_ierr
+    integer(I4) :: ierr
     integer(KIND=MPI_OFFSET_KIND) :: offset
     !-------------------------------------------------------------------------------------------
     ierr = 0
     call MPI_FILE_OPEN(st_mpi%comm, mpi_path, MPI_MODE_CREATE + MPI_MODE_WRONLY, MPI_INFO_NULL,&
                        mpi_fh, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "open "//err_mes//" file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Open "//err_mes//" file.")
-      end if
+      call write_err_stop("Open "//err_mes//" file.")
     end if
 
     offset = 0
     call MPI_FILE_SET_SIZE(mpi_fh, offset, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "set size "//err_mes//" file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Set size "//err_mes//" file.")
-      end if
+      call write_err_stop("Set size "//err_mes//" file.")
     end if
 
   end subroutine open_mpi_write_file
@@ -143,20 +138,14 @@ module mpi_read
     integer(I4), intent(in) :: fileh, file_view
     character(*), intent(in) :: err_mes
     ! -- local
-    integer(I4) :: ierr, max_ierr
+    integer(I4) :: ierr
     integer(KIND=MPI_OFFSET_KIND) :: head_dis
     !-------------------------------------------------------------------------------------------
     ierr = 0 ; head_dis = 0
     call MPI_FILE_SET_VIEW(fileh, head_dis, MPI_INTEGER, file_view, "native", MPI_INFO_NULL,&
                            ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "set view "//err_mes//" file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Set view "//err_mes//" file.")
-      end if
+      call write_err_stop("Set view "//err_mes//" file.")
     end if
 
   end subroutine set_int4_fview
@@ -171,19 +160,13 @@ module mpi_read
     integer(I4), intent(in) :: fileh, file_view
     character(*), intent(in) :: err_mes
     ! -- local
-    integer(I4) :: ierr, max_ierr
+    integer(I4) :: ierr
     integer(KIND=MPI_OFFSET_KIND) :: head_dis
     !-------------------------------------------------------------------------------------------
     ierr = 0 ; head_dis = 0
     call MPI_FILE_SET_VIEW(fileh, head_dis, MPI_REAL4, file_view, "native", MPI_INFO_NULL, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "set view "//err_mes//" file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Set view "//err_mes//" file.")
-      end if
+      call write_err_stop("Set view "//err_mes//" file.")
     end if
 
   end subroutine set_real4_fview
@@ -198,19 +181,13 @@ module mpi_read
     integer(I4), intent(in) :: fileh, file_view
     character(*), intent(in) :: err_mes
     ! -- local
-    integer(I4) :: ierr, max_ierr
+    integer(I4) :: ierr
     integer(KIND=MPI_OFFSET_KIND) :: head_dis
     !-------------------------------------------------------------------------------------------
     ierr = 0 ; head_dis = 0
     call MPI_FILE_SET_VIEW(fileh, head_dis, MPI_REAL8, file_view, "native", MPI_INFO_NULL, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "set view "//err_mes//" file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Set view "//err_mes//" file.")
-      end if
+      call write_err_stop("Set view "//err_mes//" file.")
     end if
 
   end subroutine set_real8_fview
@@ -226,8 +203,9 @@ module mpi_read
     real(DP), intent(out) :: rest_time, rest_delt
     real(DP), intent(out) :: calc_init(:)
     ! -- local
-    integer(I4) :: i, ierr, max_ierr
+    integer(I4) :: i, ierr, end_flag
     integer(I4), allocatable :: istat(:)
+    integer(KIND=MPI_OFFSET_KIND) :: read_pos
     real(DP), allocatable :: read_rest(:)
     !-------------------------------------------------------------------------------------------
     ierr = 0
@@ -245,14 +223,24 @@ module mpi_read
     !$omp end do
     !$omp end parallel
 
-    call MPI_FILE_READ_ALL(fileh, read_rest, calc_num+2, MPI_REAL8, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read restart file error", max_ierr)
-    ierr = max_ierr
+    call MPI_FILE_GET_POSITION(fileh, read_pos, ierr)
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
+      call write_err_stop("Read restart file in MPI program.")
+    end if
+    ! -- Get end flag (end_flag)
+      call get_end_flag(fileh, read_pos+calc_num+1, 8, end_flag)
+    if (end_flag == 0) then
+      call MPI_FILE_READ_ALL(fileh, read_rest, calc_num+2, MPI_REAL8, istat, ierr)
+    else
+      ! -- Get end flag (end_flag)
+        call get_end_flag(fileh, read_pos+calc_num, 8, end_flag)
+      if (end_flag == 1) then
         call write_err_stop("Read restart file in MPI program.")
       end if
+      call MPI_FILE_READ_ALL(fileh, read_rest, calc_num+1, MPI_REAL8, istat, ierr)
+    end if
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_stop("Read restart file in MPI program.")
     end if
 
     rest_time = read_rest(1) ; rest_delt = read_rest(calc_num+2)
@@ -278,7 +266,7 @@ module mpi_read
     integer(I4), intent(out) :: ierr
     integer(I4), intent(out) :: head_out
     ! -- local
-    integer(I4) :: i, max_ierr
+    integer(I4) :: i, max_ierr, end_flag
     integer(I4), allocatable :: istat(:)
     integer(KIND=MPI_OFFSET_KIND) :: head_dis
     !-------------------------------------------------------------------------------------------
@@ -299,10 +287,16 @@ module mpi_read
       end if
     end if
 
-    call MPI_FILE_READ_AT_ALL(fileh, head_dis, head_out, 1, MPI_INTEGER, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read header error", max_ierr)
-    ierr = max_ierr
+    ! -- Get end flag (end_flag)
+      call get_end_flag(fileh, head_dis, 4, end_flag)
+    if (end_flag == 1) then
+      ierr = iostat_end
+    else
+      call MPI_FILE_READ_AT_ALL(fileh, head_dis, head_out, 1, MPI_INTEGER, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(fileh)
+      end if
+    end if
 
     deallocate(istat)
 
@@ -319,7 +313,7 @@ module mpi_read
     integer(I4), intent(out) :: ierr
     real(SP), intent(out) :: head_out
     ! -- local
-    integer(I4) :: i, max_ierr
+    integer(I4) :: i, max_ierr, end_flag
     integer(I4), allocatable :: istat(:)
     integer(KIND=MPI_OFFSET_KIND) :: head_dis
     !-------------------------------------------------------------------------------------------
@@ -340,10 +334,16 @@ module mpi_read
       end if
     end if
 
-    call MPI_FILE_READ_AT_ALL(fileh, head_dis, head_out, 1, MPI_REAL4, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read header error", max_ierr)
-    ierr = max_ierr
+    ! -- Get end flag (end_flag)
+      call get_end_flag(fileh, head_dis, 4, end_flag)
+    if (end_flag == 1) then
+      ierr = iostat_end
+    else
+      call MPI_FILE_READ_AT_ALL(fileh, head_dis, head_out, 1, MPI_REAL4, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(fileh)
+      end if
+    end if
 
     deallocate(istat)
 
@@ -360,7 +360,7 @@ module mpi_read
     integer(I4), intent(out) :: ierr
     real(DP), intent(out) :: head_out
     ! -- local
-    integer(I4) :: i, max_ierr
+    integer(I4) :: i, max_ierr, end_flag
     integer(I4), allocatable :: istat(:)
     integer(KIND=MPI_OFFSET_KIND) :: head_dis
     !-------------------------------------------------------------------------------------------
@@ -381,10 +381,16 @@ module mpi_read
       end if
     end if
 
-    call MPI_FILE_READ_AT_ALL(fileh, head_dis, head_out, 1, MPI_REAL8, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read header error", max_ierr)
-    ierr = max_ierr
+    ! -- Get end flag (end_flag)
+      call get_end_flag(fileh, head_dis, 8, end_flag)
+    if (end_flag == 1) then
+      ierr = iostat_end
+    else
+      call MPI_FILE_READ_AT_ALL(fileh, head_dis, head_out, 1, MPI_REAL8, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(fileh)
+      end if
+    end if
 
     deallocate(istat)
 
@@ -400,9 +406,10 @@ module mpi_read
     integer(I4), intent(in) :: ftype, int_ftype, fileh, read_num
     integer(I4), intent(out) :: read_out(:)
     ! -- local
-    integer(I4) :: i, ierr, max_ierr, mpi_rnum
+    integer(I4) :: i, ierr, mpi_rnum, end_flag
     integer(I4), allocatable :: istat(:)
     integer(I4), allocatable :: read_val(:)
+    integer(KIND=MPI_OFFSET_KIND) :: read_pos
     !-------------------------------------------------------------------------------------------
     ierr = 0
     allocate(istat(MPI_STATUS_SIZE))
@@ -428,14 +435,20 @@ module mpi_read
     !$omp end do
     !$omp end parallel
 
-    call MPI_FILE_READ_ALL(fileh, read_val, mpi_rnum, MPI_INTEGER, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read mpi file error", max_ierr)
-    ierr = max_ierr
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
+    if (mpi_rnum > 0) then
+      call MPI_FILE_GET_POSITION(fileh, read_pos, ierr)
+      if (ierr /= MPI_SUCCESS) then
         call write_err_read(fileh)
       end if
+      ! -- Get end flag (end_flag)
+        call get_end_flag(fileh, read_pos+mpi_rnum-1, 4, end_flag)
+      if (end_flag == 1) then
+        call write_err_read(fileh)
+      end if
+    end if
+    call MPI_FILE_READ_ALL(fileh, read_val, mpi_rnum, MPI_INTEGER, istat, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(fileh)
     end if
 
     if (ftype == in_type(7) .or. int_ftype == 0) then
@@ -466,8 +479,9 @@ module mpi_read
     integer(I4), intent(in) :: ftype, int_ftype, fileh, read_num
     real(SP), intent(out) :: read_out(:)
     ! -- local
-    integer(I4) :: i, ierr, max_ierr, mpi_rnum
+    integer(I4) :: i, ierr, mpi_rnum, end_flag
     integer(I4), allocatable :: istat(:)
+    integer(KIND=MPI_OFFSET_KIND) :: read_pos
     real(SP), allocatable :: read_val(:)
     !-------------------------------------------------------------------------------------------
     ierr = 0
@@ -494,14 +508,20 @@ module mpi_read
     !$omp end do
     !$omp end parallel
 
-    call MPI_FILE_READ_ALL(fileh, read_val, mpi_rnum, MPI_REAL4, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read mpi file error", max_ierr)
-    ierr = max_ierr
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
+    if (mpi_rnum > 0) then
+      call MPI_FILE_GET_POSITION(fileh, read_pos, ierr)
+      if (ierr /= MPI_SUCCESS) then
         call write_err_read(fileh)
       end if
+      ! -- Get end flag (end_flag)
+        call get_end_flag(fileh, read_pos+mpi_rnum-1, 4, end_flag)
+      if (end_flag == 1) then
+        call write_err_read(fileh)
+      end if
+    end if
+    call MPI_FILE_READ_ALL(fileh, read_val, mpi_rnum, MPI_REAL4, istat, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(fileh)
     end if
 
     if (ftype == in_type(7) .or. int_ftype == 0) then
@@ -532,8 +552,9 @@ module mpi_read
     integer(I4), intent(in) :: ftype, int_ftype, fileh, read_num
     real(DP), intent(out) :: read_out(:)
     ! -- local
-    integer(I4) :: i, ierr, max_ierr, mpi_rnum
+    integer(I4) :: i, ierr, mpi_rnum, end_flag
     integer(I4), allocatable :: istat(:)
+    integer(KIND=MPI_OFFSET_KIND) :: read_pos
     real(DP), allocatable :: read_val(:)
     !-------------------------------------------------------------------------------------------
     ierr = 0
@@ -560,14 +581,20 @@ module mpi_read
     !$omp end do
     !$omp end parallel
 
-    call MPI_FILE_READ_ALL(fileh, read_val, mpi_rnum, MPI_REAL8, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "read mpi file error", max_ierr)
-    ierr = max_ierr
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
+    if (mpi_rnum > 0) then
+      call MPI_FILE_GET_POSITION(fileh, read_pos, ierr)
+      if (ierr /= MPI_SUCCESS) then
         call write_err_read(fileh)
       end if
+      ! -- Get end flag (end_flag)
+        call get_end_flag(fileh, read_pos+mpi_rnum-1, 8, end_flag)
+      if (end_flag == 1) then
+        call write_err_read(fileh)
+      end if
+    end if
+    call MPI_FILE_READ_ALL(fileh, read_val, mpi_rnum, MPI_REAL8, istat, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(fileh)
     end if
 
     if (ftype == in_type(7) .or. int_ftype == 0) then
@@ -767,7 +794,7 @@ module mpi_read
     real(DP), intent(in) :: fmulti
     real(DP), intent(out) :: fetime
     ! -- local
-    integer(I4) :: i, ierr, max_ierr, time_flag, read_count
+    integer(I4) :: i, ierr, max_ierr, time_flag, read_count, end_flag
     integer(I4), allocatable :: istat(:)
     integer(KIND=MPI_OFFSET_KIND) :: head_dis, read_head
     real(SP) :: read_etime
@@ -787,25 +814,15 @@ module mpi_read
     if (ftype == in_type(4)) then
       call set_2dgrid_view(err_mes)
       call MPI_FILE_SET_VIEW(fnum, head_dis, MPI_REAL4, gview2d, "native", MPI_INFO_NULL, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "set view "//err_mes//" error", max_ierr)
-      ierr = max_ierr
       if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
-          call write_err_stop("Set view "//err_mes//" in MPI program.")
-        end if
+        call write_err_stop("Set view "//err_mes//" in MPI program.")
       end if
       read_count = st_grid%nx*st_grid%ny+1
     else if (ftype == in_type(6)) then
       call set_3dgrid_view(err_mes)
       call MPI_FILE_SET_VIEW(fnum, head_dis, MPI_REAL4, gview3d, "native", MPI_INFO_NULL, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "set view "//err_mes//" error", max_ierr)
-      ierr = max_ierr
       if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
-          call write_err_stop("Set view "//err_mes//" in MPI program.")
-        end if
+        call write_err_stop("Set view "//err_mes//" in MPI program.")
       end if
       read_count= st_grid%nxyz+1
     else
@@ -814,37 +831,27 @@ module mpi_read
 
     time_flag = 0 ; read_head = 0
     do while (time_flag == 0)
+      ! -- Get end flag (end_flag)
+        call get_end_flag(fnum, head_dis, 4, end_flag)
+      if (end_flag == 1) then
+        call write_err_read(fnum)
+      end if
       call MPI_FILE_READ_ALL(fnum, read_etime, 1, MPI_REAL4, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read "//err_mes//" error", max_ierr)
-      ierr = max_ierr
       if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
-          call write_err_read(fnum)
-        end if
+        call write_err_read(fnum)
       end if
       fetime = read_etime*fmulti
       if (st_sim%res_type == 0 .or. st_sim%sim_type /= 1) then
         time_flag = 1
         call MPI_FILE_SET_VIEW(fnum, read_head, MPI_REAL4, fview, "native", MPI_INFO_NULL,ierr)
-        ! -- Max value for MPI (val)
-          call mpimax_val(ierr, "set view "//err_mes//" error", max_ierr)
-        ierr = max_ierr
         if (ierr /= MPI_SUCCESS) then
-          if (st_mpi%rank == 0) then
-            call write_err_stop("Set view "//err_mes//" in MPI program.")
-          end if
+          call write_err_stop("Set view "//err_mes//" in MPI program.")
         end if
       else if (fetime > st_init%rest_time .and. st_sim%res_type >= 1) then
         time_flag = 1 ; read_head = head_dis*read_count*I4
         call MPI_FILE_SET_VIEW(fnum, read_head, MPI_REAL4, fview, "native", MPI_INFO_NULL, ierr)
-        ! -- Max value for MPI (val)
-          call mpimax_val(ierr, "set view "//err_mes//" error", max_ierr)
-        ierr = max_ierr
         if (ierr /= MPI_SUCCESS) then
-          if (st_mpi%rank == 0) then
-            call write_err_stop("Set view "//err_mes//" in MPI program.")
-          end if
+          call write_err_stop("Set view "//err_mes//" in MPI program.")
         end if
       else
         call MPI_FILE_GET_POSITION(fnum, head_dis, ierr)
@@ -1026,21 +1033,15 @@ module mpi_read
     character(*), intent(in) :: int_path, int_name
     integer(I4), intent(out) :: int_unit
     ! -- local
-    integer(I4) :: ierr, max_ierr, mpi_fh
+    integer(I4) :: ierr, mpi_fh
     character(:), allocatable :: err_mes
     !-------------------------------------------------------------------------------------------
     call MPI_FILE_OPEN(st_mpi%comm, int_path, MPI_MODE_RDONLY, MPI_INFO_NULL, mpi_fh, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "open "//int_name//" time interval file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        allocate(character(0) :: err_mes)
-        err_mes = "Open input "//int_name//" time interval file."
-        call write_err_stop(err_mes)
-        deallocate(err_mes)
-      end if
+      allocate(character(0) :: err_mes)
+      err_mes = "Open input "//int_name//" time interval file."
+      call write_err_stop(err_mes)
+      deallocate(err_mes)
     end if
 
     int_unit = mpi_fh
@@ -1056,17 +1057,11 @@ module mpi_read
     ! -- inout
     integer(I4), intent(inout) :: fileh
     ! -- local
-    integer(I4) :: ierr, max_ierr
+    integer(I4) :: ierr
     !-------------------------------------------------------------------------------------------
     call MPI_FILE_CLOSE(fileh, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "close mpi file error", max_ierr)
-    ierr = max_ierr
-
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_close(fileh)
-      end if
+      call write_err_close(fileh)
     end if
 
   end subroutine close_mpi_file
@@ -1082,7 +1077,7 @@ module mpi_read
     integer(I4), intent(out) :: read_reg(:)
     integer(I4), intent(out) :: totreg_out
     ! -- local
-    integer(I4) :: nxy, i, g, ij, ierr, max_ierr, mpi_fh, col_sta, tail_num, wrap_num
+    integer(I4) :: nxy, i, g, ij, ierr, mpi_fh, col_sta, tail_num, wrap_num, end_flag
     integer(I4) :: loc_max, all_max
     integer(I4), allocatable :: tail_val(:), wrap_val(:)
     integer(KIND=MPI_OFFSET_KIND) :: off
@@ -1095,14 +1090,17 @@ module mpi_read
     if (reg_type == in_type(6)) then
       ! -- 3d: value(g) at byte (g-1)*4, so the read range is a contiguous slab
       off = int(read_sta-1, MPI_OFFSET_KIND) * 4_MPI_OFFSET_KIND
-      call MPI_FILE_READ_AT_ALL(mpi_fh, off, read_reg, read_num, MPI_INTEGER, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read calculation region file error", max_ierr)
-      ierr = max_ierr
-      if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
+      if (read_num > 0) then
+        ! -- Get end flag (end_flag)
+          call get_end_flag(mpi_fh, off+int(read_num-1, MPI_OFFSET_KIND)*4_MPI_OFFSET_KIND,&
+                            4, end_flag)
+        if (end_flag == 1) then
           call write_err_read(mpi_fh)
         end if
+      end if
+      call MPI_FILE_READ_AT_ALL(mpi_fh, off, read_reg, read_num, MPI_INTEGER, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(mpi_fh)
       end if
     else
       ! -- 2d: read only the columns of the read range (col_sta to nxy, then from 1)
@@ -1113,24 +1111,30 @@ module mpi_read
       tail_num = min(read_num, nxy-col_sta+1) ; wrap_num = min(read_num, nxy) - tail_num
       allocate(tail_val(max(tail_num,1)), wrap_val(max(wrap_num,1)))
       off = int(col_sta-1, MPI_OFFSET_KIND) * 4_MPI_OFFSET_KIND
-      call MPI_FILE_READ_AT_ALL(mpi_fh, off, tail_val, tail_num, MPI_INTEGER, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read calculation region file error", max_ierr)
-      ierr = max_ierr
-      if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
+      if (tail_num > 0) then
+        ! -- Get end flag (end_flag)
+          call get_end_flag(mpi_fh, off+int(tail_num-1, MPI_OFFSET_KIND)*4_MPI_OFFSET_KIND,&
+                            4, end_flag)
+        if (end_flag == 1) then
           call write_err_read(mpi_fh)
         end if
       end if
-      off = 0_MPI_OFFSET_KIND
-      call MPI_FILE_READ_AT_ALL(mpi_fh, off, wrap_val, wrap_num, MPI_INTEGER, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read calculation region file error", max_ierr)
-      ierr = max_ierr
+      call MPI_FILE_READ_AT_ALL(mpi_fh, off, tail_val, tail_num, MPI_INTEGER, istat, ierr)
       if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
+        call write_err_read(mpi_fh)
+      end if
+      off = 0_MPI_OFFSET_KIND
+      if (wrap_num > 0) then
+        ! -- Get end flag (end_flag)
+          call get_end_flag(mpi_fh, off+int(wrap_num-1, MPI_OFFSET_KIND)*4_MPI_OFFSET_KIND,&
+                            4, end_flag)
+        if (end_flag == 1) then
           call write_err_read(mpi_fh)
         end if
+      end if
+      call MPI_FILE_READ_AT_ALL(mpi_fh, off, wrap_val, wrap_num, MPI_INTEGER, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(mpi_fh)
       end if
       do i = 1, read_num
         g = read_sta + i - 1
@@ -1171,7 +1175,7 @@ module mpi_read
     integer(I4), intent(in) :: head_num, read_sta, read_num
     real(SP), intent(out) :: read_seaval(:)
     ! -- local
-    integer(I4) :: nxy, i, g, ij, ierr, max_ierr, mpi_fh, col_sta, tail_num, wrap_num
+    integer(I4) :: nxy, i, g, ij, ierr, mpi_fh, col_sta, tail_num, wrap_num, end_flag
     integer(KIND=MPI_OFFSET_KIND) :: off
     integer(I4) :: istat(MPI_STATUS_SIZE)
     real(SP), allocatable :: tail_val(:), wrap_val(:)
@@ -1183,14 +1187,17 @@ module mpi_read
     if (seal_ftype == in_type(6)) then
       ! -- 3d: value(g) at byte (g-1)*4, so the read range is a contiguous slab
       off = int(read_sta-1+head_num, MPI_OFFSET_KIND) * 4_MPI_OFFSET_KIND
-      call MPI_FILE_READ_AT_ALL(mpi_fh, off, read_seaval, read_num, MPI_REAL4, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read sea level distributed file error", max_ierr)
-      ierr = max_ierr
-      if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
+      if (read_num > 0) then
+        ! -- Get end flag (end_flag)
+          call get_end_flag(mpi_fh, off+int(read_num-1, MPI_OFFSET_KIND)*4_MPI_OFFSET_KIND,&
+                            4, end_flag)
+        if (end_flag == 1) then
           call write_err_read(mpi_fh)
         end if
+      end if
+      call MPI_FILE_READ_AT_ALL(mpi_fh, off, read_seaval, read_num, MPI_REAL4, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(mpi_fh)
       end if
     else
       ! -- 2d: read only the columns of the read range (col_sta to nxy, then from 1)
@@ -1201,24 +1208,30 @@ module mpi_read
       tail_num = min(read_num, nxy-col_sta+1) ; wrap_num = min(read_num, nxy) - tail_num
       allocate(tail_val(max(tail_num,1)), wrap_val(max(wrap_num,1)))
       off = int(col_sta-1+head_num, MPI_OFFSET_KIND) * 4_MPI_OFFSET_KIND
-      call MPI_FILE_READ_AT_ALL(mpi_fh, off, tail_val, tail_num, MPI_REAL4, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read sea level distributed file error", max_ierr)
-      ierr = max_ierr
-      if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
+      if (tail_num > 0) then
+        ! -- Get end flag (end_flag)
+          call get_end_flag(mpi_fh, off+int(tail_num-1, MPI_OFFSET_KIND)*4_MPI_OFFSET_KIND,&
+                            4, end_flag)
+        if (end_flag == 1) then
           call write_err_read(mpi_fh)
         end if
       end if
-      off = int(head_num, MPI_OFFSET_KIND) * 4_MPI_OFFSET_KIND
-      call MPI_FILE_READ_AT_ALL(mpi_fh, off, wrap_val, wrap_num, MPI_REAL4, istat, ierr)
-      ! -- Max value for MPI (val)
-        call mpimax_val(ierr, "read sea level distributed file error", max_ierr)
-      ierr = max_ierr
+      call MPI_FILE_READ_AT_ALL(mpi_fh, off, tail_val, tail_num, MPI_REAL4, istat, ierr)
       if (ierr /= MPI_SUCCESS) then
-        if (st_mpi%rank == 0) then
+        call write_err_read(mpi_fh)
+      end if
+      off = int(head_num, MPI_OFFSET_KIND) * 4_MPI_OFFSET_KIND
+      if (wrap_num > 0) then
+        ! -- Get end flag (end_flag)
+          call get_end_flag(mpi_fh, off+int(wrap_num-1, MPI_OFFSET_KIND)*4_MPI_OFFSET_KIND,&
+                            4, end_flag)
+        if (end_flag == 1) then
           call write_err_read(mpi_fh)
         end if
+      end if
+      call MPI_FILE_READ_AT_ALL(mpi_fh, off, wrap_val, wrap_num, MPI_REAL4, istat, ierr)
+      if (ierr /= MPI_SUCCESS) then
+        call write_err_read(mpi_fh)
       end if
       do i = 1, read_num
         g = read_sta + i - 1
@@ -1235,5 +1248,34 @@ module mpi_read
     call close_mpi_file(mpi_fh)
 
   end subroutine read_dist_seaval
+
+  subroutine get_end_flag(read_fh, last_pos, elem_byte, flag_out)
+  !*********************************************************************************************
+  ! get_end_flag -- Get flag of read position after end of file
+  !*********************************************************************************************
+    ! -- module
+
+    ! -- inout
+    integer(I4), intent(in) :: read_fh, elem_byte
+    integer(KIND=MPI_OFFSET_KIND), intent(in) :: last_pos
+    integer(I4), intent(out) :: flag_out
+    ! -- local
+    integer(I4) :: ierr
+    integer(KIND=MPI_OFFSET_KIND) :: byte_pos, file_size
+    !-------------------------------------------------------------------------------------------
+    ierr = 0 ; flag_out = 0
+    call MPI_FILE_GET_BYTE_OFFSET(read_fh, last_pos, byte_pos, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(read_fh)
+    end if
+    call MPI_FILE_GET_SIZE(read_fh, file_size, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(read_fh)
+    end if
+    if (byte_pos + elem_byte > file_size) then
+      flag_out = 1
+    end if
+
+  end subroutine get_end_flag
 
 end module mpi_read

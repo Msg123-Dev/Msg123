@@ -11,6 +11,7 @@ module linear_solution
 #ifdef MPI_MSG
   use mpi_utility, only: mpisum_val
   use mpi_solve, only: senrec_rvectv, precon_mpi_dilu, solve_mpi_ilu
+  use mpi_solve, only: precon_mpi_color_dilu, solve_mpi_color_ilu
 #endif
 
   implicit none
@@ -52,15 +53,18 @@ module linear_solution
     end do
     !$omp end parallel do
     if (st_ctrl%dilu_type == 1) then
-      cell_num = st_matrix%crs_index(1)%unknow
-      ! -- Make multicolor order of cell columns (color_order)
-        call make_color_order(cell_num, st_matrix%crs_index(1)%offind,&
-                              st_matrix%crs_index(1)%offrow, st_matrix%dir_conn, st_matrix)
-      ! -- Make multicolor pattern of the lower and upper parts (color_pattern)
-        call make_color_pattern(cell_num, st_matrix%crs_index(1)%offind,&
-                                st_matrix%crs_index(1)%offrow, st_matrix)
-      allocate(dmat_color(cell_num), d_color(cell_num), z_color(cell_num))
-      allocate(lmat_color(st_matrix%low_ind(cell_num)), umat_color(st_matrix%upp_ind(cell_num)))
+      if (st_mpi%totn == 1) then
+        cell_num = st_matrix%crs_index(1)%unknow
+        ! -- Make multicolor order of cell columns (color_order)
+          call make_color_order(cell_num, st_matrix%crs_index(1)%offind,&
+                                st_matrix%crs_index(1)%offrow, st_matrix%dir_conn, st_matrix)
+        ! -- Make multicolor connections of the lower and upper parts (color_conn)
+          call make_color_conn(cell_num, st_matrix%crs_index(1)%offind,&
+                               st_matrix%crs_index(1)%offrow, st_matrix)
+        allocate(dmat_color(cell_num), d_color(cell_num), z_color(cell_num))
+        allocate(lmat_color(st_matrix%low_ind(cell_num)))
+        allocate(umat_color(st_matrix%upp_ind(cell_num)))
+      end if
     end if
 
   end subroutine allocate_krylov
@@ -189,11 +193,21 @@ module linear_solution
     if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1 .and. level == 1) then
-        ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
-          call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                               st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
-                               st_matrix%left_offr, st_matrix%array_var(level)%dmat,&
-                               st_matrix%array_var(level)%lumat, st_kryl%d)
+        if (st_ctrl%dilu_type == 1) then
+          ! -- Precondition mpi multicolor incomplete lu diagonal (mpi_color_dilu)
+            call precon_mpi_color_dilu(st_matrix%array_var(level)%dmat,&
+                                       st_matrix%array_var(level)%lumat, st_matrix)
+        else
+          ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
+            call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
+                                 st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
+                                 st_matrix%left_offr, st_matrix%array_var(level)%dmat,&
+                                 st_matrix%array_var(level)%lumat, st_kryl%d)
+        end if
+      else if (st_ctrl%dilu_type == 1) then
+        ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
+          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
+                                 st_matrix%array_var(level)%lumat, st_matrix)
       else
         ! -- Preconditon incomplete lu diagonal (dilu)
           call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
@@ -233,11 +247,19 @@ module linear_solution
       if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1 .and. level == 1) then
-          ! -- Solve mpi ilu factorization (ilu)
-            call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                               st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                               st_matrix%right_offr, st_kryl%resi, st_kryl%d,&
-                               st_matrix%array_var(level)%lumat, st_kryl%z)
+          if (st_ctrl%dilu_type == 1) then
+            ! -- Solve mpi multicolor ilu factorization (mpi_color_ilu)
+              call solve_mpi_color_ilu(st_kryl%resi, st_kryl%z, st_matrix)
+          else
+            ! -- Solve mpi ilu factorization (ilu)
+              call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
+                                 st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
+                                 st_matrix%right_offr, st_kryl%resi, st_kryl%d,&
+                                 st_matrix%array_var(level)%lumat, st_kryl%z)
+          end if
+        else if (st_ctrl%dilu_type == 1) then
+          ! -- Solve multicolor ilu factorization (color_ilu)
+            call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
         else
           ! -- Solve ilu factorization (ilu)
             call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
@@ -452,11 +474,21 @@ module linear_solution
     if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1 .and. level == 1) then
-        ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
-          call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                               st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
-                               st_matrix%left_offr, st_matrix%array_var(level)%dmat,&
-                               st_matrix%array_var(level)%lumat, st_kryl%d)
+        if (st_ctrl%dilu_type == 1) then
+          ! -- Precondition mpi multicolor incomplete lu diagonal (mpi_color_dilu)
+            call precon_mpi_color_dilu(st_matrix%array_var(level)%dmat,&
+                                       st_matrix%array_var(level)%lumat, st_matrix)
+        else
+          ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
+            call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
+                                 st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
+                                 st_matrix%left_offr, st_matrix%array_var(level)%dmat,&
+                                 st_matrix%array_var(level)%lumat, st_kryl%d)
+        end if
+      else if (st_ctrl%dilu_type == 1) then
+        ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
+          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
+                                 st_matrix%array_var(level)%lumat, st_matrix)
       else
         ! -- Preconditon incomplete lu diagonal (dilu)
           call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
@@ -545,11 +577,19 @@ module linear_solution
       if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1 .and. level == 1) then
-          ! -- Solve mpi ilu factorization (ilu)
-            call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                               st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                               st_matrix%right_offr, st_kryl%p, st_kryl%d,&
-                               st_matrix%array_var(level)%lumat, st_kryl%z)
+          if (st_ctrl%dilu_type == 1) then
+            ! -- Solve mpi multicolor ilu factorization (mpi_color_ilu)
+              call solve_mpi_color_ilu(st_kryl%p, st_kryl%z, st_matrix)
+          else
+            ! -- Solve mpi ilu factorization (ilu)
+              call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
+                                 st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
+                                 st_matrix%right_offr, st_kryl%p, st_kryl%d,&
+                                 st_matrix%array_var(level)%lumat, st_kryl%z)
+          end if
+        else if (st_ctrl%dilu_type == 1) then
+          ! -- Solve multicolor ilu factorization (color_ilu)
+            call solve_color_ilu(d_size, st_kryl%p, st_kryl%z, st_matrix)
         else
           ! -- Solve ilu factorization (ilu)
             call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
@@ -654,11 +694,19 @@ module linear_solution
         if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
           if (st_mpi%totn /= 1 .and. level == 1) then
-            ! -- Solve mpi ilu factorization (ilu)
-              call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                                 st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                                 st_matrix%right_offr, st_kryl%resi, st_kryl%d,&
-                                 st_matrix%array_var(level)%lumat, st_kryl%z)
+            if (st_ctrl%dilu_type == 1) then
+              ! -- Solve mpi multicolor ilu factorization (mpi_color_ilu)
+                call solve_mpi_color_ilu(st_kryl%resi, st_kryl%z, st_matrix)
+            else
+              ! -- Solve mpi ilu factorization (ilu)
+                call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
+                                   st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
+                                   st_matrix%right_offr, st_kryl%resi, st_kryl%d,&
+                                   st_matrix%array_var(level)%lumat, st_kryl%z)
+            end if
+          else if (st_ctrl%dilu_type == 1) then
+            ! -- Solve multicolor ilu factorization (color_ilu)
+              call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
           else
             ! -- Solve ilu factorization (ilu)
               call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
@@ -1246,7 +1294,7 @@ module linear_solution
     integer(I4), intent(in) :: offind(0:), offrow(:), dir_conn(:)
     type(matrix_set), intent(inout) :: st_matrix
     ! -- local
-    integer(I4) :: i, j, k, h, g, c, p, q, adj_num, column_num, level_num, start, deg_min
+    integer(I4) :: i, j, k, h, g, c, p, q, adj_num, column_num, level_num, start, adj_min
     integer(I4) :: done_num, head, tail, cmin, cmax
     integer(I4), allocatable :: up_cell(:), down_cell(:), cell_column(:), column_top(:)
     integer(I4), allocatable :: list_ind(:), cell_list(:), column_color(:), column_order(:)
@@ -1356,10 +1404,10 @@ module linear_solution
     end do
 
     ! -- Levels of a breadth-first search from a column of the fewest neighbors
-    deg_min = huge(deg_min) ; start = 1
+    adj_min = huge(adj_min) ; start = 1
     do h = 1, column_num
-      if (adj_ind(h) - adj_ind(h-1) < deg_min) then
-        deg_min = adj_ind(h) - adj_ind(h-1) ; start = h
+      if (adj_ind(h) - adj_ind(h-1) < adj_min) then
+        adj_min = adj_ind(h) - adj_ind(h-1) ; start = h
       end if
     end do
     level_num = 0 ; head = 1 ; tail = 0 ; done_num = 0 ; g = start
@@ -1444,9 +1492,9 @@ module linear_solution
 
   end subroutine make_color_order
 
-  subroutine make_color_pattern(npre, offind, offrow, st_matrix)
+  subroutine make_color_conn(npre, offind, offrow, st_matrix)
   !*********************************************************************************************
-  ! make_color_pattern -- Make multicolor pattern of the lower and upper parts
+  ! make_color_conn -- Make multicolor connections of the lower and upper parts
   !*********************************************************************************************
     ! -- modules
 
@@ -1508,7 +1556,7 @@ module linear_solution
       end do
     end do
 
-  end subroutine make_color_pattern
+  end subroutine make_color_conn
 
   subroutine precon_color_dilu(npre, pre_ind, pre_inlu, st_matrix)
   !*********************************************************************************************

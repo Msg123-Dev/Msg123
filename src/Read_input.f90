@@ -623,9 +623,6 @@ module read_input
       if (st_ctrl%precon_type /= 0) then
         call write_err_stop("Set precon_type=0 to use dilu_type=1.")
       end if
-#ifdef MPI_MSG
-      call write_err_stop("dilu_type=1 is not available in the MPI build.")
-#endif
     end if
 
     st_sim%ini_step = init_step*st_sim%cal_fact

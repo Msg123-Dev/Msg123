@@ -160,7 +160,7 @@ module mpi_write
     real(SP), intent(in) :: out_unit
     real(DP), intent(in) :: out_val(:)
     ! -- local
-    integer(I4) :: i, ierr, max_ierr
+    integer(I4) :: i, ierr
     integer(I4), allocatable :: istat(:)
     real(DP) :: sync_time
     real(DP), allocatable :: out_rest(:)
@@ -185,13 +185,8 @@ module mpi_write
 
     ierr = 0 ; head_dis = 0
     call MPI_FILE_WRITE_AT_ALL(out_fh, head_dis, out_rest, ncalc+2, MPI_REAL8, istat, ierr)
-    ! -- Max value for MPI (val)
-      call mpimax_val(ierr, "write restart file error", max_ierr)
-    ierr = max_ierr
     if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_write(out_fh)
-      end if
+      call write_err_write(out_fh)
     end if
 
     deallocate(istat, out_rest)

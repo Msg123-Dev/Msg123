@@ -1436,14 +1436,20 @@ module read_input
     integer(I4) :: staday, endday
     logical :: date_flag = .false.
     !-------------------------------------------------------------------------------------------
-    staday = get_days(stad(1), stad(2)) ; endday = get_days(endd(1), endd(2))
+    staday = 0 ; endday = 0
+    if (stad(2) >= 1 .and. stad(2) <= 12) then
+      staday = get_days(stad(1), stad(2))
+    end if
+    if (endd(2) >= 1 .and. endd(2) <= 12) then
+      endday = get_days(endd(1), endd(2))
+    end if
     if (stad(1) <= 0 .or. endd(1) <= 0) then
       date_flag = .true.
     else if (stad(1) > endd(1)) then
       date_flag = .true.
     else if (stad(2) < 1 .or. stad(2) > 12 .or. endd(2) < 1 .or. endd(2) > 12) then
       date_flag = .true.
-    else if (stad(3) < 1 .or. stad(3) > staday .or. endd(2) < 1 .or. endd(2) > endday) then
+    else if (stad(3) < 1 .or. stad(3) > staday .or. endd(3) < 1 .or. endd(3) > endday) then
       date_flag = .true.
     else if (stad(4) < 0 .or. stad(4) >= 24 .or. endd(4) < 0 .or. endd(4) >= 24) then
       date_flag = .true.

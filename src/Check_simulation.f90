@@ -12,7 +12,7 @@ module check_simulation
   implicit none
   private
   public :: check_insol, check_abserrmax, check_residual, calc_res_weight
-  public :: check_outtiming, check_lastts, count_step_flag
+  public :: check_outtiming, check_lastts, count_step_flag, write_outstep_note
   integer(I4), public :: write_flag, lasttime_flag
 
   ! -- local
@@ -40,15 +40,15 @@ module check_simulation
 
   end subroutine check_insol
 
-  subroutine check_abserrmax(x_new, x_pre, chmax, xmax, nunmax)
+  subroutine check_abserrmax(x_new, x_pre, nunmax, chmax, xmax)
   !*********************************************************************************************
   ! check_abserrmax -- Check absolute error max norm
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     real(DP), intent(in) :: x_new(:), x_pre(:)
-    real(DP), intent(out) :: chmax, xmax
     integer(I4), intent(out) :: nunmax
+    real(DP), intent(out) :: chmax, xmax
     ! -- local
     integer(I4) :: i, nun
     integer(I4) :: nan_flag
@@ -56,8 +56,7 @@ module check_simulation
     real(DP) :: change, absolute
     !-------------------------------------------------------------------------------------------
     nan_flag = 0 ; nun = 0
-    aval = DZERO ; bval = DZERO ; bch = DZERO ; ach = DZERO
-    change = DZERO ; absolute = DZERO
+    aval = DZERO ; bval = DZERO ; bch = DZERO ; ach = DZERO ; change = DZERO ; absolute = DZERO
     do i = 1, ncalc
       if (x_new(i) /= x_new(i)) then
         nan_flag = 1
@@ -94,7 +93,7 @@ module check_simulation
 
   end subroutine check_abserrmax
 
-  subroutine check_residual(funcv, fscal, res_flag, res_fact, dmat, lumat, offind, offrow,&
+  subroutine check_residual(offind, offrow, funcv, fscal, res_fact, dmat, lumat, res_flag,&
                             stnew, stold, hnew, floor_l2)
   !*********************************************************************************************
   ! check_residual -- Check residual convergence criteria
@@ -196,7 +195,7 @@ module check_simulation
 
   end subroutine check_residual
 
-  subroutine calc_res_weight(dmat, lumat, offind, offrow, fscal, stnew, stold, hnew, res_wgt)
+  subroutine calc_res_weight(offind, offrow, dmat, lumat, fscal, stnew, stold, hnew, res_wgt)
   !*********************************************************************************************
   ! calc_res_weight -- Calculate residual weight from the residual convergence criteria
   !*********************************************************************************************
@@ -287,6 +286,91 @@ module check_simulation
     end if
 
   end subroutine check_lastts
+
+  subroutine write_outstep_note()
+  !*********************************************************************************************
+  ! write_outstep_note -- Write a note on output steps in log file
+  !*********************************************************************************************
+    ! -- modules
+    use constval_module, only: DONE, TIMELEN
+    use utility_module, only: log_fnum
+    use initial_module, only: st_grid, st_out_type, st_out_unit, st_out_time, st_out_step
+    ! -- inout
+
+    ! -- local
+    integer(I4) :: i
+    integer(I4) :: outtime_list(14)
+    real(DP) :: min_outstep, outrec_num, outbyte_num
+    real(DP) :: outstep_list(14), outcell_list(14)
+    logical :: outuse_list(14)
+    character(4) :: outname_list(14)
+    character(TIMELEN) :: outunit_list(14)
+    !-------------------------------------------------------------------------------------------
+    outname_list = ["head", "rest", "srat", "wtab", "mass", "velc", "rivr", "lakr", "sufr",&
+                    "dunr", "horr", "seal", "well", "rech"]
+    outstep_list = [st_out_step%head, st_out_step%rest, st_out_step%srat, st_out_step%wtab,&
+                    st_out_step%mass, st_out_step%velc, st_out_step%rivr, st_out_step%lakr,&
+                    st_out_step%sufr, st_out_step%dunr, st_out_step%horr, st_out_step%seal,&
+                    st_out_step%well, st_out_step%rech]
+    outtime_list = [st_out_time%head, st_out_time%rest, st_out_time%srat, st_out_time%wtab,&
+                    st_out_time%mass, st_out_time%velc, st_out_time%rivr, st_out_time%lakr,&
+                    st_out_time%sufr, st_out_time%dunr, st_out_time%horr, st_out_time%seal,&
+                    st_out_time%well, st_out_time%rech]
+    outunit_list = [character(TIMELEN) :: st_out_unit%head, st_out_unit%rest, st_out_unit%srat,&
+                    st_out_unit%wtab, st_out_unit%mass, st_out_unit%velc, st_out_unit%rivr,&
+                    st_out_unit%lakr, st_out_unit%sufr, st_out_unit%dunr, st_out_unit%horr,&
+                    st_out_unit%seal, st_out_unit%well, st_out_unit%rech]
+    outuse_list = [.true., .true., st_out_type%srat /= 0, st_out_type%wtab /= 0,&
+                   st_out_type%mass /= 0, st_out_type%velc /= 0, st_out_type%rivr /= 0,&
+                   st_out_type%lakr /= 0, st_out_type%sufr /= 0, st_out_type%dunr /= 0,&
+                   st_out_type%horr /= 0, st_out_type%seal /= 0, st_out_type%well /= 0,&
+                   st_out_type%rech /= 0]
+    outcell_list(:) = real(st_grid%nx, DP)*real(st_grid%ny, DP)
+    outcell_list([1, 3, 12, 13]) = outcell_list([1, 3, 12, 13])*st_grid%nz
+    outcell_list(6) = 3.00_DP*outcell_list(6)*st_grid%nz
+    outcell_list([2, 5]) = DZERO
+
+    min_outstep = st_sim%end_time - st_time%current_t
+    do i = 1, size(outname_list)
+      if (outuse_list(i) .and. outstep_list(i) > DZERO) then
+        min_outstep = min(min_outstep, outstep_list(i))
+      end if
+    end do
+
+    if (st_mpi%rank == 0 .and. st_sim%sim_type /= -1) then
+      if ((st_sim%sim_type == 0 .or. st_ctrl%outstep_type == 1) .and.&
+          min_outstep < st_sim%end_time - st_time%current_t) then
+        write(log_fnum,'(a)') "Time steps are cut to land on output times. The shortest "//&
+                              "output interval limits the time step."
+        outrec_num = aint((st_sim%end_time - st_time%current_t)/min_outstep)
+        do i = 1, size(outname_list)
+          if (.not. outuse_list(i) .or. outstep_list(i) /= min_outstep) then
+            cycle
+          end if
+          if (outcell_list(i) > DZERO) then
+            outbyte_num = outrec_num*4.00_DP*(DONE + outcell_list(i))
+            write(log_fnum,'(3a,i0,3a,es8.2,a,es7.1,a)') "Shortest output interval: ",&
+              outname_list(i), " every ", outtime_list(i), " ", trim(outunit_list(i)),&
+              ", about ", outrec_num, " records and ", outbyte_num, " bytes by the end time."
+          else if (outname_list(i) == "rest") then
+            write(log_fnum,'(3a,i0,3a,es8.2,a)') "Shortest output interval: ", outname_list(i),&
+              " every ", outtime_list(i), " ", trim(outunit_list(i)), ", about ", outrec_num,&
+              " records (the file is overwritten each time)."
+          else
+            write(log_fnum,'(3a,i0,3a,es8.2,a)') "Shortest output interval: ", outname_list(i),&
+              " every ", outtime_list(i), " ", trim(outunit_list(i)), ", about ", outrec_num,&
+              " records."
+          end if
+        end do
+      end if
+      if (any(outuse_list .and. outstep_list < DZERO)) then
+        write(log_fnum,'(a,*(a,:,", "))',advance='no') "Written only at the end (the time "//&
+          "step is not cut): ", pack(outname_list, outuse_list .and. outstep_list < DZERO)
+        write(log_fnum,'(a)') "."
+      end if
+    end if
+
+  end subroutine write_outstep_note
 
   function calc_acc_floor(fscal) result(acc_val)
   !*********************************************************************************************

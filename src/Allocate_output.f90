@@ -187,8 +187,7 @@ module allocate_output
       st_msglo%sto(i) = DZERO ; st_msglo%con(i) = DZERO
       st_msglo%sea(i) = DZERO ; st_msglo%wel(i) = DZERO
       st_msglo%rec(i) = DZERO ; st_msglo%sur(i) = DZERO
-      st_msglo%riv(i) = DZERO ; st_msglo%lak(i) = DZERO
-      st_msglo%tot(i) = DZERO
+      st_msglo%riv(i) = DZERO ; st_msglo%lak(i) = DZERO ; st_msglo%tot(i) = DZERO
     end do
     !$omp end do
     !$omp end parallel

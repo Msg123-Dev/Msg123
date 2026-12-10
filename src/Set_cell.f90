@@ -156,7 +156,7 @@ module set_cell
       end if
       if (sea_ftype == in_type(1)) then
         ! -- Read sea level class file (seal_clasf)
-          call read_seal_clasf(sea_nclas, sea_clas_name, sea_clas_val)
+          call read_seal_clasf(sea_nclas, sea_clas_val, sea_clas_name)
       else if (sea_ftype == in_type(2)) then
         ! -- Read sea level point file (seal_point)
           call read_seal_point(sea_ptn, sp_i, sp_j, sp_k, sp_v)
@@ -177,7 +177,7 @@ module set_cell
           end do
         end if
         if (sea_nclas > 0) then
-          call bcast_clas_val(sea_nclas, sea_clas_name, sea_clas_val)
+          call bcast_clas_val(sea_nclas, sea_clas_val, sea_clas_name)
         end if
       else if (sea_ftype == in_type(2)) then
         call bcast_val(sea_ptn, "sea point count")
@@ -212,14 +212,14 @@ module set_cell
       end do
       if (sea_ftype == in_type(1)) then
         ! -- Set sea level value from class file (seaval_clasf)
-          call set_seaval_clasf(sea_nclas, sea_clas_name, sea_clas_val, read_seaval)
+          call set_seaval_clasf(sea_nclas, sea_clas_val, sea_clas_name, read_seaval)
       else if (sea_ftype == in_type(2)) then
         ! -- Set sea level value from point file (seaval_point)
           call set_seaval_point(sea_ptn, sp_i, sp_j, sp_k, sp_v, read_seaval)
 
 #ifdef MPI_MSG
       else if (sea_ftype == in_type(4) .or. sea_ftype == in_type(6)) then
-        call read_dist_seaval(sea_ftype, trim(sea_path), sea_head, read_sta, read_num,&
+        call read_dist_seaval(sea_ftype, sea_head, read_sta, read_num, trim(sea_path),&
                               read_seaval)
       else
         if (st_mpi%rank == 0) then
@@ -421,8 +421,8 @@ module set_cell
     !$omp end parallel
 
     ! -- Set distributed unknown numbering (dist_unknum)
-      call set_dist_unknum(st_conn%loc2glo_ij(1:ncals), ncals, nxy, loc2unk_ij)
-      call set_dist_unknum(st_conn%loc2glo_ijk(1:ncalc), ncalc, st_grid%nxyz, loc2unk_ijk)
+      call set_dist_unknum(ncals, nxy, st_conn%loc2glo_ij(1:ncals), loc2unk_ij)
+      call set_dist_unknum(ncalc, st_grid%nxyz, st_conn%loc2glo_ijk(1:ncalc), loc2unk_ijk)
 
     allocate(sort_sglo(ncals+no_ncals), sort_cglo(ncalc+no_ncalc))
     !$omp parallel
@@ -1466,7 +1466,7 @@ module set_cell
 
   end subroutine set_read_owner
 
-  subroutine set_seaval_clasf(nclas, clas_name, clas_val, seaval)
+  subroutine set_seaval_clasf(nclas, clas_val, clas_name, seaval)
   !*********************************************************************************************
   ! set_seaval_clasf -- Set sea level value from class file
   !*********************************************************************************************
@@ -1474,8 +1474,8 @@ module set_cell
 
     ! -- inout
     integer(I4), intent(in) :: nclas
-    character(VARLEN), intent(in) :: clas_name(:)
     real(SP), intent(in) :: clas_val(:)
+    character(VARLEN), intent(in) :: clas_name(:)
     real(SP), intent(inout) :: seaval(:)
     ! -- local
     integer(I4) :: i, j, k
@@ -1828,7 +1828,7 @@ module set_cell
         ! north direction
         if (j_num /= 1) then
           n_num = g_num-st_grid%nx
-          call get_hash_info(n_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(n_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncals = neib_ncals + 1 ; neib_glos(neib_ncals) = n_num
@@ -1838,7 +1838,7 @@ module set_cell
         ! west direction
         if (i_num /= 1) then
           w_num = g_num-1
-          call get_hash_info(w_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(w_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncals = neib_ncals + 1 ; neib_glos(neib_ncals) = w_num
@@ -1848,7 +1848,7 @@ module set_cell
         ! east direction
         if (i_num /= st_grid%nx) then
           e_num = g_num+1
-          call get_hash_info(e_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(e_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncals = neib_ncals + 1 ; neib_glos(neib_ncals) = e_num
@@ -1858,7 +1858,7 @@ module set_cell
         ! south direction
         if (j_num /= st_grid%ny) then
           s_num = g_num+st_grid%nx
-          call get_hash_info(s_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(s_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncals = neib_ncals + 1 ; neib_glos(neib_ncals) = s_num
@@ -1893,7 +1893,7 @@ module set_cell
         ! up direction
         if (k_num /= 1) then
           u_num = g_num-st_grid%nx*st_grid%ny
-          call get_hash_info(u_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(u_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncalc = neib_ncalc + 1
@@ -1909,7 +1909,7 @@ module set_cell
         ! north direction
         if (j_num /= 1) then
           n_num = g_num-st_grid%nx
-          call get_hash_info(n_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(n_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncalc = neib_ncalc + 1
@@ -1925,7 +1925,7 @@ module set_cell
         ! west direction
         if (i_num /= 1) then
           w_num = g_num-1
-          call get_hash_info(w_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(w_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncalc = neib_ncalc + 1
@@ -1941,7 +1941,7 @@ module set_cell
         ! east direction
         if (i_num /= st_grid%nx) then
           e_num = g_num+1
-          call get_hash_info(e_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(e_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncalc = neib_ncalc + 1
@@ -1957,7 +1957,7 @@ module set_cell
         ! south direction
         if (j_num /= st_grid%ny) then
           s_num = g_num+st_grid%nx
-          call get_hash_info(s_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(s_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncalc = neib_ncalc + 1
@@ -1973,7 +1973,7 @@ module set_cell
         ! down direction
         if (k_num /= st_grid%nz) then
           d_num = g_num+st_grid%nx*st_grid%ny
-          call get_hash_info(d_num, find_flag, neib_mpi_num, reg_num)
+          call get_hash_info(d_num, neib_mpi_num, reg_num, find_flag)
           if (reg_num > 0 .and. neib_mpi_num /= st_mpi%rank+1) then
             if (reg_num == own_reg .or. st_sim%reg_neib == 1) then
               neib_ncalc = neib_ncalc + 1
@@ -2139,7 +2139,7 @@ module set_cell
     do i = 1, ncals
       call get_neib_snum(l2g_ij(i), neib_snum, sdir_num)
       do j = 1, sdir_num
-        call get_hash_info(neib_snum(j), find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(neib_snum(j), neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(surf_map, neib_snum(j)) == 0) then
           cand_num = cand_num + 1
@@ -2161,7 +2161,7 @@ module set_cell
       ! north direction
       if (j_num /= 1) then
         n_num = g_num-st_grid%nx
-        call get_hash_info(n_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(n_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(surf_map, n_num) == 0) then
           seal_snum = seal_snum + 1
@@ -2171,7 +2171,7 @@ module set_cell
       ! west direction
       if (i_num /= 1) then
         w_num = g_num-1
-        call get_hash_info(w_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(w_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(surf_map, w_num) == 0) then
           seal_snum = seal_snum + 1
@@ -2181,7 +2181,7 @@ module set_cell
       ! east direction
       if (i_num /= st_grid%nx) then
         e_num = g_num+1
-        call get_hash_info(e_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(e_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(surf_map, e_num) == 0) then
           seal_snum = seal_snum + 1
@@ -2191,7 +2191,7 @@ module set_cell
       ! south direction
       if (j_num /= st_grid%ny) then
         s_num = g_num+st_grid%nx
-        call get_hash_info(s_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(s_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(surf_map, s_num) == 0) then
           seal_snum = seal_snum + 1
@@ -2212,7 +2212,7 @@ module set_cell
     do i = 1, ncalc
       call get_neib_cnum(l2g_ijk(i), neib_gnum, cdir_num)
       do j = 1, cdir_num
-        call get_hash_info(neib_gnum(j), find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(neib_gnum(j), neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, neib_gnum(j)) == 0) then
           cand_num = cand_num + 1
@@ -2234,7 +2234,7 @@ module set_cell
       ! up direction
       if (k_num /= 1) then
         u_num = g_num-nxy
-        call get_hash_info(u_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(u_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, u_num) == 0) then
           seal_cnum = seal_cnum + 1
@@ -2244,7 +2244,7 @@ module set_cell
       ! north direction
       if (j_num /= 1) then
         n_num = g_num-st_grid%nx
-        call get_hash_info(n_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(n_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, n_num) == 0) then
           seal_cnum = seal_cnum + 1
@@ -2254,7 +2254,7 @@ module set_cell
       ! west direction
       if (i_num /= 1) then
         w_num = g_num-1
-        call get_hash_info(w_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(w_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, w_num) == 0) then
           seal_cnum = seal_cnum + 1
@@ -2264,7 +2264,7 @@ module set_cell
       ! east direction
       if (i_num /= st_grid%nx) then
         e_num = g_num+1
-        call get_hash_info(e_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(e_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, e_num) == 0) then
           seal_cnum = seal_cnum + 1
@@ -2274,7 +2274,7 @@ module set_cell
       ! south direction
       if (j_num /= st_grid%ny) then
         s_num = g_num+st_grid%nx
-        call get_hash_info(s_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(s_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, s_num) == 0) then
           seal_cnum = seal_cnum + 1
@@ -2284,7 +2284,7 @@ module set_cell
       ! down direction
       if (k_num /= st_grid%nz) then
         d_num = g_num+nxy
-        call get_hash_info(d_num, find_flag, neib_mpi_num, reg_num)
+        call get_hash_info(d_num, neib_mpi_num, reg_num, find_flag)
         is_sea = find_flag .and. reg_num == 0
         if (is_sea .and. gmap_get(st_conn%glo2loc_map, d_num) == 0) then
           seal_cnum = seal_cnum + 1
@@ -2335,7 +2335,7 @@ module set_cell
 #endif
 
 #ifdef MPI_MSG
-  subroutine set_dist_unknum(own_gnum, own_num, gnum_range, unk_num)
+  subroutine set_dist_unknum(own_num, gnum_range, own_gnum, unk_num)
   !*********************************************************************************************
   ! set_dist_unknum -- Set distributed unknown numbering
   !*********************************************************************************************
@@ -2678,7 +2678,7 @@ module set_cell
 
   end subroutine set_hash_info
 
-  subroutine get_hash_info(hash_key, find_flag, neib_mpi, neib_reg)
+  subroutine get_hash_info(hash_key, neib_mpi, neib_reg, find_flag)
   !*********************************************************************************************
   ! get_hash_info -- Get hash infomation
   !*********************************************************************************************
@@ -2686,8 +2686,8 @@ module set_cell
 
     ! -- inout
     integer(I4), intent(in) :: hash_key
-    logical, intent(out) :: find_flag
     integer(I4), intent(out) :: neib_mpi, neib_reg
+    logical, intent(out) :: find_flag
     ! -- local
     integer(I4) :: slot
     !-------------------------------------------------------------------------------------------

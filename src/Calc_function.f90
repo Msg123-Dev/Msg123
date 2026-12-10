@@ -36,14 +36,14 @@ module calc_function
 
   contains
 
-  subroutine allocate_calfun(st_matrix)
+  subroutine allocate_calfun(stmat)
   !*********************************************************************************************
   ! allocate_calfun -- Allocate for calculate function value
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    type(matrix_set), intent(in) :: st_matrix
+    type(matrix_set), intent(in) :: stmat
     ! -- local
     !-------------------------------------------------------------------------------------------
     allocate(stof(ncalc), conf(ncalc), welf(ncalc), seaf(ncalc))
@@ -55,34 +55,33 @@ module calc_function
     allocate(delh_s(ncals), elev_rati(ncals))
     allocate(surf_work(ncals))
     allocate(delh_r(st_bcnd%rive_num), delh_l(st_bcnd%lake_num), seal_flow(st_bcnd%seal_num))
-    allocate(jcvec(st_matrix%nreg_num), tempf2(ncalc))
-    allocate(pert_stor(st_matrix%nreg_num), pert_srat(st_matrix%nreg_num))
-    allocate(pert_rperm(st_matrix%nreg_num), pert_surfr(ncals))
+    allocate(jcvec(stmat%nreg_num), tempf2(ncalc))
+    allocate(pert_stor(stmat%nreg_num), pert_srat(stmat%nreg_num))
+    allocate(pert_rperm(stmat%nreg_num), pert_surfr(ncals))
 
   end subroutine allocate_calfun
 
-  subroutine calc_func(st_matrix, stold, stnew, surfh, infx, snew, rperm, surfr, funcv, fscal,&
-                       qext)
+  subroutine calc_func(stold, surfh, stmat, stnew, infx, snew, rperm, surfr, funcv, fscal, qext)
   !*********************************************************************************************
   ! calc_func -- Calculate function value
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     real(DP), intent(in) :: stold(:), surfh(:)
+    type(matrix_set), intent(in) :: stmat
     real(DP), intent(inout) :: stnew(:), infx(:), snew(:), rperm(:), surfr(:)
     real(DP), intent(out) :: funcv(:)
     real(DP), intent(out), optional :: fscal(:), qext
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: i, s, b, block_num
     real(DP) :: qext_sum
+    logical :: scal_need
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
       stof(i) = DZERO ; conf(i) = DZERO ; welf(i) = DZERO ; seaf(i) = DZERO
-      funcvs(i) = DZERO ; funcv(i) = DZERO ; rivf(i) = DZERO ; lakf(i) = DZERO
-      recf(i) = DZERO
+      funcvs(i) = DZERO ; funcv(i) = DZERO ; rivf(i) = DZERO ; lakf(i) = DZERO ; recf(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
@@ -108,9 +107,10 @@ module calc_function
     end if
 #endif
 
+    scal_need = present(fscal)
     ! -- Function connect flow from adjacent cells (connflow)
-      call func_connflow(st_matrix%crs_index(1)%offind, st_matrix%crs_index(1)%offrow,&
-                         infx, rperm, conf, present(fscal))
+      call func_connflow(stmat%crs_index(1)%offind, stmat%crs_index(1)%offrow, infx, rperm,&
+                         scal_need, conf)
 
     ! -- Function recharge term (rechterm)
       call func_rechterm(infx, recf)
@@ -169,8 +169,7 @@ module calc_function
       !$omp end parallel do
       !$omp parallel do private(s)
       do s = 1, ncals
-        scal_work(s) = scal_work(s) + abs(recf(s)) + abs(surf(s)) + abs(rivf(s))&
-                       + abs(lakf(s))
+        scal_work(s) = scal_work(s) + abs(recf(s)) + abs(surf(s)) + abs(rivf(s)) + abs(lakf(s))
       end do
       !$omp end parallel do
       !$omp parallel do private(i)
@@ -208,8 +207,8 @@ module calc_function
 
   end subroutine calc_func
 
-  subroutine calc_mass(st_matrix, sfla, stold, surf_old, hnew, stom, conm, seam, welm, recm,&
-                       surm, rivm, lakm, snew, rperm, surfr)
+  subroutine calc_mass(sfla, stold, surf_old, stmat, hnew, stom, conm, seam, welm, recm, surm,&
+                       rivm, lakm, snew, rperm, surfr)
   !*********************************************************************************************
   ! calc_mass -- Calculate function value for massbalance
   !*********************************************************************************************
@@ -217,11 +216,11 @@ module calc_function
     ! -- inout
     integer(I4), intent(in) :: sfla
     real(DP), intent(in) :: stold(:), surf_old(:)
+    type(matrix_set), intent(in) :: stmat
     real(DP), intent(inout) :: hnew(:)
     real(DP), intent(inout) :: stom(:), conm(:), seam(:), welm(:)
     real(DP), intent(inout) :: recm(:), surm(:), rivm(:), lakm(:)
     real(DP), intent(inout) :: snew(:), rperm(:), surfr(:)
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
@@ -241,8 +240,8 @@ module calc_function
 #endif
 
     ! -- Function connect flow from adjacent cells (connflow)
-      call func_connflow(st_matrix%crs_index(1)%offind, st_matrix%crs_index(1)%offrow,&
-                         hnew, rperm, conm, .false.)
+      call func_connflow(stmat%crs_index(1)%offind, stmat%crs_index(1)%offrow, hnew, rperm,&
+                         .false., conm)
 
     ! -- Function recharge term (rechterm)
       call func_rechterm(hnew, recm)
@@ -311,7 +310,7 @@ module calc_function
 
   end subroutine func_stochn
 
-  subroutine func_connflow(offind, offrow, infconn, rperm, confunc, wscal)
+  subroutine func_connflow(offind, offrow, infconn, rperm, wscal, confunc)
   !*********************************************************************************************
   ! func_connflow -- Function connect flow from adjacent cells
   !*********************************************************************************************
@@ -320,8 +319,8 @@ module calc_function
     ! -- inout
     integer(I4), intent(in) :: offind(0:), offrow(:)
     real(DP), intent(in) :: infconn(:), rperm(:)
-    real(DP), intent(out) :: confunc(:)
     logical, intent(in) :: wscal
+    real(DP), intent(out) :: confunc(:)
     ! -- local
     integer(I4) :: i, j, k
     integer(I4) :: sta_ind, end_ind, ind
@@ -373,6 +372,12 @@ module calc_function
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     select case (st_schm%surfw_type)
+    case (0)
+      !$omp parallel do private(i)
+      do i = 1, ncals
+        outs(i) = inh(i)
+      end do
+      !$omp end parallel do
     case (1)
       !$omp parallel do private(i)
       do i = 1, ncals
@@ -389,12 +394,6 @@ module calc_function
       !$omp parallel do private(i)
       do i = 1, ncals
         outs(i) = st_hydr%surf_bott(i)
-      end do
-      !$omp end parallel do
-    case default
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        outs(i) = inh(i)
       end do
       !$omp end parallel do
     end select
@@ -606,7 +605,6 @@ module calc_function
   ! func_surfterm -- Function surface term
   !*********************************************************************************************
     ! -- modules
-!    use make_cell, only: surf_elev
     ! -- inout
     real(DP), intent(in) :: infsurf(:), inshead(:), rperm(:)
     real(DP), intent(inout) :: surfunc(:), surfr(:)
@@ -622,24 +620,6 @@ module calc_function
 
     !$omp do private(i)
     do i = 1, ncals
-!      if (infsurf(i) >= surf_elev(i)) then
-!        if (inshead(i) > surf_bott(i)) then
-!          delh_s(i) = inshead(i) - infsurf(i)
-!        else
-!          delh_s(i) = surf_bott(i) - infsurf(i)
-!        end if
-!        surfr(i) = DONE
-!      else if (inshead(i) >= surf_elev(i)) then
-!        delh_s(i) = inshead(i) - surf_elev(i)
-!        surfr(i) = DONE
-!      else
-!!        delh_s(i) = inshead(i) - infsurf(i)
-!        delh_s(i) = DZERO
-!        surfr(i) = DONE
-!      end if
-!      if (surf_reli(i) == DZERO) then
-!        surfr(i) = DONE ; delh_s(i) = DZERO
-!      else if (infsurf(i) >= surf_top(i)) then
       if (infsurf(i) >= st_hydr%surf_top(i)) then
         if (inshead(i) > st_hydr%surf_top(i)) then
           delh_s(i) = inshead(i) - infsurf(i)
@@ -820,8 +800,8 @@ module calc_function
 
   end subroutine func_sealterm
 
-  subroutine calc_vecjacf(st_matrix, vj, injv, stold, stnew, surfh, injx, snew, rperm, surfr,&
-                          injf, outjv)
+  subroutine calc_vecjacf(vj, injv, stold, stnew, surfh, injx, snew, rperm, surfr, injf, stmat,&
+                          outjv)
   !*********************************************************************************************
   ! calc_vecjacf -- Calculate vector by jacobi-free
   !*********************************************************************************************
@@ -831,10 +811,10 @@ module calc_function
 #endif
     ! -- inout
     integer(I4), intent(in) :: vj
-    real(DP), intent(in) :: injv(:), stold(:), surfh(:), injf(:)
-    real(DP), intent(in) :: stnew(:), injx(:), snew(:), rperm(:), surfr(:)
+    real(DP), intent(in) :: injv(:), stold(:), stnew(:), surfh(:), injx(:), snew(:), rperm(:)
+    real(DP), intent(in) :: surfr(:), injf(:)
+    type(matrix_set), intent(in) :: stmat
     real(DP), intent(out) :: outjv(:)
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: i, b, block_num
     integer(I4) :: vj_num, vj_regnum
@@ -844,7 +824,7 @@ module calc_function
     real(DP) :: sum_l2
 #endif
     !-------------------------------------------------------------------------------------------
-    vj_num = st_matrix%crs_index(vj)%unknow
+    vj_num = stmat%crs_index(vj)%unknow
     vj_regnum = size(injx)
 
     !$omp parallel
@@ -928,8 +908,8 @@ module calc_function
     !$omp end parallel
 
     ! -- Calculate function value (func)
-      call calc_func(st_matrix, stold, pert_stor, surfh, jcvec, pert_srat, pert_rperm,&
-                     pert_surfr, tempf2)
+      call calc_func(stold, surfh, stmat, pert_stor, jcvec, pert_srat, pert_rperm, pert_surfr,&
+                     tempf2)
 
     !$omp parallel do private(i)
     do i = 1, vj_num

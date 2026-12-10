@@ -30,42 +30,40 @@ module mpi_solve
 
   contains
 
-  subroutine allocate_mpisolve(st_matrix)
+  subroutine allocate_mpisolve(st_mat)
   !*********************************************************************************************
   ! allocate_mpisolve -- Allocate for mpi solve work buffers
   !*********************************************************************************************
     ! -- module
 
     ! -- inout
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: i
     integer(I4) :: nsenrev, off_row_num
     integer(I4), allocatable :: cell_color(:)
     !-------------------------------------------------------------------------------------------
     nsenrev = max(send_cind(neib_mpi_totn), recv_cind(neib_mpi_totn))
-    off_row_num = st_matrix%crs_index(1)%offind(st_matrix%nreg_num)
+    off_row_num = st_mat%crs_index(1)%offind(st_mat%nreg_num)
 
     allocate(requ_send(neib_mpi_totn), requ_recv(neib_mpi_totn))
     allocate(stat_s(MPI_STATUS_SIZE,neib_mpi_totn), stat_r(MPI_STATUS_SIZE,neib_mpi_totn))
     allocate(sbufint(nsenrev), rbufint(nsenrev))
     allocate(sbufreal(nsenrev), rbufreal(nsenrev))
-    allocate(fix_flag(st_matrix%nreg_num), offr_flag(off_row_num))
-    allocate(temp_pred(st_matrix%nreg_num), temp_outx(st_matrix%nreg_num))
-    allocate(lumat_dir(st_matrix%nreg_num,FACE))
+    allocate(fix_flag(st_mat%nreg_num), offr_flag(off_row_num))
+    allocate(temp_pred(st_mat%nreg_num), temp_outx(st_mat%nreg_num))
+    allocate(lumat_dir(st_mat%nreg_num,FACE))
 
     !$omp parallel
     !$omp do private(i)
     do i = 1, nsenrev
-      sbufint(i) = 0 ; rbufint(i) = 0
-      sbufreal(i) = DZERO ; rbufreal(i) = DZERO
+      sbufint(i) = 0 ; rbufint(i) = 0 ; sbufreal(i) = DZERO ; rbufreal(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
-    do i = 1, st_matrix%nreg_num
+    do i = 1, st_mat%nreg_num
       fix_flag(i) = 0
-      temp_pred(i) = DZERO ; temp_outx(i) = DZERO
-      lumat_dir(i,:) = DZERO
+      temp_pred(i) = DZERO ; temp_outx(i) = DZERO ; lumat_dir(i,:) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
@@ -75,19 +73,18 @@ module mpi_solve
     !$omp end do
     !$omp end parallel
     if (st_ctrl%dilu_type == 1) then
-      allocate(cell_color(st_matrix%nreg_num))
+      allocate(cell_color(st_mat%nreg_num))
       ! -- Make mpi multicolor order of cell columns (mpi_color_order)
-        call make_mpi_color_order(st_matrix%crs_index(1)%offind,&
-                                  st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
-                                  cell_color, st_matrix)
+        call make_mpi_color_order(st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
+                                  st_mat%dir_conn, st_mat, cell_color)
       ! -- Make mpi multicolor connections of the lower and upper parts (mpi_color_conn)
-        call make_mpi_color_conn(st_matrix%crs_index(1)%offind,&
-                                 st_matrix%crs_index(1)%offrow, cell_color, st_matrix)
+        call make_mpi_color_conn(st_mat%crs_index(1)%offind,&
+                                 st_mat%crs_index(1)%offrow, cell_color, st_mat)
       deallocate(cell_color)
-      allocate(dmat_color(ncalc), d_color(st_matrix%nreg_num), z_color(st_matrix%nreg_num))
-      allocate(lmat_color(st_matrix%low_ind(ncalc)), umat_color(st_matrix%upp_ind(ncalc)))
+      allocate(dmat_color(ncalc), d_color(st_mat%nreg_num), z_color(st_mat%nreg_num))
+      allocate(lmat_color(st_mat%low_ind(ncalc)), umat_color(st_mat%upp_ind(ncalc)))
       !$omp parallel do private(i)
-      do i = 1, st_matrix%nreg_num
+      do i = 1, st_mat%nreg_num
         d_color(i) = DZERO ; z_color(i) = DZERO
       end do
       !$omp end parallel do
@@ -243,16 +240,15 @@ module mpi_solve
 
   end subroutine senrec_rvectv
 
-  subroutine precon_mpi_dilu(nreg_num, offind, offrow, dir_conn, left_offr, pre_ind, pre_inlu,&
-                             pre_d)
+  subroutine precon_mpi_dilu(regn, offind, offrow, dir_conn, loffr, pre_ind, pre_inlu, pre_d)
   !*********************************************************************************************
   ! precon_mpi_dilu -- Preconditon mpi incomplete lu diagonal
   !*********************************************************************************************
     ! -- module
 
     ! -- inout
-    integer(I4), intent(in) :: nreg_num
-    integer(I4), intent(in) :: offind(0:), offrow(:), dir_conn(:), left_offr(:)
+    integer(I4), intent(in) :: regn
+    integer(I4), intent(in) :: offind(0:), offrow(:), dir_conn(:), loffr(:)
     real(DP), intent(in) :: pre_ind(:), pre_inlu(:)
     real(DP), intent(inout) :: pre_d(:)
     ! -- local
@@ -262,10 +258,10 @@ module mpi_solve
     integer(I4) :: rank_flag, allp_flag
     real(DP) :: d_invk, d_floor
     !-------------------------------------------------------------------------------------------
-    off_row_num = offind(nreg_num)
+    off_row_num = offind(regn)
     !$omp parallel
     !$omp do private(i)
-    do i = 1, nreg_num
+    do i = 1, regn
       fix_flag(i) = 0
       temp_pred(i) = pre_ind(i)
     end do
@@ -300,7 +296,7 @@ module mpi_solve
           off_end = offind(i)
           do k = off_sta, off_end
             offr = offrow(k) ; off_left = 0
-            off_left = left_offr(k)
+            off_left = loffr(k)
             if (off_left /= 0 .and. fix_flag(offr) == 1 .and. offr_flag(k) == 0) then
               offr_flag(k) = 1
               d_invk = DONE/pre_d(offr)
@@ -325,7 +321,7 @@ module mpi_solve
         call senrec_ivectv(fix_flag)
       ! -- Send and Receive real vector value (rvectv)
         call senrec_rvectv(pre_d)
-      if (sum(fix_flag(:)) == nreg_num) then
+      if (sum(fix_flag(:)) == regn) then
         rank_flag = 1
       end if
       ! -- Sum value for MPI (val)
@@ -335,15 +331,14 @@ module mpi_solve
 
   end subroutine precon_mpi_dilu
 
-  subroutine solve_mpi_ilu(nreg_num, offind, offrow, left_offr, right_offr, inrhs, indmat,&
-                           inlumat, outx)
+  subroutine solve_mpi_ilu(regn, offind, offrow, loffr, roffr, inrhs, indmat, inlumat, outx)
   !*********************************************************************************************
   ! solve_mpi_ilu -- Solve mpi ilu factorization
   !*********************************************************************************************
     ! -- module
     ! -- inout
-    integer(I4), intent(in) :: nreg_num
-    integer(I4), intent(in) :: offind(0:), offrow(:), left_offr(:), right_offr(:)
+    integer(I4), intent(in) :: regn
+    integer(I4), intent(in) :: offind(0:), offrow(:), loffr(:), roffr(:)
     real(DP), intent(in) :: inrhs(:), indmat(:), inlumat(:)
     real(DP), intent(inout) :: outx(:)
     ! -- local
@@ -352,10 +347,10 @@ module mpi_solve
     integer(I4) :: off_row_num, off_left, off_right
     integer(I4) :: rank_flag, allp_flag
     !-------------------------------------------------------------------------------------------
-    off_row_num = offind(nreg_num)
+    off_row_num = offind(regn)
     !$omp parallel
     !$omp do private(i)
-    do i = 1, nreg_num
+    do i = 1, regn
       fix_flag(i) = 0
       temp_outx(i) = inrhs(i)
     end do
@@ -379,7 +374,7 @@ module mpi_solve
           off_end = offind(i)
           do k = off_sta, off_end
             offr = offrow(k) ; off_left = 0
-            off_left = left_offr(k)
+            off_left = loffr(k)
             if (off_left /= 0 .and. fix_flag(offr) == 1 .and. offr_flag(k) == 0) then
               offr_flag(k) = 1 ; temp_outx(i) = temp_outx(i) - inlumat(k)*outx(offr)
             else if (off_left == 0 .and. offr_flag(k) == 0) then
@@ -395,7 +390,7 @@ module mpi_solve
         call senrec_ivectv(fix_flag)
       ! -- Send and Receive real vector value (rvectv)
         call senrec_rvectv(outx)
-      if (sum(fix_flag(:)) == nreg_num) then
+      if (sum(fix_flag(:)) == regn) then
         rank_flag = 1
       end if
       ! -- Sum value for MPI (val)
@@ -404,7 +399,7 @@ module mpi_solve
 
     !$omp parallel
     !$omp do private(i)
-    do i = 1, nreg_num
+    do i = 1, regn
       fix_flag(i) = 0
       temp_outx(i) = DZERO
     end do
@@ -423,7 +418,7 @@ module mpi_solve
           off_end = offind(i)
           do k = off_sta, off_end
             offr = offrow(k) ; off_right = 0
-            off_right = right_offr(k)
+            off_right = roffr(k)
             if (off_right /= 0 .and. fix_flag(offr) == 1 .and. offr_flag(k) == 0) then
               offr_flag(k) = 1 ; temp_outx(i) = temp_outx(i) + inlumat(k)*outx(offr)
             else if (off_right == 0 .and. offr_flag(k) == 0) then
@@ -439,7 +434,7 @@ module mpi_solve
         call senrec_ivectv(fix_flag)
       ! -- Send and Receive real vector value (rvectv)
         call senrec_rvectv(outx)
-      if (sum(fix_flag(:)) == nreg_num) then
+      if (sum(fix_flag(:)) == regn) then
         rank_flag = 1
       end if
       ! -- Sum value for MPI (val)
@@ -449,7 +444,7 @@ module mpi_solve
 
   end subroutine solve_mpi_ilu
 
-  subroutine make_mpi_color_order(offind, offrow, dir_conn, cell_color, st_matrix)
+  subroutine make_mpi_color_order(offind, offrow, dir_conn, st_mat, cell_color)
   !*********************************************************************************************
   ! make_mpi_color_order -- Make mpi multicolor order of cell columns
   !*********************************************************************************************
@@ -459,8 +454,8 @@ module mpi_solve
     use set_cell, only: st_conn
     ! -- inout
     integer(I4), intent(in) :: offind(0:), offrow(:), dir_conn(:)
+    type(matrix_set), intent(inout) :: st_mat
     integer(I4), intent(out) :: cell_color(:)
-    type(matrix_set), intent(inout) :: st_matrix
     ! -- local
     integer(I4) :: i, j, k, h, g, c, p, q, n, e
     integer(I4) :: reg_num, column_num, level_num, adj_num, adj_max, halo_adj_num, halo_adj_flag
@@ -473,7 +468,7 @@ module mpi_solve
     integer(I4), allocatable :: halo_adj_cell(:), color_fill(:), color_sum(:)
     character(200) :: log_line
     !-------------------------------------------------------------------------------------------
-    reg_num = st_matrix%nreg_num
+    reg_num = st_mat%nreg_num
     allocate(up_cell(ncalc), down_cell(ncalc), cell_column(ncalc), cell_list(ncalc))
     allocate(halo_adj_cell(ncalc), cell_id(reg_num), cell_level(reg_num))
     do i = 1, ncalc
@@ -705,9 +700,9 @@ module mpi_solve
     end do
 
     ! -- Reversed levels, cyclic colors
-    st_matrix%ncolor = min(st_ctrl%color_num, level_num)
+    st_mat%ncolor = min(st_ctrl%color_num, level_num)
     do h = 1, column_num
-      column_color(h) = mod(level_num-column_level(h), st_matrix%ncolor) + 1
+      column_color(h) = mod(level_num-column_level(h), st_mat%ncolor) + 1
     end do
     do i = 1, ncalc
       cell_color(i) = column_color(cell_column(i))
@@ -728,53 +723,53 @@ module mpi_solve
     end do
 
     ! -- Order: colors, the columns of a color in the natural order, cells top to bottom
-    allocate(st_matrix%color_ind(0:st_matrix%ncolor), st_matrix%column_ind(0:column_num))
-    allocate(st_matrix%pos_cell(ncalc), st_matrix%cell_pos(reg_num))
-    allocate(color_fill(st_matrix%ncolor), color_sum(st_matrix%ncolor))
-    do c = 0, st_matrix%ncolor
-      st_matrix%color_ind(c) = 0
+    allocate(st_mat%color_ind(0:st_mat%ncolor), st_mat%column_ind(0:column_num))
+    allocate(st_mat%pos_cell(ncalc), st_mat%cell_pos(reg_num))
+    allocate(color_fill(st_mat%ncolor), color_sum(st_mat%ncolor))
+    do c = 0, st_mat%ncolor
+      st_mat%color_ind(c) = 0
     end do
     do h = 1, column_num
       c = column_color(h)
-      st_matrix%color_ind(c) = st_matrix%color_ind(c) + 1
+      st_mat%color_ind(c) = st_mat%color_ind(c) + 1
     end do
     ! -- Sum value for MPI (val)
-      call mpisum_val(st_matrix%color_ind(1:st_matrix%ncolor), "multicolor colors", color_sum)
+      call mpisum_val(st_mat%color_ind(1:st_mat%ncolor), "multicolor colors", color_sum)
     cmin = column_sum ; cmax = 0
-    do c = 1, st_matrix%ncolor
+    do c = 1, st_mat%ncolor
       cmin = min(cmin, color_sum(c)) ; cmax = max(cmax, color_sum(c))
-      st_matrix%color_ind(c) = st_matrix%color_ind(c-1) + st_matrix%color_ind(c)
+      st_mat%color_ind(c) = st_mat%color_ind(c-1) + st_mat%color_ind(c)
       color_fill(c) = 0
     end do
     do h = 1, column_num
       c = column_color(h)
       color_fill(c) = color_fill(c) + 1
-      column_order(st_matrix%color_ind(c-1)+color_fill(c)) = h
+      column_order(st_mat%color_ind(c-1)+color_fill(c)) = h
     end do
-    p = 0 ; st_matrix%column_ind(0) = 0
+    p = 0 ; st_mat%column_ind(0) = 0
     do q = 1, column_num
       h = column_order(q)
       do j = list_ind(h-1)+1, list_ind(h)
         p = p + 1
-        st_matrix%pos_cell(p) = cell_list(j) ; st_matrix%cell_pos(cell_list(j)) = p
+        st_mat%pos_cell(p) = cell_list(j) ; st_mat%cell_pos(cell_list(j)) = p
       end do
-      st_matrix%column_ind(q) = p
+      st_mat%column_ind(q) = p
     end do
     ! -- The halo cells keep their places after the own cells
     do i = ncalc+1, reg_num
-      st_matrix%cell_pos(i) = i
+      st_mat%cell_pos(i) = i
     end do
 
     if (st_mpi%rank == 0) then
       write(log_line,'(a,i0,a,i0,a,i0,a,i0,a,i0,a,i0)') "Multicolor order: cells ", cell_sum,&
-        ", columns ", column_sum, ", levels ", level_num, ", colors ", st_matrix%ncolor,&
+        ", columns ", column_sum, ", levels ", level_num, ", colors ", st_mat%ncolor,&
         ", columns per color ", cmin, " to ", cmax
       call write_logf(trim(log_line))
     end if
 
   end subroutine make_mpi_color_order
 
-  subroutine make_mpi_color_conn(offind, offrow, cell_color, st_matrix)
+  subroutine make_mpi_color_conn(offind, offrow, cell_color, st_mat)
   !*********************************************************************************************
   ! make_mpi_color_conn -- Make mpi multicolor connections of the lower and upper parts
   !*********************************************************************************************
@@ -782,23 +777,23 @@ module mpi_solve
 
     ! -- inout
     integer(I4), intent(in) :: offind(0:), offrow(:), cell_color(:)
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: p, i, k, q, j, offr, low_num, upp_num, pair_num
     integer(I4), allocatable :: conn_side(:)
     !-------------------------------------------------------------------------------------------
     allocate(conn_side(offind(ncalc)))
-    allocate(st_matrix%low_ind(0:ncalc), st_matrix%upp_ind(0:ncalc))
-    st_matrix%low_ind(0) = 0 ; st_matrix%upp_ind(0) = 0
+    allocate(st_mat%low_ind(0:ncalc), st_mat%upp_ind(0:ncalc))
+    st_mat%low_ind(0) = 0 ; st_mat%upp_ind(0) = 0
     ! -- Lower and upper: by the order for the own cells, by the colors for the halo cells
     do p = 1, ncalc
-      i = st_matrix%pos_cell(p) ; low_num = 0 ; upp_num = 0
+      i = st_mat%pos_cell(p) ; low_num = 0 ; upp_num = 0
       do k = offind(i-1)+1, offind(i)
         offr = offrow(k) ; conn_side(k) = 0
         if (offr <= ncalc) then
-          if (st_matrix%cell_pos(offr) < p) then
+          if (st_mat%cell_pos(offr) < p) then
             conn_side(k) = 1
-          else if (st_matrix%cell_pos(offr) > p) then
+          else if (st_mat%cell_pos(offr) > p) then
             conn_side(k) = 2
           end if
         else
@@ -814,39 +809,39 @@ module mpi_solve
           upp_num = upp_num + 1
         end if
       end do
-      st_matrix%low_ind(p) = st_matrix%low_ind(p-1) + low_num
-      st_matrix%upp_ind(p) = st_matrix%upp_ind(p-1) + upp_num
+      st_mat%low_ind(p) = st_mat%low_ind(p-1) + low_num
+      st_mat%upp_ind(p) = st_mat%upp_ind(p-1) + upp_num
     end do
-    low_num = st_matrix%low_ind(ncalc) ; upp_num = st_matrix%upp_ind(ncalc)
-    allocate(st_matrix%low_row(low_num), st_matrix%low_lupos(low_num))
-    allocate(st_matrix%low_pair(low_num))
-    allocate(st_matrix%upp_row(upp_num), st_matrix%upp_lupos(upp_num))
+    low_num = st_mat%low_ind(ncalc) ; upp_num = st_mat%upp_ind(ncalc)
+    allocate(st_mat%low_row(low_num), st_mat%low_lupos(low_num))
+    allocate(st_mat%low_pair(low_num))
+    allocate(st_mat%upp_row(upp_num), st_mat%upp_lupos(upp_num))
     do p = 1, ncalc
-      i = st_matrix%pos_cell(p)
-      low_num = st_matrix%low_ind(p-1) ; upp_num = st_matrix%upp_ind(p-1)
+      i = st_mat%pos_cell(p)
+      low_num = st_mat%low_ind(p-1) ; upp_num = st_mat%upp_ind(p-1)
       do k = offind(i-1)+1, offind(i)
         offr = offrow(k)
         if (conn_side(k) == 1) then
           low_num = low_num + 1
-          st_matrix%low_row(low_num) = st_matrix%cell_pos(offr)
-          st_matrix%low_lupos(low_num) = k
+          st_mat%low_row(low_num) = st_mat%cell_pos(offr)
+          st_mat%low_lupos(low_num) = k
         else if (conn_side(k) == 2) then
           upp_num = upp_num + 1
-          st_matrix%upp_row(upp_num) = st_matrix%cell_pos(offr)
-          st_matrix%upp_lupos(upp_num) = k
+          st_mat%upp_row(upp_num) = st_mat%cell_pos(offr)
+          st_mat%upp_lupos(upp_num) = k
         end if
       end do
     end do
 
     ! -- The upper entry of the earlier own row that connects back to this row (0: halo row)
     do p = 1, ncalc
-      do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-        offr = st_matrix%low_row(q) ; st_matrix%low_pair(q) = 0
+      do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+        offr = st_mat%low_row(q) ; st_mat%low_pair(q) = 0
         if (offr <= ncalc) then
           pair_num = 0
-          do j = st_matrix%upp_ind(offr-1)+1, st_matrix%upp_ind(offr)
-            if (st_matrix%upp_row(j) == p) then
-              pair_num = pair_num + 1 ; st_matrix%low_pair(q) = j
+          do j = st_mat%upp_ind(offr-1)+1, st_mat%upp_ind(offr)
+            if (st_mat%upp_row(j) == p) then
+              pair_num = pair_num + 1 ; st_mat%low_pair(q) = j
             end if
           end do
           if (pair_num /= 1) then
@@ -858,7 +853,7 @@ module mpi_solve
 
   end subroutine make_mpi_color_conn
 
-  subroutine precon_mpi_color_dilu(pre_ind, pre_inlu, st_matrix)
+  subroutine precon_mpi_color_dilu(pre_ind, pre_inlu, st_mat)
   !*********************************************************************************************
   ! precon_mpi_color_dilu -- Precondition mpi multicolor incomplete lu diagonal
   !*********************************************************************************************
@@ -866,7 +861,7 @@ module mpi_solve
 
     ! -- inout
     real(DP), intent(in) :: pre_ind(:), pre_inlu(:)
-    type(matrix_set), intent(in) :: st_matrix
+    type(matrix_set), intent(in) :: st_mat
     ! -- local
     integer(I4) :: i, k, c, h, p, q, offr
     real(DP) :: d_invk, d_floor, upp_val
@@ -874,19 +869,19 @@ module mpi_solve
     !$omp parallel
     !$omp do private(p, q)
     do p = 1, ncalc
-      dmat_color(p) = pre_ind(st_matrix%pos_cell(p))
-      do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-        lmat_color(q) = pre_inlu(st_matrix%low_lupos(q))
+      dmat_color(p) = pre_ind(st_mat%pos_cell(p))
+      do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+        lmat_color(q) = pre_inlu(st_mat%low_lupos(q))
       end do
-      do q = st_matrix%upp_ind(p-1)+1, st_matrix%upp_ind(p)
-        umat_color(q) = pre_inlu(st_matrix%upp_lupos(q))
+      do q = st_mat%upp_ind(p-1)+1, st_mat%upp_ind(p)
+        umat_color(q) = pre_inlu(st_mat%upp_lupos(q))
       end do
     end do
     !$omp end do
     !$omp do private(i, k)
     do i = 1, ncalc
-      do k = st_matrix%crs_index(1)%offind(i-1)+1, st_matrix%crs_index(1)%offind(i)
-        lumat_dir(i,st_matrix%dir_conn(k)) = pre_inlu(k)
+      do k = st_mat%crs_index(1)%offind(i-1)+1, st_mat%crs_index(1)%offind(i)
+        lumat_dir(i,st_mat%dir_conn(k)) = pre_inlu(k)
       end do
     end do
     !$omp end do
@@ -896,17 +891,17 @@ module mpi_solve
         call senrec_rvectv(lumat_dir(:,k))
     end do
 
-    do c = 1, st_matrix%ncolor
+    do c = 1, st_mat%ncolor
       !$omp parallel do private(h, p, q, offr, d_invk, d_floor, upp_val)
-      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
-        do p = st_matrix%column_ind(h-1)+1, st_matrix%column_ind(h)
+      do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
+        do p = st_mat%column_ind(h-1)+1, st_mat%column_ind(h)
           d_color(p) = dmat_color(p)
-          do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-            offr = st_matrix%low_row(q)
-            if (st_matrix%low_pair(q) /= 0) then
-              upp_val = umat_color(st_matrix%low_pair(q))
+          do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+            offr = st_mat%low_row(q)
+            if (st_mat%low_pair(q) /= 0) then
+              upp_val = umat_color(st_mat%low_pair(q))
             else
-              upp_val = lumat_dir(offr,FACE+1-st_matrix%dir_conn(st_matrix%low_lupos(q)))
+              upp_val = lumat_dir(offr,FACE+1-st_mat%dir_conn(st_mat%low_lupos(q)))
             end if
             d_invk = DONE/d_color(offr)
             d_color(p) = d_color(p) - lmat_color(q)*d_invk*upp_val
@@ -920,15 +915,15 @@ module mpi_solve
         end do
       end do
       !$omp end parallel do
-      if (c < st_matrix%ncolor) then
+      if (c < st_mat%ncolor) then
         ! -- Send and Receive real vector value of a color order (color_rvect)
-          call senrec_color_rvect(d_color, st_matrix%cell_pos)
+          call senrec_color_rvect(st_mat%cell_pos, d_color)
       end if
     end do
 
   end subroutine precon_mpi_color_dilu
 
-  subroutine solve_mpi_color_ilu(inrhs, outx, st_matrix)
+  subroutine solve_mpi_color_ilu(inrhs, st_mat, outx)
   !*********************************************************************************************
   ! solve_mpi_color_ilu -- Solve mpi multicolor ilu factorization
   !*********************************************************************************************
@@ -936,45 +931,45 @@ module mpi_solve
 
     ! -- inout
     real(DP), intent(in) :: inrhs(:)
+    type(matrix_set), intent(in) :: st_mat
     real(DP), intent(inout) :: outx(:)
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: c, h, p, q
     real(DP) :: temp_val
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(p)
     do p = 1, ncalc
-      z_color(p) = inrhs(st_matrix%pos_cell(p))
+      z_color(p) = inrhs(st_mat%pos_cell(p))
     end do
     !$omp end parallel do
 
     ! Forward Substitution
-    do c = 1, st_matrix%ncolor
+    do c = 1, st_mat%ncolor
       !$omp parallel do private(h, p, q, temp_val)
-      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
-        do p = st_matrix%column_ind(h-1)+1, st_matrix%column_ind(h)
+      do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
+        do p = st_mat%column_ind(h-1)+1, st_mat%column_ind(h)
           temp_val = z_color(p)
-          do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-            temp_val = temp_val - lmat_color(q)*z_color(st_matrix%low_row(q))
+          do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+            temp_val = temp_val - lmat_color(q)*z_color(st_mat%low_row(q))
           end do
           z_color(p) = temp_val/d_color(p)
         end do
       end do
       !$omp end parallel do
-      if (c < st_matrix%ncolor) then
+      if (c < st_mat%ncolor) then
         ! -- Send and Receive real vector value of a color order (color_rvect)
-          call senrec_color_rvect(z_color, st_matrix%cell_pos)
+          call senrec_color_rvect(st_mat%cell_pos, z_color)
       end if
     end do
 
     ! Backward Substitution
-    do c = st_matrix%ncolor, 1, -1
+    do c = st_mat%ncolor, 1, -1
       !$omp parallel do private(h, p, q, temp_val)
-      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
-        do p = st_matrix%column_ind(h), st_matrix%column_ind(h-1)+1, -1
+      do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
+        do p = st_mat%column_ind(h), st_mat%column_ind(h-1)+1, -1
           temp_val = DZERO
-          do q = st_matrix%upp_ind(p-1)+1, st_matrix%upp_ind(p)
-            temp_val = temp_val + umat_color(q)*z_color(st_matrix%upp_row(q))
+          do q = st_mat%upp_ind(p-1)+1, st_mat%upp_ind(p)
+            temp_val = temp_val + umat_color(q)*z_color(st_mat%upp_row(q))
           end do
           z_color(p) = z_color(p) - temp_val/d_color(p)
         end do
@@ -982,27 +977,27 @@ module mpi_solve
       !$omp end parallel do
       if (c > 1) then
         ! -- Send and Receive real vector value of a color order (color_rvect)
-          call senrec_color_rvect(z_color, st_matrix%cell_pos)
+          call senrec_color_rvect(st_mat%cell_pos, z_color)
       end if
     end do
 
     !$omp parallel do private(p)
     do p = 1, ncalc
-      outx(st_matrix%pos_cell(p)) = z_color(p)
+      outx(st_mat%pos_cell(p)) = z_color(p)
     end do
     !$omp end parallel do
 
   end subroutine solve_mpi_color_ilu
 
-  subroutine senrec_color_rvect(color_vec, cell_pos)
+  subroutine senrec_color_rvect(cell_pos, color_vec)
   !*********************************************************************************************
   ! senrec_color_rvect -- Send and Receive real vector value of a color order
   !*********************************************************************************************
     ! -- module
 
     ! -- inout
-    real(DP), intent(inout) :: color_vec(:)
     integer(I4), intent(in) :: cell_pos(:)
+    real(DP), intent(inout) :: color_vec(:)
     ! -- local
     integer(I4) :: j, k, jj, kk
     !-------------------------------------------------------------------------------------------
@@ -1079,22 +1074,22 @@ module mpi_solve
 
   end subroutine check_mpimaxerr
 
-  subroutine bcast_convinfo(cval, cdmat, crhs, chead, vmax)
+  subroutine bcast_convinfo(dmatc, rhsc, headc, maxv, xyznc)
   !*********************************************************************************************
   ! bcast_convinfo -- Bcast converge information
   !*********************************************************************************************
     ! -- module
 
     ! -- inout
-    character(*), intent(inout) :: cval
-    real(DP), intent(inout) :: cdmat, crhs, chead, vmax
+    real(DP), intent(inout) :: dmatc, rhsc, headc, maxv
+    character(*), intent(inout) :: xyznc
     ! -- local
     integer(I4) :: ierr
     integer(I4) :: pnum, wrank
     integer(I4) :: str_len
     !-------------------------------------------------------------------------------------------
     pnum = 0 ; wrank = 0
-    if (len_trim(adjustl(cval)) /= 0) then
+    if (len_trim(adjustl(xyznc)) /= 0) then
       pnum = st_mpi%rank
     end if
 
@@ -1106,7 +1101,7 @@ module mpi_solve
       end if
     end if
 
-    str_len = len_trim(cval)
+    str_len = len_trim(xyznc)
     call MPI_BCAST(str_len, 1, MPI_INTEGER, wrank, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then
@@ -1115,37 +1110,37 @@ module mpi_solve
     end if
 
     if (st_mpi%rank /= wrank) then
-      cval = ""
+      xyznc = ""
     end if
-    call MPI_BCAST(cval, str_len, MPI_CHARACTER, wrank, st_mpi%comm, ierr)
+    call MPI_BCAST(xyznc, str_len, MPI_CHARACTER, wrank, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then
         call write_err_stop("Broadcast absolute change grid information.")
       end if
     end if
 
-    call MPI_BCAST(cdmat, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
+    call MPI_BCAST(dmatc, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then
         call write_err_stop("Broadcast absolute change diagonal information.")
       end if
     end if
 
-    call MPI_BCAST(crhs, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
+    call MPI_BCAST(rhsc, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then
         call write_err_stop("Broadcast absolute change right hand information.")
       end if
     end if
 
-    call MPI_BCAST(chead, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
+    call MPI_BCAST(headc, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then
         call write_err_stop("Broadcast absolute change maximun value information.")
       end if
     end if
 
-    call MPI_BCAST(vmax, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
+    call MPI_BCAST(maxv, 1, MPI_REAL8, wrank, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then
         call write_err_stop("Broadcast absolute change unknown value information.")

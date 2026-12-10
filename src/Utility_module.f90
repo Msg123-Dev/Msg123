@@ -356,20 +356,6 @@ module utility_module
       time_conv = HOURSEC
     else if (time_char == "DAY") then
       time_conv = DAYSEC
-!    else if (time_char == "MON") then
-!      if (date(1) == 0) then
-!        mday = 30
-!      else if (date(2) == 4 .or. date(2) == 6 .or. date(2) == 9 .or. date(2) == 11) then
-!        mday = 30
-!      else if (date(2) /= 2) then
-!        mday = 31
-!      else
-!        mday = 28
-!        if (mod(date(1),400) == 0 .or. (mod(date(1),100) /= 0 .and. mod(date(1),4) == 0)) then
-!          mday = 29
-!        end if
-!      end if
-!      time_conv = DAYSEC*mday
     else if (time_char == "YEA") then
       if (date(2) <= 2) then
         year = date(1)

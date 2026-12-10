@@ -260,7 +260,7 @@ module read_input
 
       allocate(out_vari(tot_vari+3))
       ! -- Get output variables (out_vari)
-        call get_out_vari(tot_vari, trim(adjustl(out_list)), out_vari)
+        call get_out_vari(trim(adjustl(out_list)), tot_vari, out_vari)
       deallocate(temp_char)
     else
       tot_vari = 3
@@ -357,8 +357,7 @@ module read_input
     end if
 
     st_sim%res_type = stime_type ; st_sim%sta_date = sdate ; st_sim%end_date = edate
-    st_sim%end_time = end_time ; st_sim%cal_fact = calc_multi
-    st_sim%cal_unit = calc_unit
+    st_sim%end_time = end_time ; st_sim%cal_fact = calc_multi ; st_sim%cal_unit = calc_unit
 
   end subroutine read_calc_time_list
 
@@ -1741,15 +1740,15 @@ module read_input
 
   end subroutine calc_etime
 
-  subroutine get_out_vari(outv_num, out_vari, vari_name)
+  subroutine get_out_vari(out_vari, outv_num, vari_name)
   !*********************************************************************************************
   ! get_out_vari -- Get output variables
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    integer(I4), intent(inout) :: outv_num
     character(*), intent(in) :: out_vari
+    integer(I4), intent(inout) :: outv_num
     character(*), intent(inout) :: vari_name(:)
     ! -- local
     integer(I4) :: i

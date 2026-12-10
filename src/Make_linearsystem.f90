@@ -22,22 +22,22 @@ module make_linearsystem
 
   contains
 
-  subroutine allocate_matvec(st_coef, st_matrix)
+  subroutine allocate_matvec(st_mat, st_coef)
   !*********************************************************************************************
   ! allocate_matvec -- Allocate for matrix and vector
   !*********************************************************************************************
     ! -- modules
     ! -- inout
+    type(matrix_set), intent(in) :: st_mat
     type(coef_set), intent(inout) :: st_coef
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: tot_ind
     !-------------------------------------------------------------------------------------------
-    tot_ind = st_matrix%crs_index(1)%offind(st_matrix%nreg_num)
+    tot_ind = st_mat%crs_index(1)%offind(st_mat%nreg_num)
 
-    allocate(st_coef%temp_rhs(st_matrix%nreg_num), st_coef%dkr_dpsi(st_matrix%nreg_num))
+    allocate(st_coef%temp_rhs(st_mat%nreg_num), st_coef%dkr_dpsi(st_mat%nreg_num))
     allocate(st_coef%dstor_dpsi(ncalc))
-    allocate(st_coef%stod(ncalc), st_coef%cond(st_matrix%nreg_num), st_coef%sead(ncalc))
+    allocate(st_coef%stod(ncalc), st_coef%cond(st_mat%nreg_num), st_coef%sead(ncalc))
     allocate(st_coef%dmats(ncalc))
     allocate(st_coef%rivd(ncalc), st_coef%lakd(ncalc), st_coef%surd(ncals), st_coef%recd(ncalc))
     allocate(st_coef%deri_dcon(tot_ind), st_coef%rel_hyd(tot_ind), st_coef%deri_lucon(tot_ind))
@@ -58,7 +58,7 @@ module make_linearsystem
 
   end subroutine allocate_matvec
 
-  subroutine make_matvec(st_coef, st_sol, fscal, qext, st_matrix)
+  subroutine make_matvec(st_coef, st_sol, st_mat, fscal, qext)
   !*********************************************************************************************
   ! make_matvec -- Make matrix and vector
   !*********************************************************************************************
@@ -66,47 +66,46 @@ module make_linearsystem
     use calc_function, only: calc_func
     use make_amg_matrix, only: make_amgmat
     ! -- inout
-    real(DP), intent(out) :: fscal(:), qext
     type(coef_set), intent(inout) :: st_coef
     type(sol_set), intent(inout) :: st_sol
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
+    real(DP), intent(out) :: fscal(:), qext
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i)
-    do i = 1, st_matrix%nreg_num
+    do i = 1, st_mat%nreg_num
       st_coef%temp_rhs(i) = DZERO
     end do
     !$omp end parallel do
 
     ! -- Calculate function value (func)
-      call calc_func(st_matrix, st_sol%stor_old, st_sol%stor_new, st_sol%surf_head,&
+      call calc_func(st_sol%stor_old, st_sol%surf_head, st_mat, st_sol%stor_new,&
                      st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
                      st_coef%temp_rhs, fscal, qext)
 
-    st_matrix%array_var(1)%rhs(:) = -st_coef%temp_rhs(:)
+    st_mat%array_var(1)%rhs(:) = -st_coef%temp_rhs(:)
 
     ! -- Make matrix (matrix)
-      call make_matrix(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                       st_matrix%crs_index(1)%offrow, st_sol, st_matrix%array_var(1)%dmat,&
-                       st_matrix%array_var(1)%lumat, st_coef)
+      call make_matrix(st_mat%nreg_num, st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
+                       st_sol, st_coef, st_mat%array_var(1)%dmat, st_mat%array_var(1)%lumat)
 
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
     ! -- Send and Receive real vector value (rvectv)
-      call senrec_rvectv(st_matrix%array_var(1)%dmat)
-      call senrec_rvectv(st_matrix%array_var(1)%rhs)
+      call senrec_rvectv(st_mat%array_var(1)%dmat)
+      call senrec_rvectv(st_mat%array_var(1)%rhs)
     end if
 #endif
 
     if (st_ctrl%precon_type == 1) then
       ! -- Make amg matrix (amgmat)
-        call make_amgmat(st_matrix)
+        call make_amgmat(st_mat)
     end if
 
   end subroutine make_matvec
 
-  subroutine make_matrix(nreg_num, offind, offrow, st_sol, diamat, lumat, st_coef)
+  subroutine make_matrix(regn, offind, offrow, st_sol, st_coef, diamat, lumat)
   !*********************************************************************************************
   ! make_matrix -- Make matrix
   !*********************************************************************************************
@@ -114,11 +113,11 @@ module make_linearsystem
     use initial_module, only: st_sim
     use calc_parameter, only: calc_srat_rperm
     ! -- inout
-    integer(I4), intent(in) :: nreg_num
+    integer(I4), intent(in) :: regn
     integer(I4), intent(in) :: offind(0:), offrow(:)
     type(sol_set), intent(in) :: st_sol
-    real(DP), intent(out) :: diamat(:), lumat(:)
     type(coef_set), intent(inout) :: st_coef
+    real(DP), intent(out) :: diamat(:), lumat(:)
     ! -- local
     integer(I4) :: i, s
     !-------------------------------------------------------------------------------------------
@@ -130,7 +129,7 @@ module make_linearsystem
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
-    do i = 1, nreg_num
+    do i = 1, regn
       st_coef%dkr_dpsi(i) = DZERO ; st_coef%cond(i) = DZERO
     end do
     !$omp end parallel do
@@ -157,7 +156,7 @@ module make_linearsystem
 #endif
 
     ! -- Form connect flow from adjacent cells (connflow)
-      call form_connflow(nreg_num, offind, offrow, st_coef%dkr_dpsi, st_sol, st_coef%cond,&
+      call form_connflow(regn, offind, offrow, st_coef%dkr_dpsi, st_sol, st_coef%cond,&
                          lumat, st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon,&
                          st_coef%deri_con1, st_coef%deri_con2)
 
@@ -241,16 +240,15 @@ module make_linearsystem
 
   end subroutine form_stochn
 
-  subroutine form_connflow(nreg_num, offind, offrow, dkr_dpsi, st_sol, dmat_con, lumat_con,&
-                           deri_dcon, rel_hyd,&
-                           deri_lucon, deri_con1, deri_con2)
+  subroutine form_connflow(regn, offind, offrow, dkr_dpsi, st_sol, dmat_con, lumat_con,&
+                           deri_dcon, rel_hyd, deri_lucon, deri_con1, deri_con2)
   !*********************************************************************************************
   ! form_connflow -- Form connect flow from adjacent cells
   !*********************************************************************************************
     ! -- modules
     use calc_parameter, only: calc_hyd_upwind
     ! -- inout
-    integer(I4), intent(in) :: nreg_num
+    integer(I4), intent(in) :: regn
     integer(I4), intent(in) :: offind(0:), offrow(:)
     real(DP), intent(in) :: dkr_dpsi(:)
     type(sol_set), intent(in) :: st_sol
@@ -262,7 +260,7 @@ module make_linearsystem
     integer(I4) :: tot_ind, sta_ind, end_ind, ind
     real(DP) :: delhead, relp1, relp2, relat
     !-------------------------------------------------------------------------------------------
-    tot_ind = offind(nreg_num)
+    tot_ind = offind(regn)
     !$omp parallel
     !$omp do private(i)
     do i = 1, tot_ind
@@ -271,7 +269,7 @@ module make_linearsystem
     end do
     !$omp end do
     !$omp do private(i, j, k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
-    do i = 1, nreg_num
+    do i = 1, regn
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
         ind = sta_ind + k ; j = offrow(ind)
@@ -290,7 +288,7 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i, j, k, sta_ind, end_ind, ind, delhead)
-      do i = 1, nreg_num
+      do i = 1, regn
         sta_ind = offind(i-1)
         end_ind = offind(i)
         do k = 1, end_ind-sta_ind
@@ -310,7 +308,7 @@ module make_linearsystem
     end if
 
     !$omp do private(i, k, sta_ind, end_ind, ind)
-    do i = 1, nreg_num
+    do i = 1, regn
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
         ind = sta_ind + k
@@ -335,8 +333,8 @@ module make_linearsystem
     type(sol_set), intent(in) :: st_sol
     real(DP), intent(inout) :: dmat_riv(:)
     real(DP), intent(out) :: over_riv(:), deri_r(:), deri_ks_riv(:), delh_r(:)
-    real(DP), intent(out) :: dkr_riv(:)
     real(DP), intent(out) :: rel_riv(:), tran_riv(:)
+    real(DP), intent(out) :: dkr_riv(:)
     ! -- local
     integer(I4) :: i, c
     real(DP) :: head_eff, bott_eff
@@ -345,8 +343,7 @@ module make_linearsystem
     !$omp do private(i)
     do i = 1, st_bcnd%rive_num
       over_riv(i) = DZERO ; deri_r(i) = DZERO ; deri_ks_riv(i) = DZERO
-      delh_r(i) = DZERO ; rel_riv(i) = DZERO
-      tran_riv(i) = DZERO
+      delh_r(i) = DZERO ; rel_riv(i) = DZERO ; tran_riv(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, head_eff, bott_eff)
@@ -406,8 +403,8 @@ module make_linearsystem
     type(sol_set), intent(in) :: st_sol
     real(DP), intent(inout) :: dmat_lak(:)
     real(DP), intent(out) :: over_lak(:), deri_l(:), deri_ks_lak(:), delh_l(:)
-    real(DP), intent(out) :: dkr_lak(:)
     real(DP), intent(out) :: rel_lak(:), tran_lak(:)
+    real(DP), intent(out) :: dkr_lak(:)
     ! -- local
     integer(I4) :: i, c
     real(DP) :: head_eff, bott_eff
@@ -416,8 +413,7 @@ module make_linearsystem
     !$omp do private(i)
     do i = 1, st_bcnd%lake_num
       over_lak(i) = DZERO ; deri_l(i) = DZERO ; deri_ks_lak(i) = DZERO
-      delh_l(i) = DZERO ; rel_lak(i) =  DZERO
-      tran_lak(i) = DZERO
+      delh_l(i) = DZERO ; rel_lak(i) = DZERO ; tran_lak(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, head_eff, bott_eff)
@@ -471,7 +467,6 @@ module make_linearsystem
   ! set_surfbound -- Set surface boundary to dmat
   !*********************************************************************************************
     ! -- modules
-!    use make_cell, only: surf_elev
     ! -- inout
     real(DP), intent(in) :: dkr_dpsi(:)
     type(sol_set), intent(in) :: st_sol
@@ -489,51 +484,32 @@ module make_linearsystem
     !$omp end do
     !$omp do private(i)
     do i = 1, ncals
-!      if (st_sol%head_new(i) >= surf_elev(i)) then
-!        if (st_sol%surf_head(i) > surf_bott(i)) then
-!          delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
-!        else
-!          delh_s(i) = surf_elev(i) - st_sol%head_new(i)
-!        end if
-!        over_sur(i) = DONE
-!      else if (st_sol%surf_head(i) >= surf_elev(i)) then
-!        delh_s(i) = st_sol%surf_head(i) - surf_elev(i)
-!        over_sur(i) = DZERO
-!      else
-!!        delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
-!        delh_s(i) = DZERO
-!        over_sur(i) = DONE
-!      end if
-!      if (surf_reli(i) == DZERO) then
-!        delh_s(i) = DZERO
-!      else
-        tran_sur(i) = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
-        if (st_sol%head_new(i) >= st_hydr%surf_top(i)) then
-          if (st_sol%surf_head(i) > st_hydr%surf_top(i)) then
-            delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
-          else
-            delh_s(i) = st_hydr%surf_top(i) - st_sol%head_new(i)
-          end if
-          over_sur(i) = DONE
-          deri_s(i) = -tran_sur(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
-        else if (st_sol%head_new(i) >= st_hydr%surf_bott(i)) then
-          if (st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
-            delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
-          else
-            delh_s(i) = st_hydr%surf_bott(i) - st_sol%head_new(i)
-          end if
-          over_sur(i) = DONE
-          deri_s(i) = -tran_sur(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
-        else if(st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
-          delh_s(i) = st_sol%surf_head(i) - st_hydr%surf_bott(i)
-          over_sur(i) = DZERO
-          deri_s(i) = DZERO
+      tran_sur(i) = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+      if (st_sol%head_new(i) >= st_hydr%surf_top(i)) then
+        if (st_sol%surf_head(i) > st_hydr%surf_top(i)) then
+          delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
         else
-          delh_s(i) = DZERO
-          over_sur(i) = DONE
-          deri_s(i) = DZERO
+          delh_s(i) = st_hydr%surf_top(i) - st_sol%head_new(i)
         end if
-!      end if
+        over_sur(i) = DONE
+        deri_s(i) = -tran_sur(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
+      else if (st_sol%head_new(i) >= st_hydr%surf_bott(i)) then
+        if (st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
+          delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
+        else
+          delh_s(i) = st_hydr%surf_bott(i) - st_sol%head_new(i)
+        end if
+        over_sur(i) = DONE
+        deri_s(i) = -tran_sur(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
+      else if (st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
+        delh_s(i) = st_sol%surf_head(i) - st_hydr%surf_bott(i)
+        over_sur(i) = DZERO
+        deri_s(i) = DZERO
+      else
+        delh_s(i) = DZERO
+        over_sur(i) = DONE
+        deri_s(i) = DZERO
+      end if
     end do
     !$omp end do
 
@@ -632,16 +608,16 @@ module make_linearsystem
     use calc_function, only: calc_rech_fact, calc_rech_rej
     ! -- inout
     integer(I4), intent(in) :: offind(0:), offrow(:)
-    real(DP), intent(inout) :: dmat_rec(:), lumat_rec(:)
     type(sol_set), intent(in) :: st_sol
+    real(DP), intent(inout) :: dmat_rec(:), lumat_rec(:)
     ! -- local
-    integer(I4) :: i, s, c, k, ind, up_cell
+    integer(I4) :: i, s, c, k, j, up_cell
     real(DP) :: rech_fact, drech_fact, rech_val, sum_rfra, dist_rech, rest_rech
     real(DP) :: up_dist, up_drech
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
     rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2
-    !$omp parallel do private(i, s, c, k, ind, up_cell, rech_fact, drech_fact, rech_val)&
+    !$omp parallel do private(i, s, c, k, j, up_cell, rech_fact, drech_fact, rech_val)&
     !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
@@ -662,10 +638,9 @@ module make_linearsystem
                               st_schm%rech_dreg_hwid, rech_fact, drech_fact)
           dmat_rec(c) = st_forc%calc_rech(i)*dist_rech*drech_fact
           if (st_time%form_switch == 1 .and. up_cell > 0 .and. st_schm%rech_root_type /= 1) then
-            do ind = offind(c-1)+1, offind(c)
-              if (offrow(ind) == up_cell) then
-                lumat_rec(ind) = lumat_rec(ind)&
-                                 - st_forc%calc_rech(i)*rech_fact*up_dist*up_drech
+            do j = offind(c-1)+1, offind(c)
+              if (offrow(j) == up_cell) then
+                lumat_rec(j) = lumat_rec(j) - st_forc%calc_rech(i)*rech_fact*up_dist*up_drech
               end if
             end do
           end if

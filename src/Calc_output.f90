@@ -69,7 +69,7 @@ module calc_output
 
   end subroutine calc_wtable
 
-  subroutine calc_cell_mas(st_sol, st_matrix)
+  subroutine calc_cell_mas(st_mat, st_sol)
   !*********************************************************************************************
   ! calc_cell_mas -- Calculate cell massbalance
   !*********************************************************************************************
@@ -77,8 +77,8 @@ module calc_output
     use calc_function, only: calc_mass
     ! -- inout
 
+    type(matrix_set), intent(in) :: st_mat
     type(sol_set), intent(inout) :: st_sol
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: i, s, c, k
     real(DP), allocatable :: ms_st(:), ms_co(:), ms_se(:), ms_we(:)
@@ -101,7 +101,7 @@ module calc_output
     !$omp end parallel
 
     ! -- Calculate massbalance (mass)
-      call calc_mass(st_matrix, 0, st_sol%stor_old, st_sol%surf_old, st_sol%head_new, ms_st,&
+      call calc_mass(0, st_sol%stor_old, st_sol%surf_old, st_mat, st_sol%head_new, ms_st,&
                      ms_co, ms_se, ms_we, ms_re, ms_su, ms_ri, ms_la, st_sol%srat_new,&
                      st_sol%rel_perm, st_sol%surf_rati)
     !$omp parallel
@@ -231,7 +231,7 @@ module calc_output
 
   end subroutine calc_out_mass
 
-  subroutine calc_outvelc(st_sol, st_matrix)
+  subroutine calc_outvelc(st_sol, st_mat)
   !*********************************************************************************************
   ! calc_outvelc -- Calculate output velocity
   !*********************************************************************************************
@@ -242,7 +242,7 @@ module calc_output
     ! -- inout
 
     type(sol_set), intent(in) :: st_sol
-    type(matrix_set), intent(in) :: st_matrix
+    type(matrix_set), intent(in) :: st_mat
     ! -- local
     integer(I4) :: i, j, k, c, s
     integer(I4) :: sta_ind, end_ind, ind
@@ -252,16 +252,16 @@ module calc_output
     !$omp parallel
     !$omp do private(i, j, k, sta_ind, end_ind, ind, dir, delhead, relat, relp1, relp2)
     do i = 1, ncalc
-      sta_ind = st_matrix%crs_index(1)%offind(i-1) ; end_ind = st_matrix%crs_index(1)%offind(i)
+      sta_ind = st_mat%crs_index(1)%offind(i-1) ; end_ind = st_mat%crs_index(1)%offind(i)
       do k = 1, end_ind-sta_ind
-        ind = sta_ind + k ; j = st_matrix%crs_index(1)%offrow(ind)
+        ind = sta_ind + k ; j = st_mat%crs_index(1)%offrow(ind)
         delhead = st_sol%head_new(j) - st_sol%head_new(i)
         relp1 = st_sol%rel_perm(i) ; relp2 = st_sol%rel_perm(j)
 
         ! -- Calculate hydradulic conductivity by upwind (hyd_upwind)
           call calc_hyd_upwind(-delhead, relp1, relp2, relat)
 
-        dir = st_matrix%dir_conn(ind)
+        dir = st_mat%dir_conn(ind)
         facev(i,dir) = st_hydr%hydf_conn(ind)*relat*delhead*st_hydr%inv_dis(ind)
       end do
     end do
@@ -277,7 +277,7 @@ module calc_output
 
     !$omp do private(i, c, s, dir, delhead, relat)
     do i = 1, st_bcnd%seal_num
-      c = st_bcnd%seal2calc(i) ; dir = st_matrix%dir_seal(i) ; s = st_bcnd%seal2seal(i)
+      c = st_bcnd%seal2calc(i) ; dir = st_mat%dir_seal(i) ; s = st_bcnd%seal2seal(i)
       delhead = st_forc%read_seal(s) - st_sol%head_new(c)
       if (delhead > DZERO) then
         ! -- Relative permeability of the cell at the sea head (kr_cell)

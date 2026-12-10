@@ -26,26 +26,25 @@ module linear_solution
 
   contains
 
-  subroutine allocate_krylov(st_kryl, st_matrix)
+  subroutine allocate_krylov(st_kryl, st_mat)
   !*********************************************************************************************
   ! allocate_krylov -- Allocate for krylov work vectors
   !*********************************************************************************************
     ! -- module
     ! -- inout
     type(kryl_set), intent(inout) :: st_kryl
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: i, cell_num
     !-------------------------------------------------------------------------------------------
-    allocate(st_kryl%resi(st_matrix%nreg_num))
-    allocate(st_kryl%d(st_matrix%nreg_num), st_kryl%z(st_matrix%nreg_num),&
-             st_kryl%p(st_matrix%nreg_num))
-    allocate(st_kryl%q(st_matrix%nreg_num), st_kryl%v(st_matrix%nreg_num))
-    allocate(st_kryl%rs(st_matrix%nreg_num), st_kryl%t(st_matrix%nreg_num))
-    allocate(st_kryl%x_rmin(st_matrix%nreg_num))
+    allocate(st_kryl%resi(st_mat%nreg_num))
+    allocate(st_kryl%d(st_mat%nreg_num), st_kryl%z(st_mat%nreg_num), st_kryl%p(st_mat%nreg_num))
+    allocate(st_kryl%q(st_mat%nreg_num), st_kryl%v(st_mat%nreg_num))
+    allocate(st_kryl%rs(st_mat%nreg_num), st_kryl%t(st_mat%nreg_num))
+    allocate(st_kryl%x_rmin(st_mat%nreg_num))
 
     !$omp parallel do private(i)
-    do i = 1, st_matrix%nreg_num
+    do i = 1, st_mat%nreg_num
       st_kryl%resi(i) = DZERO
       st_kryl%d(i) = DZERO ; st_kryl%z(i) = DZERO ; st_kryl%p(i) = DZERO
       st_kryl%q(i) = DZERO ; st_kryl%v(i) = DZERO
@@ -54,43 +53,43 @@ module linear_solution
     !$omp end parallel do
     if (st_ctrl%dilu_type == 1) then
       if (st_mpi%totn == 1) then
-        cell_num = st_matrix%crs_index(1)%unknow
+        cell_num = st_mat%crs_index(1)%unknow
         ! -- Make multicolor order of cell columns (color_order)
-          call make_color_order(cell_num, st_matrix%crs_index(1)%offind,&
-                                st_matrix%crs_index(1)%offrow, st_matrix%dir_conn, st_matrix)
+          call make_color_order(cell_num, st_mat%crs_index(1)%offind,&
+                                st_mat%crs_index(1)%offrow, st_mat%dir_conn, st_mat)
         ! -- Make multicolor connections of the lower and upper parts (color_conn)
-          call make_color_conn(cell_num, st_matrix%crs_index(1)%offind,&
-                               st_matrix%crs_index(1)%offrow, st_matrix)
+          call make_color_conn(cell_num, st_mat%crs_index(1)%offind,&
+                               st_mat%crs_index(1)%offrow, st_mat)
         allocate(dmat_color(cell_num), d_color(cell_num), z_color(cell_num))
-        allocate(lmat_color(st_matrix%low_ind(cell_num)))
-        allocate(umat_color(st_matrix%upp_ind(cell_num)))
+        allocate(lmat_color(st_mat%low_ind(cell_num)))
+        allocate(umat_color(st_mat%upp_ind(cell_num)))
       end if
     end if
 
   end subroutine allocate_krylov
 
-  subroutine allocate_amgalg(st_amgt, st_matrix)
+  subroutine allocate_amgalg(st_mat, st_amgt)
   !*********************************************************************************************
   ! allocate_amgalg -- Allocate for amg algebra
   !*********************************************************************************************
     ! -- module
     use set_condition, only: tconn_num
     ! -- inout
+    type(matrix_set), intent(in) :: st_mat
     type(amgt_set), intent(inout) :: st_amgt
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
-    allocate(st_amgt%tmp_diag(st_matrix%nreg_num), st_amgt%tmp_x(st_matrix%nreg_num))
-    allocate(st_amgt%tmp_rhs(st_matrix%nreg_num), st_amgt%tmp_resi(st_matrix%nreg_num))
-    allocate(st_amgt%tmp_rhs_coa(st_matrix%nreg_num), st_amgt%tmp_corr(st_matrix%nreg_num))
+    allocate(st_amgt%tmp_diag(st_mat%nreg_num), st_amgt%tmp_x(st_mat%nreg_num))
+    allocate(st_amgt%tmp_rhs(st_mat%nreg_num), st_amgt%tmp_resi(st_mat%nreg_num))
+    allocate(st_amgt%tmp_rhs_coa(st_mat%nreg_num), st_amgt%tmp_corr(st_mat%nreg_num))
     allocate(st_amgt%tmp_lumat(tconn_num))
-    allocate(st_amgt%save_rhs(st_matrix%nreg_num), st_amgt%dilu_d(st_matrix%nreg_num))
-    allocate(st_amgt%smth_resi(st_matrix%nreg_num), st_amgt%smth_corr(st_matrix%nreg_num))
+    allocate(st_amgt%save_rhs(st_mat%nreg_num), st_amgt%dilu_d(st_mat%nreg_num))
+    allocate(st_amgt%smth_resi(st_mat%nreg_num), st_amgt%smth_corr(st_mat%nreg_num))
 
     !$omp parallel
     !$omp do private(i)
-    do i = 1, st_matrix%nreg_num
+    do i = 1, st_mat%nreg_num
       st_amgt%tmp_diag(i) = DZERO ; st_amgt%tmp_x(i) = DZERO
       st_amgt%tmp_rhs(i) = DZERO ; st_amgt%tmp_resi(i) = DZERO
       st_amgt%tmp_rhs_coa(i) = DZERO ; st_amgt%tmp_corr(i) = DZERO
@@ -108,7 +107,7 @@ module linear_solution
 
   end subroutine allocate_amgalg
 
-  subroutine solve_linalg(init_norm, inx, st_kryl, st_amgt, last_norm, st_matrix)
+  subroutine solve_linalg(init_norm, inx, st_kryl, st_amgt, st_mat, last_norm)
   !*********************************************************************************************
   ! solve_lnralg -- Solve linear algebra
   !*********************************************************************************************
@@ -118,13 +117,13 @@ module linear_solution
     real(DP), intent(inout) :: inx(:)
     type(kryl_set), intent(inout) :: st_kryl
     type(amgt_set), intent(inout) :: st_amgt
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     real(DP), intent(out) :: last_norm
     ! -- local
     integer(I4) :: n
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(n)
-    do n = 1, st_matrix%nreg_num
+    do n = 1, st_mat%nreg_num
       st_kryl%resi(n) = DZERO
     end do
     !$omp end parallel do
@@ -132,17 +131,17 @@ module linear_solution
     bnorm = init_norm
     if (st_time%form_switch == 0) then
     ! -- Solve Preconditioned Conjugate Gradient method (pcg)
-      call solve_pcg(1, inx, st_kryl, st_amgt, st_matrix)
+      call solve_pcg(1, inx, st_kryl, st_amgt, st_mat)
     else if (st_time%form_switch == 1) then
     ! -- Solve Preconditioned Bi-Conjugate Gradient Stabilized method (bicgs)
-      call solve_bicgs(1, inx, st_kryl, st_amgt, st_matrix)
+      call solve_bicgs(1, inx, st_kryl, st_amgt, st_mat)
     end if
 
     last_norm = rnorm
 
   end subroutine solve_linalg
 
-  subroutine solve_pcg(level, inx, st_kryl, st_amgt, st_matrix)
+  subroutine solve_pcg(level, inx, st_kryl, st_amgt, st_mat)
   !*********************************************************************************************
   ! solve_pcg -- Solve Preconditioned Conjugate Gradient method
   !*********************************************************************************************
@@ -153,7 +152,7 @@ module linear_solution
     real(DP), intent(inout) :: inx(:)
     type(kryl_set), intent(inout) :: st_kryl
     type(amgt_set), intent(inout) :: st_amgt
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: n, b, d_size, lu_size, reg_size, block_num
     real(DP) :: sk, sk0, sk2, alpha, beta, rnorm_min
@@ -163,18 +162,17 @@ module linear_solution
     real(DP) :: send_val(3), recv_val(3)
 #endif
     !-------------------------------------------------------------------------------------------
-    d_size = st_matrix%crs_index(level)%unknow
-    lu_size = st_matrix%crs_index(level)%lunum
+    d_size = st_mat%crs_index(level)%unknow
+    lu_size = st_mat%crs_index(level)%lunum
     block_num = (d_size-1)/BLOCKLEN + 1
     reg_size = size(inx)
 
-    sk = DZERO ; sk0 = DINFI ; sk2 = DZERO ; alpha = DZERO ; beta = DZERO
-    rnorm_min = DINFI
+    sk = DZERO ; sk0 = DINFI ; sk2 = DZERO ; alpha = DZERO ; beta = DZERO ; rnorm_min = DINFI
     !$omp parallel
     !$omp do private(n)
     do n = 1, reg_size
       st_kryl%z(n) = DZERO ; st_kryl%p(n) = DZERO
-      st_kryl%d(n) = st_matrix%array_var(level)%dmat(n)
+      st_kryl%d(n) = st_mat%array_var(level)%dmat(n)
     end do
     !$omp end do
     !$omp do private(n)
@@ -185,46 +183,45 @@ module linear_solution
     !$omp end parallel
 
     ! -- Calculate residual (resi)
-      call calc_resi(d_size, st_matrix%crs_index(level)%offind,&
-                     st_matrix%crs_index(level)%offrow, st_matrix%array_var(level)%dmat,&
-                     st_matrix%array_var(level)%lumat, inx, st_matrix%array_var(level)%rhs,&
-                     st_kryl%resi)
+      call calc_resi(d_size, st_mat%crs_index(level)%offind, st_mat%crs_index(level)%offrow,&
+                     st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, inx,&
+                     st_mat%array_var(level)%rhs, st_kryl%resi)
 
     if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1 .and. level == 1) then
         if (st_ctrl%dilu_type == 1) then
           ! -- Precondition mpi multicolor incomplete lu diagonal (mpi_color_dilu)
-            call precon_mpi_color_dilu(st_matrix%array_var(level)%dmat,&
-                                       st_matrix%array_var(level)%lumat, st_matrix)
+            call precon_mpi_color_dilu(st_mat%array_var(level)%dmat,&
+                                       st_mat%array_var(level)%lumat, st_mat)
         else
           ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
-            call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                                 st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
-                                 st_matrix%left_offr, st_matrix%array_var(level)%dmat,&
-                                 st_matrix%array_var(level)%lumat, st_kryl%d)
+            call precon_mpi_dilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                                 st_mat%crs_index(1)%offrow, st_mat%dir_conn,&
+                                 st_mat%left_offr, st_mat%array_var(level)%dmat,&
+                                 st_mat%array_var(level)%lumat, st_kryl%d)
         end if
       else if (st_ctrl%dilu_type == 1) then
         ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
-          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
-                                 st_matrix%array_var(level)%lumat, st_matrix)
+          call precon_color_dilu(d_size, st_mat%array_var(level)%dmat,&
+                                 st_mat%array_var(level)%lumat, st_mat)
       else
         ! -- Preconditon incomplete lu diagonal (dilu)
-          call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
-                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+          call precon_dilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_mat%dir_conn,&
+                           st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%d)
       end if
 #else
       if (st_ctrl%dilu_type == 1) then
         ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
-          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
-                                 st_matrix%array_var(level)%lumat, st_matrix)
+          call precon_color_dilu(d_size, st_mat%array_var(level)%dmat,&
+                                 st_mat%array_var(level)%lumat, st_mat)
       else
         ! -- Preconditon incomplete lu diagonal (dilu)
-          call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
-                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+          call precon_dilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_mat%dir_conn,&
+                           st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%d)
       end if
 #endif
@@ -249,37 +246,37 @@ module linear_solution
         if (st_mpi%totn /= 1 .and. level == 1) then
           if (st_ctrl%dilu_type == 1) then
             ! -- Solve mpi multicolor ilu factorization (mpi_color_ilu)
-              call solve_mpi_color_ilu(st_kryl%resi, st_kryl%z, st_matrix)
+              call solve_mpi_color_ilu(st_kryl%resi, st_mat, st_kryl%z)
           else
             ! -- Solve mpi ilu factorization (ilu)
-              call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                                 st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                                 st_matrix%right_offr, st_kryl%resi, st_kryl%d,&
-                                 st_matrix%array_var(level)%lumat, st_kryl%z)
+              call solve_mpi_ilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                                 st_mat%crs_index(1)%offrow, st_mat%left_offr,&
+                                 st_mat%right_offr, st_kryl%resi, st_kryl%d,&
+                                 st_mat%array_var(level)%lumat, st_kryl%z)
           end if
         else if (st_ctrl%dilu_type == 1) then
           ! -- Solve multicolor ilu factorization (color_ilu)
-            call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
+            call solve_color_ilu(d_size, st_kryl%resi, st_mat, st_kryl%z)
         else
           ! -- Solve ilu factorization (ilu)
-            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
-                           st_matrix%array_var(level)%lumat, st_kryl%z)
+            call solve_ilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
+                           st_mat%array_var(level)%lumat, st_kryl%z)
         end if
 #else
         if (st_ctrl%dilu_type == 1) then
           ! -- Solve multicolor ilu factorization (color_ilu)
-            call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
+            call solve_color_ilu(d_size, st_kryl%resi, st_mat, st_kryl%z)
         else
           ! -- Solve ilu factorization (ilu)
-            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
-                           st_matrix%array_var(level)%lumat, st_kryl%z)
+            call solve_ilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
+                           st_mat%array_var(level)%lumat, st_kryl%z)
         end if
 #endif
       else if (st_ctrl%precon_type == 1) then
         ! -- Loop cycle for amg (amg)
-          call loop_amg(level, st_kryl%resi, st_kryl%z, st_amgt, st_matrix)
+          call loop_amg(level, st_kryl%resi, st_amgt, st_mat, st_kryl%z)
       end if
 
       !$omp parallel do private(b, n, sk)
@@ -331,10 +328,9 @@ module linear_solution
       end if
 #endif
       ! -- Calculate matrix-vector multiplication (matvec)
-        call calc_matvec(d_size, st_matrix%crs_index(level)%offind,&
-                         st_matrix%crs_index(level)%offrow, st_kryl%p,&
-                         st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
-                         st_kryl%q)
+        call calc_matvec(d_size, st_mat%crs_index(level)%offind,&
+                         st_mat%crs_index(level)%offrow, st_kryl%p,&
+                         st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%q)
 
       !$omp parallel do private(b, n, sk2, guard_nrm)
       do b = 1, block_num
@@ -372,7 +368,7 @@ module linear_solution
       !$omp end parallel do
 
       ! -- Calculate l2norm square (l2norm2)
-        call calc_l2norm2(st_matrix%crs_index(level)%unknow, st_kryl%resi, rnorm)
+        call calc_l2norm2(st_mat%crs_index(level)%unknow, st_kryl%resi, rnorm)
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
         ! -- Sum value for MPI (val)
@@ -420,7 +416,7 @@ module linear_solution
 
   end subroutine solve_pcg
 
-  subroutine solve_bicgs(level, inx, st_kryl, st_amgt, st_matrix)
+  subroutine solve_bicgs(level, inx, st_kryl, st_amgt, st_mat)
   !*********************************************************************************************
   ! solve_bicgs -- Solve Preconditioned Bi-Conjugate Gradient Stabilized method
   !*********************************************************************************************
@@ -431,7 +427,7 @@ module linear_solution
     real(DP), intent(inout) :: inx(:)
     type(kryl_set), intent(inout) :: st_kryl
     type(amgt_set), intent(inout) :: st_amgt
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: n, b, d_size, lu_size, reg_size, block_num
     real(DP) :: sk, sk0, sk2, alpha, beta, bicgs_omega, ts, tt, rnorm_min
@@ -443,8 +439,8 @@ module linear_solution
     real(DP) :: sum_sk, sum_rnorm
 #endif
     !-------------------------------------------------------------------------------------------
-    d_size = st_matrix%crs_index(level)%unknow
-    lu_size = st_matrix%crs_index(level)%lunum
+    d_size = st_mat%crs_index(level)%unknow
+    lu_size = st_mat%crs_index(level)%lunum
     block_num = (d_size-1)/BLOCKLEN + 1
     reg_size = size(inx)
 
@@ -455,7 +451,7 @@ module linear_solution
     !$omp do private(n)
     do n = 1, reg_size
       st_kryl%z(n) = DZERO ; st_kryl%p(n) = DZERO
-      st_kryl%d(n) = st_matrix%array_var(level)%dmat(n)
+      st_kryl%d(n) = st_mat%array_var(level)%dmat(n)
     end do
     !$omp end do
     !$omp do private(n)
@@ -466,46 +462,45 @@ module linear_solution
     !$omp end parallel
 
     ! -- Calculate residual (resi)
-      call calc_resi(d_size, st_matrix%crs_index(level)%offind,&
-                     st_matrix%crs_index(level)%offrow, st_matrix%array_var(level)%dmat,&
-                     st_matrix%array_var(level)%lumat, inx, st_matrix%array_var(level)%rhs,&
-                     st_kryl%resi)
+      call calc_resi(d_size, st_mat%crs_index(level)%offind, st_mat%crs_index(level)%offrow,&
+                     st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, inx,&
+                     st_mat%array_var(level)%rhs, st_kryl%resi)
 
     if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1 .and. level == 1) then
         if (st_ctrl%dilu_type == 1) then
           ! -- Precondition mpi multicolor incomplete lu diagonal (mpi_color_dilu)
-            call precon_mpi_color_dilu(st_matrix%array_var(level)%dmat,&
-                                       st_matrix%array_var(level)%lumat, st_matrix)
+            call precon_mpi_color_dilu(st_mat%array_var(level)%dmat,&
+                                       st_mat%array_var(level)%lumat, st_mat)
         else
           ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
-            call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                                 st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
-                                 st_matrix%left_offr, st_matrix%array_var(level)%dmat,&
-                                 st_matrix%array_var(level)%lumat, st_kryl%d)
+            call precon_mpi_dilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                                 st_mat%crs_index(1)%offrow, st_mat%dir_conn,&
+                                 st_mat%left_offr, st_mat%array_var(level)%dmat,&
+                                 st_mat%array_var(level)%lumat, st_kryl%d)
         end if
       else if (st_ctrl%dilu_type == 1) then
         ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
-          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
-                                 st_matrix%array_var(level)%lumat, st_matrix)
+          call precon_color_dilu(d_size, st_mat%array_var(level)%dmat,&
+                                 st_mat%array_var(level)%lumat, st_mat)
       else
         ! -- Preconditon incomplete lu diagonal (dilu)
-          call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
-                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+          call precon_dilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_mat%dir_conn,&
+                           st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%d)
       end if
 #else
       if (st_ctrl%dilu_type == 1) then
         ! -- Precondition multicolor incomplete lu diagonal (color_dilu)
-          call precon_color_dilu(d_size, st_matrix%array_var(level)%dmat,&
-                                 st_matrix%array_var(level)%lumat, st_matrix)
+          call precon_color_dilu(d_size, st_mat%array_var(level)%dmat,&
+                                 st_mat%array_var(level)%lumat, st_mat)
       else
         ! -- Preconditon incomplete lu diagonal (dilu)
-          call precon_dilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_matrix%dir_conn,&
-                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+          call precon_dilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_mat%dir_conn,&
+                           st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%d)
       end if
 #endif
@@ -579,37 +574,37 @@ module linear_solution
         if (st_mpi%totn /= 1 .and. level == 1) then
           if (st_ctrl%dilu_type == 1) then
             ! -- Solve mpi multicolor ilu factorization (mpi_color_ilu)
-              call solve_mpi_color_ilu(st_kryl%p, st_kryl%z, st_matrix)
+              call solve_mpi_color_ilu(st_kryl%p, st_mat, st_kryl%z)
           else
             ! -- Solve mpi ilu factorization (ilu)
-              call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                                 st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                                 st_matrix%right_offr, st_kryl%p, st_kryl%d,&
-                                 st_matrix%array_var(level)%lumat, st_kryl%z)
+              call solve_mpi_ilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                                 st_mat%crs_index(1)%offrow, st_mat%left_offr,&
+                                 st_mat%right_offr, st_kryl%p, st_kryl%d,&
+                                 st_mat%array_var(level)%lumat, st_kryl%z)
           end if
         else if (st_ctrl%dilu_type == 1) then
           ! -- Solve multicolor ilu factorization (color_ilu)
-            call solve_color_ilu(d_size, st_kryl%p, st_kryl%z, st_matrix)
+            call solve_color_ilu(d_size, st_kryl%p, st_mat, st_kryl%z)
         else
           ! -- Solve ilu factorization (ilu)
-            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_kryl%p, st_kryl%d,&
-                           st_matrix%array_var(level)%lumat, st_kryl%z)
+            call solve_ilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_kryl%p, st_kryl%d,&
+                           st_mat%array_var(level)%lumat, st_kryl%z)
         end if
 #else
         if (st_ctrl%dilu_type == 1) then
           ! -- Solve multicolor ilu factorization (color_ilu)
-            call solve_color_ilu(d_size, st_kryl%p, st_kryl%z, st_matrix)
+            call solve_color_ilu(d_size, st_kryl%p, st_mat, st_kryl%z)
         else
           ! -- Solve ilu factorization (ilu)
-            call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_kryl%p, st_kryl%d,&
-                           st_matrix%array_var(level)%lumat, st_kryl%z)
+            call solve_ilu(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_kryl%p, st_kryl%d,&
+                           st_mat%array_var(level)%lumat, st_kryl%z)
         end if
 #endif
       else if (st_ctrl%precon_type == 1) then
         ! -- Loop cycle for amg (amg)
-          call loop_amg(level, st_kryl%p, st_kryl%z, st_amgt, st_matrix)
+          call loop_amg(level, st_kryl%p, st_amgt, st_mat, st_kryl%z)
       end if
 
 #ifdef MPI_MSG
@@ -620,10 +615,9 @@ module linear_solution
 #endif
 
       ! -- Calculate matrix-vector multiplication (matvec)
-        call calc_matvec(d_size, st_matrix%crs_index(level)%offind,&
-                         st_matrix%crs_index(level)%offrow, st_kryl%z,&
-                         st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
-                         st_kryl%v)
+        call calc_matvec(d_size, st_mat%crs_index(level)%offind,&
+                         st_mat%crs_index(level)%offrow, st_kryl%z,&
+                         st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%v)
 
       !$omp parallel do private(b, n, sk2, guard_nrm)
       do b = 1, block_num
@@ -660,7 +654,7 @@ module linear_solution
       !$omp end parallel do
 
       ! -- Calculate l2norm square (l2norm2)
-        call calc_l2norm2(st_matrix%crs_index(level)%unknow, st_kryl%resi, rnorm)
+        call calc_l2norm2(st_mat%crs_index(level)%unknow, st_kryl%resi, rnorm)
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
         ! -- Sum value for MPI (val)
@@ -696,37 +690,37 @@ module linear_solution
           if (st_mpi%totn /= 1 .and. level == 1) then
             if (st_ctrl%dilu_type == 1) then
               ! -- Solve mpi multicolor ilu factorization (mpi_color_ilu)
-                call solve_mpi_color_ilu(st_kryl%resi, st_kryl%z, st_matrix)
+                call solve_mpi_color_ilu(st_kryl%resi, st_mat, st_kryl%z)
             else
               ! -- Solve mpi ilu factorization (ilu)
-                call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                                   st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                                   st_matrix%right_offr, st_kryl%resi, st_kryl%d,&
-                                   st_matrix%array_var(level)%lumat, st_kryl%z)
+                call solve_mpi_ilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                                   st_mat%crs_index(1)%offrow, st_mat%left_offr,&
+                                   st_mat%right_offr, st_kryl%resi, st_kryl%d,&
+                                   st_mat%array_var(level)%lumat, st_kryl%z)
             end if
           else if (st_ctrl%dilu_type == 1) then
             ! -- Solve multicolor ilu factorization (color_ilu)
-              call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
+              call solve_color_ilu(d_size, st_kryl%resi, st_mat, st_kryl%z)
           else
             ! -- Solve ilu factorization (ilu)
-              call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                             st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
-                             st_matrix%array_var(level)%lumat, st_kryl%z)
+              call solve_ilu(d_size, st_mat%crs_index(level)%offind,&
+                             st_mat%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
+                             st_mat%array_var(level)%lumat, st_kryl%z)
           end if
 #else
           if (st_ctrl%dilu_type == 1) then
             ! -- Solve multicolor ilu factorization (color_ilu)
-              call solve_color_ilu(d_size, st_kryl%resi, st_kryl%z, st_matrix)
+              call solve_color_ilu(d_size, st_kryl%resi, st_mat, st_kryl%z)
           else
             ! -- Solve ilu factorization (ilu)
-              call solve_ilu(d_size, st_matrix%crs_index(level)%offind,&
-                             st_matrix%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
-                             st_matrix%array_var(level)%lumat, st_kryl%z)
+              call solve_ilu(d_size, st_mat%crs_index(level)%offind,&
+                             st_mat%crs_index(level)%offrow, st_kryl%resi, st_kryl%d,&
+                             st_mat%array_var(level)%lumat, st_kryl%z)
           end if
 #endif
         else if (st_ctrl%precon_type == 1) then
         ! -- Loop cycle for amg (amg)
-          call loop_amg(level, st_kryl%resi, st_kryl%z, st_amgt, st_matrix)
+          call loop_amg(level, st_kryl%resi, st_amgt, st_mat, st_kryl%z)
         end if
 
 #ifdef MPI_MSG
@@ -737,9 +731,9 @@ module linear_solution
 #endif
 
         ! -- Calculate matrix-vector multiplication (matvec)
-          call calc_matvec(d_size, st_matrix%crs_index(level)%offind,&
-                           st_matrix%crs_index(level)%offrow, st_kryl%z,&
-                           st_matrix%array_var(level)%dmat, st_matrix%array_var(level)%lumat,&
+          call calc_matvec(d_size, st_mat%crs_index(level)%offind,&
+                           st_mat%crs_index(level)%offrow, st_kryl%z,&
+                           st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%t)
 
         !$omp parallel do private(b, n, ts, tt, guard_nrm)
@@ -779,7 +773,7 @@ module linear_solution
         !$omp end parallel do
 
         ! -- Calculate l2norm square (l2norm2)
-          call calc_l2norm2(st_matrix%crs_index(level)%unknow, st_kryl%resi, rnorm)
+          call calc_l2norm2(st_mat%crs_index(level)%unknow, st_kryl%resi, rnorm)
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
           ! -- Sum value for MPI (val)
@@ -828,7 +822,7 @@ module linear_solution
 
   end subroutine solve_bicgs
 
-  subroutine loop_amg(alevel, r, e, st_amgt, st_matrix)
+  subroutine loop_amg(alevel, r, st_amgt, st_mat, e)
   !*********************************************************************************************
   ! loop_amg -- Loop cycle for amg
   !*********************************************************************************************
@@ -836,18 +830,18 @@ module linear_solution
     ! -- inout
     integer(I4), intent(in) :: alevel
     real(DP), intent(in) :: r(:)
-    real(DP), intent(out) :: e(:)
     type(amgt_set), intent(inout) :: st_amgt
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
+    real(DP), intent(out) :: e(:)
     ! -- local
     integer(I4) :: i, j, k, d_size, lu_size, reg_size
     integer(I4) :: mgd_size, mgreg_size, lu_max
     integer(I4) :: v_iter, vlevel, ncoa, nfin
     integer(I4) :: rst, ren, pst, pen
     !-------------------------------------------------------------------------------------------
-    mgd_size = st_matrix%crs_index(alevel)%unknow
-    mgreg_size = size(st_matrix%array_var(alevel)%x)
-    lu_max = maxval(st_matrix%crs_index(alevel:st_ctrl%nlevel)%lunum)
+    mgd_size = st_mat%crs_index(alevel)%unknow
+    mgreg_size = size(st_mat%array_var(alevel)%x)
+    lu_max = maxval(st_mat%crs_index(alevel:st_ctrl%nlevel)%lunum)
     if (lu_max > size(st_amgt%tmp_lumat)) then
       deallocate(st_amgt%tmp_lumat)
       allocate(st_amgt%tmp_lumat(lu_max))
@@ -855,13 +849,13 @@ module linear_solution
     !$omp parallel
     !$omp do private(i)
     do i = 1, mgd_size
-      st_matrix%array_var(alevel)%x(i) = DZERO
+      st_mat%array_var(alevel)%x(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
     do i = 1, mgreg_size
-      st_amgt%save_rhs(i) = st_matrix%array_var(alevel)%rhs(i)
-      st_matrix%array_var(alevel)%rhs(i) = r(i)
+      st_amgt%save_rhs(i) = st_mat%array_var(alevel)%rhs(i)
+      st_mat%array_var(alevel)%rhs(i) = r(i)
       st_amgt%dilu_d(i) = DZERO
     end do
     !$omp end do
@@ -869,15 +863,15 @@ module linear_solution
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
       ! -- Preconditon mpi incomplete lu diagonal (mpi_dilu)
-        call precon_mpi_dilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                             st_matrix%crs_index(1)%offrow, st_matrix%dir_conn,&
-                             st_matrix%left_offr, st_matrix%array_var(alevel)%dmat,&
-                             st_matrix%array_var(alevel)%lumat, st_amgt%dilu_d)
+        call precon_mpi_dilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                             st_mat%crs_index(1)%offrow, st_mat%dir_conn,&
+                             st_mat%left_offr, st_mat%array_var(alevel)%dmat,&
+                             st_mat%array_var(alevel)%lumat, st_amgt%dilu_d)
     else
       ! -- Preconditon incomplete lu diagonal (dilu)
-        call precon_dilu(mgd_size, st_matrix%crs_index(alevel)%offind,&
-                         st_matrix%crs_index(alevel)%offrow, st_matrix%dir_conn,&
-                         st_matrix%array_var(alevel)%dmat, st_matrix%array_var(alevel)%lumat,&
+        call precon_dilu(mgd_size, st_mat%crs_index(alevel)%offind,&
+                         st_mat%crs_index(alevel)%offrow, st_mat%dir_conn,&
+                         st_mat%array_var(alevel)%dmat, st_mat%array_var(alevel)%lumat,&
                          st_amgt%dilu_d)
     end if
     if (st_mpi%totn /= 1) then
@@ -885,30 +879,30 @@ module linear_solution
     end if
 #else
     ! -- Preconditon incomplete lu diagonal (dilu)
-      call precon_dilu(mgd_size, st_matrix%crs_index(alevel)%offind,&
-                       st_matrix%crs_index(alevel)%offrow, st_matrix%dir_conn,&
-                       st_matrix%array_var(alevel)%dmat, st_matrix%array_var(alevel)%lumat,&
+      call precon_dilu(mgd_size, st_mat%crs_index(alevel)%offind,&
+                       st_mat%crs_index(alevel)%offrow, st_mat%dir_conn,&
+                       st_mat%array_var(alevel)%dmat, st_mat%array_var(alevel)%lumat,&
                        st_amgt%dilu_d)
 #endif
 
     do v_iter = 1, st_ctrl%maxvcy_iter  ! V-cycle loop
       do vlevel = alevel, st_ctrl%nlevel-1
 
-        d_size = st_matrix%crs_index(vlevel)%unknow
-        lu_size = st_matrix%crs_index(vlevel)%lunum
-        reg_size = size(st_matrix%array_var(vlevel)%x)
+        d_size = st_mat%crs_index(vlevel)%unknow
+        lu_size = st_mat%crs_index(vlevel)%lunum
+        reg_size = size(st_mat%array_var(vlevel)%x)
         !$omp parallel
         !$omp do private(i)
         do i = 1, reg_size
-          st_amgt%tmp_diag(i) = st_matrix%array_var(vlevel)%dmat(i)
-          st_amgt%tmp_x(i) = st_matrix%array_var(vlevel)%x(i)
-          st_amgt%tmp_rhs(i) = st_matrix%array_var(vlevel)%rhs(i)
+          st_amgt%tmp_diag(i) = st_mat%array_var(vlevel)%dmat(i)
+          st_amgt%tmp_x(i) = st_mat%array_var(vlevel)%x(i)
+          st_amgt%tmp_rhs(i) = st_mat%array_var(vlevel)%rhs(i)
           st_amgt%tmp_resi(i) = DZERO
         end do
         !$omp end do
         !$omp do private(i)
         do i = 1, lu_size
-          st_amgt%tmp_lumat(i) = st_matrix%array_var(vlevel)%lumat(i)
+          st_amgt%tmp_lumat(i) = st_mat%array_var(vlevel)%lumat(i)
         end do
         !$omp end do
         !$omp end parallel
@@ -921,13 +915,13 @@ module linear_solution
         end if
 #endif
         ! -- Smooth by dilu (smooth)
-          call smooth_amg(vlevel, d_size, lu_size, reg_size, alevel, st_amgt, st_matrix)
+          call smooth_amg(vlevel, d_size, lu_size, reg_size, alevel, st_mat, st_amgt)
 
-        st_matrix%array_var(vlevel)%x(:) = st_amgt%tmp_x(1:reg_size)
+        st_mat%array_var(vlevel)%x(:) = st_amgt%tmp_x(1:reg_size)
 
         ! -- Calculate residual
-          call calc_resi(d_size, st_matrix%crs_index(vlevel)%offind,&
-                         st_matrix%crs_index(vlevel)%offrow, st_amgt%tmp_diag(1:reg_size),&
+          call calc_resi(d_size, st_mat%crs_index(vlevel)%offind,&
+                         st_mat%crs_index(vlevel)%offrow, st_amgt%tmp_diag(1:reg_size),&
                          st_amgt%tmp_lumat(1:lu_size), st_amgt%tmp_x(1:reg_size),&
                          st_amgt%tmp_rhs(1:reg_size), st_amgt%tmp_resi(1:reg_size))
 
@@ -938,7 +932,7 @@ module linear_solution
         end if
 #endif
 
-        ncoa = st_matrix%crs_index(vlevel+1)%unknow
+        ncoa = st_mat%crs_index(vlevel+1)%unknow
         !$omp parallel
         !$omp do private(i)
         do i = 1, ncoa
@@ -947,44 +941,44 @@ module linear_solution
         !$omp end do
         !$omp do private(i, j, k, rst, ren)
         do i = 1, ncoa
-          rst = st_matrix%res_var(vlevel+1)%rindex(i-1) + 1
-          ren = st_matrix%res_var(vlevel+1)%rindex(i)
+          rst = st_mat%res_var(vlevel+1)%rindex(i-1) + 1
+          ren = st_mat%res_var(vlevel+1)%rindex(i)
           do k = rst, ren
-            j = st_matrix%res_var(vlevel+1)%roffrow(k)
+            j = st_mat%res_var(vlevel+1)%roffrow(k)
             st_amgt%tmp_rhs_coa(i) = st_amgt%tmp_rhs_coa(i)&
-                                     + st_matrix%res_var(vlevel+1)%rval(k)*st_amgt%tmp_resi(j)
+                                     + st_mat%res_var(vlevel+1)%rval(k)*st_amgt%tmp_resi(j)
           end do
-          st_matrix%array_var(vlevel+1)%rhs(i) = st_amgt%tmp_rhs_coa(i)
+          st_mat%array_var(vlevel+1)%rhs(i) = st_amgt%tmp_rhs_coa(i)
         end do
         !$omp end do
 
         !$omp do private(i)
         do i = 1, ncoa
-          st_matrix%array_var(vlevel+1)%x(i) = DZERO
+          st_mat%array_var(vlevel+1)%x(i) = DZERO
         end do
         !$omp end do
         !$omp end parallel
       end do
 
-      d_size = st_matrix%crs_index(st_ctrl%nlevel)%unknow
-      lu_size = st_matrix%crs_index(st_ctrl%nlevel)%lunum
-      reg_size = size(st_matrix%array_var(st_ctrl%nlevel)%x)
+      d_size = st_mat%crs_index(st_ctrl%nlevel)%unknow
+      lu_size = st_mat%crs_index(st_ctrl%nlevel)%lunum
+      reg_size = size(st_mat%array_var(st_ctrl%nlevel)%x)
 
       !$omp parallel
       !$omp do private(i)
       do i = 1, d_size
-        st_amgt%tmp_diag(i) = st_matrix%array_var(st_ctrl%nlevel)%dmat(i)
+        st_amgt%tmp_diag(i) = st_mat%array_var(st_ctrl%nlevel)%dmat(i)
       end do
       !$omp end do
       !$omp do private(i)
       do i = 1, lu_size
-        st_amgt%tmp_lumat(i) = st_matrix%array_var(st_ctrl%nlevel)%lumat(i)
+        st_amgt%tmp_lumat(i) = st_mat%array_var(st_ctrl%nlevel)%lumat(i)
       end do
       !$omp end do
       !$omp do private(i)
       do i = 1, reg_size
-        st_amgt%tmp_x(i) = st_matrix%array_var(st_ctrl%nlevel)%x(i)
-        st_amgt%tmp_rhs(i) = st_matrix%array_var(st_ctrl%nlevel)%rhs(i)
+        st_amgt%tmp_x(i) = st_mat%array_var(st_ctrl%nlevel)%x(i)
+        st_amgt%tmp_rhs(i) = st_mat%array_var(st_ctrl%nlevel)%rhs(i)
       end do
       !$omp end do
       if (st_ctrl%nlevel == alevel) then
@@ -1004,22 +998,21 @@ module linear_solution
       end if
       if (st_mpi%totn /= 1 .and. st_ctrl%nlevel == alevel) then
         ! -- Solve mpi ilu factorization (ilu)
-          call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                             st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                             st_matrix%right_offr, st_amgt%tmp_rhs(1:reg_size),&
-                             st_amgt%tmp_diag(1:d_size), st_amgt%tmp_lumat(1:lu_size),&
-                             st_amgt%tmp_x(1:reg_size))
+          call solve_mpi_ilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                             st_mat%crs_index(1)%offrow, st_mat%left_offr, st_mat%right_offr,&
+                             st_amgt%tmp_rhs(1:reg_size), st_amgt%tmp_diag(1:d_size),&
+                             st_amgt%tmp_lumat(1:lu_size), st_amgt%tmp_x(1:reg_size))
       else
         ! -- Solve ilu factorization (ilu)
-          call solve_ilu(d_size, st_matrix%crs_index(st_ctrl%nlevel)%offind,&
-                         st_matrix%crs_index(st_ctrl%nlevel)%offrow,&
+          call solve_ilu(d_size, st_mat%crs_index(st_ctrl%nlevel)%offind,&
+                         st_mat%crs_index(st_ctrl%nlevel)%offrow,&
                          st_amgt%tmp_rhs(1:reg_size), st_amgt%tmp_diag(1:d_size),&
                          st_amgt%tmp_lumat(1:lu_size), st_amgt%tmp_x(1:reg_size))
       end if
 #else
         ! -- Solve ilu factorization (ilu)
-        call solve_ilu(d_size, st_matrix%crs_index(st_ctrl%nlevel)%offind,&
-                       st_matrix%crs_index(st_ctrl%nlevel)%offrow, st_amgt%tmp_rhs(1:reg_size),&
+        call solve_ilu(d_size, st_mat%crs_index(st_ctrl%nlevel)%offind,&
+                       st_mat%crs_index(st_ctrl%nlevel)%offrow, st_amgt%tmp_rhs(1:reg_size),&
                        st_amgt%tmp_diag(1:d_size), st_amgt%tmp_lumat(1:lu_size),&
                        st_amgt%tmp_x(1:reg_size))
 #endif
@@ -1030,10 +1023,10 @@ module linear_solution
           call senrec_rvectv(st_amgt%tmp_x(1:reg_size))
       end if
 #endif
-      st_matrix%array_var(st_ctrl%nlevel)%x(:) = st_amgt%tmp_x(1:reg_size)
+      st_mat%array_var(st_ctrl%nlevel)%x(:) = st_amgt%tmp_x(1:reg_size)
 
       do vlevel = st_ctrl%nlevel-1, alevel, -1
-        nfin = st_matrix%crs_index(vlevel)%unknow
+        nfin = st_mat%crs_index(vlevel)%unknow
         !$omp parallel
         !$omp do private(i)
         do i = 1, nfin
@@ -1042,35 +1035,33 @@ module linear_solution
         !$omp end do
         !$omp do private(i, j, k, pst, pen)
         do i = 1, nfin
-          pst = st_matrix%pro_var(vlevel+1)%pindex(i-1) + 1
-          pen = st_matrix%pro_var(vlevel+1)%pindex(i)
+          pst = st_mat%pro_var(vlevel+1)%pindex(i-1) + 1
+          pen = st_mat%pro_var(vlevel+1)%pindex(i)
           do k = pst, pen
-            j = st_matrix%pro_var(vlevel+1)%poffrow(k)
-            st_amgt%tmp_corr(i) = st_amgt%tmp_corr(i)&
-                                  + st_matrix%pro_var(vlevel+1)%pval(k)&
-                                  *st_matrix%array_var(vlevel+1)%x(j)
+            j = st_mat%pro_var(vlevel+1)%poffrow(k)
+            st_amgt%tmp_corr(i) = st_amgt%tmp_corr(i) + st_mat%pro_var(vlevel+1)%pval(k)&
+                                  *st_mat%array_var(vlevel+1)%x(j)
           end do
-          st_matrix%array_var(vlevel)%x(i) = st_matrix%array_var(vlevel)%x(i)&
-                                             + st_amgt%tmp_corr(i)
+          st_mat%array_var(vlevel)%x(i) = st_mat%array_var(vlevel)%x(i) + st_amgt%tmp_corr(i)
         end do
         !$omp end do
         !$omp end parallel
 
-        d_size = st_matrix%crs_index(vlevel)%unknow
-        lu_size = st_matrix%crs_index(vlevel)%lunum
-        reg_size = size(st_matrix%array_var(vlevel)%x)
+        d_size = st_mat%crs_index(vlevel)%unknow
+        lu_size = st_mat%crs_index(vlevel)%lunum
+        reg_size = size(st_mat%array_var(vlevel)%x)
 
         !$omp parallel
         !$omp do private(i)
         do i = 1, reg_size
-          st_amgt%tmp_diag(i) = st_matrix%array_var(vlevel)%dmat(i)
-          st_amgt%tmp_x(i) = st_matrix%array_var(vlevel)%x(i)
-          st_amgt%tmp_rhs(i) = st_matrix%array_var(vlevel)%rhs(i)
+          st_amgt%tmp_diag(i) = st_mat%array_var(vlevel)%dmat(i)
+          st_amgt%tmp_x(i) = st_mat%array_var(vlevel)%x(i)
+          st_amgt%tmp_rhs(i) = st_mat%array_var(vlevel)%rhs(i)
         end do
         !$omp end do
         !$omp do private(i)
         do i = 1, lu_size
-          st_amgt%tmp_lumat(i) = st_matrix%array_var(vlevel)%lumat(i)
+          st_amgt%tmp_lumat(i) = st_mat%array_var(vlevel)%lumat(i)
         end do
         !$omp end do
         !$omp end parallel
@@ -1083,16 +1074,16 @@ module linear_solution
         end if
 #endif
         ! -- Smooth by dilu (smooth)
-          call smooth_amg(vlevel, d_size, lu_size, reg_size, alevel, st_amgt, st_matrix)
+          call smooth_amg(vlevel, d_size, lu_size, reg_size, alevel, st_mat, st_amgt)
 
-        st_matrix%array_var(vlevel)%x(:) = st_amgt%tmp_x(1:reg_size)
-        st_matrix%array_var(vlevel)%rhs(:) = st_amgt%tmp_rhs(1:reg_size)
+        st_mat%array_var(vlevel)%x(:) = st_amgt%tmp_x(1:reg_size)
+        st_mat%array_var(vlevel)%rhs(:) = st_amgt%tmp_rhs(1:reg_size)
 
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1 .and. vlevel == alevel) then
           ! -- Send and Receive real vector value (rvectv)
-            call senrec_rvectv(st_matrix%array_var(vlevel)%x)
-            call senrec_rvectv(st_matrix%array_var(vlevel)%rhs)
+            call senrec_rvectv(st_mat%array_var(vlevel)%x)
+            call senrec_rvectv(st_mat%array_var(vlevel)%rhs)
         end if
 #endif
 
@@ -1102,12 +1093,12 @@ module linear_solution
     !$omp parallel
     !$omp do private(i)
     do i = 1, mgd_size
-      e(i) = st_matrix%array_var(alevel)%x(i)
+      e(i) = st_mat%array_var(alevel)%x(i)
     end do
     !$omp end do
     !$omp do private(i)
     do i = 1, mgreg_size
-      st_matrix%array_var(alevel)%rhs(i) = st_amgt%save_rhs(i)
+      st_mat%array_var(alevel)%rhs(i) = st_amgt%save_rhs(i)
     end do
     !$omp end do
     !$omp end parallel
@@ -1166,7 +1157,7 @@ module linear_solution
 
   end subroutine precon_dilu
 
-  subroutine smooth_amg(smth_level, ns_size, nlu_size, nreg_size, alevel, st_amgt, st_matrix)
+  subroutine smooth_amg(smth_level, ns_size, nlu_size, nreg_size, alevel, st_mat, st_amgt)
   !*********************************************************************************************
   ! smooth_amg -- Smooth for AMG
   !*********************************************************************************************
@@ -1174,15 +1165,15 @@ module linear_solution
 
     ! -- inout
     integer(I4), intent(in) :: smth_level, ns_size, nlu_size, nreg_size, alevel
+    type(matrix_set), intent(in) :: st_mat
     type(amgt_set), intent(inout) :: st_amgt
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: i, sweep
     !-------------------------------------------------------------------------------------------
     do sweep = 1, st_ctrl%max_sweep
       ! -- Calculate residual (resi)
-        call calc_resi(ns_size, st_matrix%crs_index(smth_level)%offind,&
-                       st_matrix%crs_index(smth_level)%offrow, st_amgt%tmp_diag(1:nreg_size),&
+        call calc_resi(ns_size, st_mat%crs_index(smth_level)%offind,&
+                       st_mat%crs_index(smth_level)%offrow, st_amgt%tmp_diag(1:nreg_size),&
                        st_amgt%tmp_lumat(1:nlu_size), st_amgt%tmp_x(1:nreg_size),&
                        st_amgt%tmp_rhs(1:nreg_size), st_amgt%smth_resi(1:nreg_size))
 #ifdef MPI_MSG
@@ -1190,24 +1181,23 @@ module linear_solution
         ! -- Send and Receive real vector value (rvectv)
           call senrec_rvectv(st_amgt%smth_resi(1:nreg_size))
         ! -- Solve mpi ilu factorization (ilu)
-          call solve_mpi_ilu(st_matrix%nreg_num, st_matrix%crs_index(1)%offind,&
-                             st_matrix%crs_index(1)%offrow, st_matrix%left_offr,&
-                             st_matrix%right_offr, st_amgt%smth_resi(1:nreg_size),&
-                             st_amgt%dilu_d(1:nreg_size), st_amgt%tmp_lumat(1:nlu_size),&
-                             st_amgt%smth_corr(1:nreg_size))
+          call solve_mpi_ilu(st_mat%nreg_num, st_mat%crs_index(1)%offind,&
+                             st_mat%crs_index(1)%offrow, st_mat%left_offr, st_mat%right_offr,&
+                             st_amgt%smth_resi(1:nreg_size), st_amgt%dilu_d(1:nreg_size),&
+                             st_amgt%tmp_lumat(1:nlu_size), st_amgt%smth_corr(1:nreg_size))
       else if (smth_level == alevel) then
 #else
       if (smth_level == alevel) then
 #endif
         ! -- Solve ilu factorization (ilu)
-          call solve_ilu(ns_size, st_matrix%crs_index(smth_level)%offind,&
-                         st_matrix%crs_index(smth_level)%offrow,&
+          call solve_ilu(ns_size, st_mat%crs_index(smth_level)%offind,&
+                         st_mat%crs_index(smth_level)%offrow,&
                          st_amgt%smth_resi(1:nreg_size), st_amgt%dilu_d(1:ns_size),&
                          st_amgt%tmp_lumat(1:nlu_size), st_amgt%smth_corr(1:nreg_size))
       else
         ! -- Solve ilu factorization (ilu)
-          call solve_ilu(ns_size, st_matrix%crs_index(smth_level)%offind,&
-                         st_matrix%crs_index(smth_level)%offrow,&
+          call solve_ilu(ns_size, st_mat%crs_index(smth_level)%offind,&
+                         st_mat%crs_index(smth_level)%offrow,&
                          st_amgt%smth_resi(1:nreg_size), st_amgt%tmp_diag(1:ns_size),&
                          st_amgt%tmp_lumat(1:nlu_size), st_amgt%smth_corr(1:nreg_size))
       end if
@@ -1249,7 +1239,6 @@ module linear_solution
     !$omp end parallel do
 
     ! Forward Substitution
-!    !$omp parallel do private(i, k, off_sta, off_end, offr, temp_outx)
     do i = 1, npre
       temp_outx = outx(i)
       off_sta = offind(i-1) + 1
@@ -1262,10 +1251,8 @@ module linear_solution
       end do
       outx(i) = temp_outx/indmat(i)
     end do
-!    !$omp end parallel do
 
     ! Backward Substitution
-!    !$omp parallel do private(i, k, off_sta, off_end, offr, temp_outx)
     do i = npre, 1, -1
       temp_outx = DZERO
       off_sta = offind(i-1) + 1
@@ -1278,11 +1265,10 @@ module linear_solution
       end do
       outx(i) = outx(i) - temp_outx/indmat(i)
     end do
-!    !$omp end parallel do
 
   end subroutine solve_ilu
 
-  subroutine make_color_order(npre, offind, offrow, dir_conn, st_matrix)
+  subroutine make_color_order(npre, offind, offrow, dir_conn, st_mat)
   !*********************************************************************************************
   ! make_color_order -- Make multicolor order of cell columns
   !*********************************************************************************************
@@ -1292,7 +1278,7 @@ module linear_solution
     ! -- inout
     integer(I4), intent(in) :: npre
     integer(I4), intent(in) :: offind(0:), offrow(:), dir_conn(:)
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: i, j, k, h, g, c, p, q, adj_num, column_num, level_num, start, adj_min
     integer(I4) :: done_num, head, tail, cmin, cmax
@@ -1437,9 +1423,9 @@ module linear_solution
     end do
 
     ! -- Reversed levels, cyclic colors
-    st_matrix%ncolor = min(st_ctrl%color_num, level_num)
+    st_mat%ncolor = min(st_ctrl%color_num, level_num)
     do h = 1, column_num
-      column_color(h) = mod(level_num-column_level(h), st_matrix%ncolor) + 1
+      column_color(h) = mod(level_num-column_level(h), st_mat%ncolor) + 1
     end do
 
     ! -- No two connected columns of the same color
@@ -1455,44 +1441,44 @@ module linear_solution
     end do
 
     ! -- Order: colors, the columns of a color in the natural order, cells top to bottom
-    allocate(st_matrix%color_ind(0:st_matrix%ncolor), st_matrix%column_ind(0:column_num))
-    allocate(st_matrix%pos_cell(npre), st_matrix%cell_pos(npre), color_fill(st_matrix%ncolor))
-    do c = 0, st_matrix%ncolor
-      st_matrix%color_ind(c) = 0
+    allocate(st_mat%color_ind(0:st_mat%ncolor), st_mat%column_ind(0:column_num))
+    allocate(st_mat%pos_cell(npre), st_mat%cell_pos(npre), color_fill(st_mat%ncolor))
+    do c = 0, st_mat%ncolor
+      st_mat%color_ind(c) = 0
     end do
     do h = 1, column_num
       c = column_color(h)
-      st_matrix%color_ind(c) = st_matrix%color_ind(c) + 1
+      st_mat%color_ind(c) = st_mat%color_ind(c) + 1
     end do
     cmin = column_num ; cmax = 0
-    do c = 1, st_matrix%ncolor
-      cmin = min(cmin, st_matrix%color_ind(c)) ; cmax = max(cmax, st_matrix%color_ind(c))
-      st_matrix%color_ind(c) = st_matrix%color_ind(c-1) + st_matrix%color_ind(c)
+    do c = 1, st_mat%ncolor
+      cmin = min(cmin, st_mat%color_ind(c)) ; cmax = max(cmax, st_mat%color_ind(c))
+      st_mat%color_ind(c) = st_mat%color_ind(c-1) + st_mat%color_ind(c)
       color_fill(c) = 0
     end do
     do h = 1, column_num
       c = column_color(h)
       color_fill(c) = color_fill(c) + 1
-      column_order(st_matrix%color_ind(c-1)+color_fill(c)) = h
+      column_order(st_mat%color_ind(c-1)+color_fill(c)) = h
     end do
-    p = 0 ; st_matrix%column_ind(0) = 0
+    p = 0 ; st_mat%column_ind(0) = 0
     do q = 1, column_num
       h = column_order(q)
       do j = list_ind(h-1)+1, list_ind(h)
         p = p + 1
-        st_matrix%pos_cell(p) = cell_list(j) ; st_matrix%cell_pos(cell_list(j)) = p
+        st_mat%pos_cell(p) = cell_list(j) ; st_mat%cell_pos(cell_list(j)) = p
       end do
-      st_matrix%column_ind(q) = p
+      st_mat%column_ind(q) = p
     end do
 
     write(log_line,'(a,i0,a,i0,a,i0,a,i0,a,i0,a,i0)') "Multicolor order: cells ", npre,&
-      ", columns ", column_num, ", levels ", level_num, ", colors ", st_matrix%ncolor,&
+      ", columns ", column_num, ", levels ", level_num, ", colors ", st_mat%ncolor,&
       ", columns per color ", cmin, " to ", cmax
     call write_logf(trim(log_line))
 
   end subroutine make_color_order
 
-  subroutine make_color_conn(npre, offind, offrow, st_matrix)
+  subroutine make_color_conn(npre, offind, offrow, st_mat)
   !*********************************************************************************************
   ! make_color_conn -- Make multicolor connections of the lower and upper parts
   !*********************************************************************************************
@@ -1501,53 +1487,53 @@ module linear_solution
     ! -- inout
     integer(I4), intent(in) :: npre
     integer(I4), intent(in) :: offind(0:), offrow(:)
-    type(matrix_set), intent(inout) :: st_matrix
+    type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: p, i, k, q, j, offr, low_num, upp_num, pair_num
     !-------------------------------------------------------------------------------------------
-    allocate(st_matrix%low_ind(0:npre), st_matrix%upp_ind(0:npre))
-    st_matrix%low_ind(0) = 0 ; st_matrix%upp_ind(0) = 0
+    allocate(st_mat%low_ind(0:npre), st_mat%upp_ind(0:npre))
+    st_mat%low_ind(0) = 0 ; st_mat%upp_ind(0) = 0
     do p = 1, npre
-      i = st_matrix%pos_cell(p) ; low_num = 0 ; upp_num = 0
+      i = st_mat%pos_cell(p) ; low_num = 0 ; upp_num = 0
       do k = offind(i-1)+1, offind(i)
         offr = offrow(k)
-        if (st_matrix%cell_pos(offr) < p) then
+        if (st_mat%cell_pos(offr) < p) then
           low_num = low_num + 1
-        else if (st_matrix%cell_pos(offr) > p) then
+        else if (st_mat%cell_pos(offr) > p) then
           upp_num = upp_num + 1
         end if
       end do
-      st_matrix%low_ind(p) = st_matrix%low_ind(p-1) + low_num
-      st_matrix%upp_ind(p) = st_matrix%upp_ind(p-1) + upp_num
+      st_mat%low_ind(p) = st_mat%low_ind(p-1) + low_num
+      st_mat%upp_ind(p) = st_mat%upp_ind(p-1) + upp_num
     end do
-    low_num = st_matrix%low_ind(npre) ; upp_num = st_matrix%upp_ind(npre)
-    allocate(st_matrix%low_row(low_num), st_matrix%low_lupos(low_num))
-    allocate(st_matrix%low_pair(low_num))
-    allocate(st_matrix%upp_row(upp_num), st_matrix%upp_lupos(upp_num))
+    low_num = st_mat%low_ind(npre) ; upp_num = st_mat%upp_ind(npre)
+    allocate(st_mat%low_row(low_num), st_mat%low_lupos(low_num))
+    allocate(st_mat%low_pair(low_num))
+    allocate(st_mat%upp_row(upp_num), st_mat%upp_lupos(upp_num))
     do p = 1, npre
-      i = st_matrix%pos_cell(p)
-      low_num = st_matrix%low_ind(p-1) ; upp_num = st_matrix%upp_ind(p-1)
+      i = st_mat%pos_cell(p)
+      low_num = st_mat%low_ind(p-1) ; upp_num = st_mat%upp_ind(p-1)
       do k = offind(i-1)+1, offind(i)
         offr = offrow(k)
-        if (st_matrix%cell_pos(offr) < p) then
+        if (st_mat%cell_pos(offr) < p) then
           low_num = low_num + 1
-          st_matrix%low_row(low_num) = st_matrix%cell_pos(offr)
-          st_matrix%low_lupos(low_num) = k
-        else if (st_matrix%cell_pos(offr) > p) then
+          st_mat%low_row(low_num) = st_mat%cell_pos(offr)
+          st_mat%low_lupos(low_num) = k
+        else if (st_mat%cell_pos(offr) > p) then
           upp_num = upp_num + 1
-          st_matrix%upp_row(upp_num) = st_matrix%cell_pos(offr)
-          st_matrix%upp_lupos(upp_num) = k
+          st_mat%upp_row(upp_num) = st_mat%cell_pos(offr)
+          st_mat%upp_lupos(upp_num) = k
         end if
       end do
     end do
 
     ! -- The upper entry of the earlier row that connects back to this row
     do p = 1, npre
-      do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-        offr = st_matrix%low_row(q) ; pair_num = 0
-        do j = st_matrix%upp_ind(offr-1)+1, st_matrix%upp_ind(offr)
-          if (st_matrix%upp_row(j) == p) then
-            pair_num = pair_num + 1 ; st_matrix%low_pair(q) = j
+      do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+        offr = st_mat%low_row(q) ; pair_num = 0
+        do j = st_mat%upp_ind(offr-1)+1, st_mat%upp_ind(offr)
+          if (st_mat%upp_row(j) == p) then
+            pair_num = pair_num + 1 ; st_mat%low_pair(q) = j
           end if
         end do
         if (pair_num /= 1) then
@@ -1558,7 +1544,7 @@ module linear_solution
 
   end subroutine make_color_conn
 
-  subroutine precon_color_dilu(npre, pre_ind, pre_inlu, st_matrix)
+  subroutine precon_color_dilu(npre, pre_ind, pre_inlu, st_mat)
   !*********************************************************************************************
   ! precon_color_dilu -- Precondition multicolor incomplete lu diagonal
   !*********************************************************************************************
@@ -1567,32 +1553,32 @@ module linear_solution
     ! -- inout
     integer(I4), intent(in) :: npre
     real(DP), intent(in) :: pre_ind(:), pre_inlu(:)
-    type(matrix_set), intent(in) :: st_matrix
+    type(matrix_set), intent(in) :: st_mat
     ! -- local
     integer(I4) :: c, h, p, q
     real(DP) :: d_invk, d_floor
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(p, q)
     do p = 1, npre
-      dmat_color(p) = pre_ind(st_matrix%pos_cell(p))
-      do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-        lmat_color(q) = pre_inlu(st_matrix%low_lupos(q))
+      dmat_color(p) = pre_ind(st_mat%pos_cell(p))
+      do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+        lmat_color(q) = pre_inlu(st_mat%low_lupos(q))
       end do
-      do q = st_matrix%upp_ind(p-1)+1, st_matrix%upp_ind(p)
-        umat_color(q) = pre_inlu(st_matrix%upp_lupos(q))
+      do q = st_mat%upp_ind(p-1)+1, st_mat%upp_ind(p)
+        umat_color(q) = pre_inlu(st_mat%upp_lupos(q))
       end do
     end do
     !$omp end parallel do
 
     !$omp parallel private(c)
-    do c = 1, st_matrix%ncolor
+    do c = 1, st_mat%ncolor
       !$omp do private(h, p, q, d_invk, d_floor)
-      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
-        do p = st_matrix%column_ind(h-1)+1, st_matrix%column_ind(h)
+      do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
+        do p = st_mat%column_ind(h-1)+1, st_mat%column_ind(h)
           d_color(p) = dmat_color(p)
-          do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-            d_invk = DONE/d_color(st_matrix%low_row(q))
-            d_color(p) = d_color(p) - lmat_color(q)*d_invk*umat_color(st_matrix%low_pair(q))
+          do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+            d_invk = DONE/d_color(st_mat%low_row(q))
+            d_color(p) = d_color(p) - lmat_color(q)*d_invk*umat_color(st_mat%low_pair(q))
           end do
           if (st_ctrl%dilu_shift > DZERO) then
             d_floor = st_ctrl%dilu_shift*abs(dmat_color(p))
@@ -1608,7 +1594,7 @@ module linear_solution
 
   end subroutine precon_color_dilu
 
-  subroutine solve_color_ilu(npre, inrhs, outx, st_matrix)
+  subroutine solve_color_ilu(npre, inrhs, st_mat, outx)
   !*********************************************************************************************
   ! solve_color_ilu -- Solve multicolor ilu factorization
   !*********************************************************************************************
@@ -1617,8 +1603,8 @@ module linear_solution
     ! -- inout
     integer(I4), intent(in) :: npre
     real(DP), intent(in) :: inrhs(:)
+    type(matrix_set), intent(in) :: st_mat
     real(DP), intent(out) :: outx(:)
-    type(matrix_set), intent(in) :: st_matrix
     ! -- local
     integer(I4) :: c, h, p, q
     real(DP) :: temp_outx
@@ -1626,18 +1612,18 @@ module linear_solution
     !$omp parallel private(c)
     !$omp do private(p)
     do p = 1, npre
-      z_color(p) = inrhs(st_matrix%pos_cell(p))
+      z_color(p) = inrhs(st_mat%pos_cell(p))
     end do
     !$omp end do
 
     ! Forward Substitution
-    do c = 1, st_matrix%ncolor
+    do c = 1, st_mat%ncolor
       !$omp do private(h, p, q, temp_outx)
-      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
-        do p = st_matrix%column_ind(h-1)+1, st_matrix%column_ind(h)
+      do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
+        do p = st_mat%column_ind(h-1)+1, st_mat%column_ind(h)
           temp_outx = z_color(p)
-          do q = st_matrix%low_ind(p-1)+1, st_matrix%low_ind(p)
-            temp_outx = temp_outx - lmat_color(q)*z_color(st_matrix%low_row(q))
+          do q = st_mat%low_ind(p-1)+1, st_mat%low_ind(p)
+            temp_outx = temp_outx - lmat_color(q)*z_color(st_mat%low_row(q))
           end do
           z_color(p) = temp_outx/d_color(p)
         end do
@@ -1646,13 +1632,13 @@ module linear_solution
     end do
 
     ! Backward Substitution
-    do c = st_matrix%ncolor, 1, -1
+    do c = st_mat%ncolor, 1, -1
       !$omp do private(h, p, q, temp_outx)
-      do h = st_matrix%color_ind(c-1)+1, st_matrix%color_ind(c)
-        do p = st_matrix%column_ind(h), st_matrix%column_ind(h-1)+1, -1
+      do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
+        do p = st_mat%column_ind(h), st_mat%column_ind(h-1)+1, -1
           temp_outx = DZERO
-          do q = st_matrix%upp_ind(p-1)+1, st_matrix%upp_ind(p)
-            temp_outx = temp_outx + umat_color(q)*z_color(st_matrix%upp_row(q))
+          do q = st_mat%upp_ind(p-1)+1, st_mat%upp_ind(p)
+            temp_outx = temp_outx + umat_color(q)*z_color(st_mat%upp_row(q))
           end do
           z_color(p) = z_color(p) - temp_outx/d_color(p)
         end do
@@ -1662,7 +1648,7 @@ module linear_solution
 
     !$omp do private(p)
     do p = 1, npre
-      outx(st_matrix%pos_cell(p)) = z_color(p)
+      outx(st_mat%pos_cell(p)) = z_color(p)
     end do
     !$omp end do
     !$omp end parallel

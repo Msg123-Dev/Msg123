@@ -20,7 +20,7 @@ module time_module
 
   implicit none
   private
-  public :: update_tstep, check_outstep, write_outstep_note, get_rest_delt
+  public :: update_tstep, check_outstep, get_rest_delt
 
   ! -- local
   integer(I4) :: timestep_num, boundstep
@@ -137,8 +137,7 @@ module time_module
     real(DP), allocatable :: cell_srat(:)
     !-------------------------------------------------------------------------------------------
     if (st_time%current_t == DZERO) then
-      timestep_num = 0 ; boundstep = 0
-      delt_uncut = DZERO ; resi_time = DZERO
+      timestep_num = 0 ; boundstep = 0 ; delt_uncut = DZERO ; resi_time = DZERO
       time_tol = max(st_sim%min_step, DSMAL, spacing(st_sim%end_time))
       if (st_sim%sim_type == -1) then
         st_time%delt = DNOVAL
@@ -292,7 +291,7 @@ module time_module
       if (st_in_type%seal /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_in_type%seal, st_seal%fnum, st_seal%multi, bound_name,&
-                         st_seal%totn, st_step_flag%seal, ierr, st_seal%etime)
+                         st_seal%totn, st_step_flag%seal, st_seal%etime, ierr)
       else if (st_in_type%seal == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_intse%type, st_intse%fnum, st_seal%multi, st_intse%step,&
@@ -324,7 +323,7 @@ module time_module
       if (st_in_type%rech /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_in_type%rech, st_rech%fnum, st_rech%multi, bound_name,&
-                         st_rech%totn, st_step_flag%rech, ierr, st_rech%etime)
+                         st_rech%totn, st_step_flag%rech, st_rech%etime, ierr)
       else if (st_in_type%rech == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_intre%type, st_intre%fnum, st_rech%multi, st_intre%step,&
@@ -358,7 +357,7 @@ module time_module
       if (st_in_type%well /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_in_type%well, st_well%fnum, st_well%multi, bound_name,&
-                         st_well%totn, st_step_flag%well, ierr, st_well%etime)
+                         st_well%totn, st_step_flag%well, st_well%etime, ierr)
       else if (st_in_type%well == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_intwe%type, st_intwe%fnum, st_well%multi, st_intwe%step,&
@@ -396,7 +395,7 @@ module time_module
       if (st_in_type%prec /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_in_type%prec, st_prec%fnum, st_prec%multi, bound_name,&
-                         st_prec%totn, st_step_flag%prec, ierr, st_prec%etime)
+                         st_prec%totn, st_step_flag%prec, st_prec%etime, ierr)
       else if (st_in_type%prec == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_intpr%type, st_intpr%fnum, st_prec%multi, st_intpr%step,&
@@ -432,7 +431,7 @@ module time_module
       if (st_in_type%evap /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_in_type%evap, st_evap%fnum, st_evap%multi, bound_name,&
-                         st_evap%totn, st_step_flag%evap, ierr, st_evap%etime)
+                         st_evap%totn, st_step_flag%evap, st_evap%etime, ierr)
       else if (st_in_type%evap == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_intev%type, st_intev%fnum, st_evap%multi, st_intev%step,&
@@ -468,12 +467,11 @@ module time_module
       if (st_rivf_type%wlev /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%wlev, st_riwl%fnum, st_riwl%multi, bound_name,&
-                         st_riwl%totn, st_step_flag%riwl, ierr, st_riwl%etime)
+                         st_riwl%totn, st_step_flag%riwl, st_riwl%etime, ierr)
       else if (st_rivf_type%wlev == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_riwl%inttype, st_riwl%intfnum, st_riwl%multi,&
-                         st_riwl%intstep, bound_name, st_riwl%fnum, st_step_flag%riwl,&
-                         ierr, st_riwl%etime)
+          call read_intn(st_riwl%inttype, st_riwl%intfnum, st_riwl%multi, st_riwl%intstep,&
+                         bound_name, st_riwl%fnum, st_step_flag%riwl, ierr, st_riwl%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_riwl%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -501,12 +499,11 @@ module time_module
       if (st_rivf_type%wdep /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%wdep, st_riwd%fnum, st_riwd%multi, bound_name,&
-                         st_riwd%totn, st_step_flag%riwd, ierr, st_riwd%etime)
+                         st_riwd%totn, st_step_flag%riwd, st_riwd%etime, ierr)
       else if (st_rivf_type%wdep == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_riwd%inttype, st_riwd%intfnum, st_riwd%multi,&
-                         st_riwd%intstep, bound_name, st_riwd%fnum, st_step_flag%riwd,&
-                         ierr, st_riwd%etime)
+          call read_intn(st_riwd%inttype, st_riwd%intfnum, st_riwd%multi, st_riwd%intstep,&
+                         bound_name, st_riwd%fnum, st_step_flag%riwd, ierr, st_riwd%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_riwd%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -536,12 +533,11 @@ module time_module
       if (st_rivf_type%blev /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%blev, st_ribl%fnum, st_ribl%multi, bound_name,&
-                         st_ribl%totn, st_step_flag%ribl, ierr, st_ribl%etime)
+                         st_ribl%totn, st_step_flag%ribl, st_ribl%etime, ierr)
       else if (st_rivf_type%blev == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_ribl%inttype, st_ribl%intfnum, st_ribl%multi,&
-                         st_ribl%intstep, bound_name, st_ribl%fnum, st_step_flag%ribl,&
-                         ierr, st_ribl%etime)
+          call read_intn(st_ribl%inttype, st_ribl%intfnum, st_ribl%multi, st_ribl%intstep,&
+                         bound_name, st_ribl%fnum, st_step_flag%ribl, ierr, st_ribl%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_ribl%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -569,12 +565,11 @@ module time_module
       if (st_rivf_type%dept /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%dept, st_ride%fnum, st_ride%multi, bound_name,&
-                         st_ride%totn, st_step_flag%ride, ierr, st_ride%etime)
+                         st_ride%totn, st_step_flag%ride, st_ride%etime, ierr)
       else if (st_rivf_type%dept == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_ride%inttype, st_ride%intfnum, st_ride%multi,&
-                         st_ride%intstep, bound_name, st_ride%fnum, st_step_flag%ride,&
-                         ierr, st_ride%etime)
+          call read_intn(st_ride%inttype, st_ride%intfnum, st_ride%multi, st_ride%intstep,&
+                         bound_name, st_ride%fnum, st_step_flag%ride, ierr, st_ride%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_ride%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -604,12 +599,11 @@ module time_module
       if (st_rivf_type%widt /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%widt, st_riwi%fnum, st_riwi%multi, bound_name,&
-                         st_riwi%totn, st_step_flag%riwi, ierr, st_riwi%etime)
+                         st_riwi%totn, st_step_flag%riwi, st_riwi%etime, ierr)
       else if (st_rivf_type%widt == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_riwi%inttype, st_riwi%intfnum, st_riwi%multi,&
-                         st_riwi%intstep, bound_name, st_riwi%fnum, st_step_flag%riwi,&
-                         ierr, st_riwi%etime)
+          call read_intn(st_riwi%inttype, st_riwi%intfnum, st_riwi%multi, st_riwi%intstep,&
+                         bound_name, st_riwi%fnum, st_step_flag%riwi, ierr, st_riwi%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_riwi%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -639,12 +633,11 @@ module time_module
       if (st_rivf_type%leng /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%leng, st_rile%fnum, st_rile%multi, bound_name,&
-                         st_rile%totn, st_step_flag%rile, ierr, st_rile%etime)
+                         st_rile%totn, st_step_flag%rile, st_rile%etime, ierr)
       else if (st_rivf_type%leng == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_rile%inttype, st_rile%intfnum, st_rile%multi,&
-                         st_rile%intstep, bound_name, st_rile%fnum, st_step_flag%rile,&
-                         ierr, st_rile%etime)
+          call read_intn(st_rile%inttype, st_rile%intfnum, st_rile%multi, st_rile%intstep,&
+                         bound_name, st_rile%fnum, st_step_flag%rile, ierr, st_rile%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_rile%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -674,7 +667,7 @@ module time_module
       if (st_rivf_type%bedk /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%bedk, st_ribk%fnum, st_ribk%multi, bound_name,&
-                         st_ribk%totn, st_step_flag%ribk, ierr, st_ribk%etime)
+                         st_ribk%totn, st_step_flag%ribk, st_ribk%etime, ierr)
       else if (st_rivf_type%bedk == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_ribk%inttype, st_ribk%intfnum, st_ribk%multi, st_ribk%intstep,&
@@ -708,7 +701,7 @@ module time_module
       if (st_rivf_type%bedt /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_rivf_type%bedt, st_ribt%fnum, st_ribt%multi, bound_name,&
-                         st_ribt%totn, st_step_flag%ribt, ierr, st_ribt%etime)
+                         st_ribt%totn, st_step_flag%ribt, st_ribt%etime, ierr)
       else if (st_rivf_type%bedt == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_ribt%inttype, st_ribt%intfnum, st_ribt%multi, st_ribt%intstep,&
@@ -742,12 +735,11 @@ module time_module
       if (st_lakf_type%wlev /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_lakf_type%wlev, st_lawl%fnum, st_lawl%multi, bound_name,&
-                         st_lawl%totn, st_step_flag%lawl, ierr, st_lawl%etime)
+                         st_lawl%totn, st_step_flag%lawl, st_lawl%etime, ierr)
       else if (st_lakf_type%wlev == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_lawl%inttype, st_lawl%intfnum, st_lawl%multi,&
-                         st_lawl%intstep, bound_name, st_lawl%fnum, st_step_flag%lawl,&
-                         ierr, st_lawl%etime)
+          call read_intn(st_lawl%inttype, st_lawl%intfnum, st_lawl%multi, st_lawl%intstep,&
+                         bound_name, st_lawl%fnum, st_step_flag%lawl, ierr, st_lawl%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_lawl%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -775,12 +767,11 @@ module time_module
       if (st_lakf_type%wdep /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_lakf_type%wdep, st_lawd%fnum, st_lawd%multi, bound_name,&
-                         st_lawd%totn, st_step_flag%lawd, ierr, st_lawd%etime)
+                         st_lawd%totn, st_step_flag%lawd, st_lawd%etime, ierr)
       else if (st_lakf_type%wdep == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_lawd%inttype, st_lawd%intfnum, st_lawd%multi,&
-                         st_lawd%intstep, bound_name, st_lawd%fnum, st_step_flag%lawd,&
-                         ierr, st_lawd%etime)
+          call read_intn(st_lawd%inttype, st_lawd%intfnum, st_lawd%multi, st_lawd%intstep,&
+                         bound_name, st_lawd%fnum, st_step_flag%lawd, ierr, st_lawd%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_lawd%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -810,12 +801,11 @@ module time_module
       if (st_lakf_type%blev /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_lakf_type%blev, st_labl%fnum, st_labl%multi, bound_name,&
-                         st_labl%totn, st_step_flag%labl, ierr, st_labl%etime)
+                         st_labl%totn, st_step_flag%labl, st_labl%etime, ierr)
       else if (st_lakf_type%blev == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_labl%inttype, st_labl%intfnum, st_labl%multi,&
-                         st_labl%intstep, bound_name, st_labl%fnum, st_step_flag%labl,&
-                         ierr, st_labl%etime)
+          call read_intn(st_labl%inttype, st_labl%intfnum, st_labl%multi, st_labl%intstep,&
+                         bound_name, st_labl%fnum, st_step_flag%labl, ierr, st_labl%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_labl%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -843,12 +833,11 @@ module time_module
       if (st_lakf_type%area /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_lakf_type%area, st_laar%fnum, st_laar%multi, bound_name,&
-                         st_laar%totn, st_step_flag%laar, ierr, st_laar%etime)
+                         st_laar%totn, st_step_flag%laar, st_laar%etime, ierr)
       else if (st_lakf_type%area == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_laar%inttype, st_laar%intfnum, st_laar%multi,&
-                         st_laar%intstep, bound_name, st_laar%fnum, st_step_flag%laar,&
-                         ierr, st_laar%etime)
+          call read_intn(st_laar%inttype, st_laar%intfnum, st_laar%multi, st_laar%intstep,&
+                         bound_name, st_laar%fnum, st_step_flag%laar, ierr, st_laar%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_laar%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -878,12 +867,11 @@ module time_module
       if (st_lakf_type%bedk /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_lakf_type%bedk, st_labk%fnum, st_labk%multi, bound_name,&
-                         st_labk%totn, st_step_flag%labk, ierr, st_labk%etime)
+                         st_labk%totn, st_step_flag%labk, st_labk%etime, ierr)
       else if (st_lakf_type%bedk == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_labk%inttype, st_labk%intfnum, st_labk%multi,&
-                         st_labk%intstep, bound_name, st_labk%fnum, st_step_flag%labk,&
-                         ierr, st_labk%etime)
+          call read_intn(st_labk%inttype, st_labk%intfnum, st_labk%multi, st_labk%intstep,&
+                         bound_name, st_labk%fnum, st_step_flag%labk, ierr, st_labk%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_labk%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -913,12 +901,11 @@ module time_module
       if (st_lakf_type%bedt /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_lakf_type%bedt, st_labt%fnum, st_labt%multi, bound_name,&
-                         st_labt%totn, st_step_flag%labt, ierr, st_labt%etime)
+                         st_labt%totn, st_step_flag%labt, st_labt%etime, ierr)
       else if (st_lakf_type%bedt == in_type(7)) then
         ! -- Read next time for time interval file (intn)
-          call read_intn(st_labt%inttype, st_labt%intfnum, st_labt%multi,&
-                         st_labt%intstep, bound_name, st_labt%fnum, st_step_flag%labt,&
-                         ierr, st_labt%etime)
+          call read_intn(st_labt%inttype, st_labt%intfnum, st_labt%multi, st_labt%intstep,&
+                         bound_name, st_labt%fnum, st_step_flag%labt, ierr, st_labt%etime)
 #ifdef MPI_MSG
         if (ierr == 0 .and. any(st_labt%inttype == type_bin(:))) then
           ! -- Set real4 file view (real4_fview)
@@ -948,7 +935,7 @@ module time_module
       if (st_in_type%rfra /= in_type(7)) then
         ! -- Read next time (next)
           call read_next(st_in_type%rfra, st_rfra%fnum, st_rfra%multi, bound_name,&
-                         st_rfra%totn, st_step_flag%rfra, ierr, st_rfra%etime)
+                         st_rfra%totn, st_step_flag%rfra, st_rfra%etime, ierr)
       else if (st_in_type%rfra == in_type(7)) then
         ! -- Read next time for time interval file (intn)
           call read_intn(st_rfra%inttype, st_rfra%intfnum, st_rfra%multi, st_rfra%intstep,&
@@ -1080,8 +1067,7 @@ module time_module
       !$omp end parallel do
       ! -- Assign recharge value
         call assign_surfbv(st_in_type%rech, st_intre%type, st_rech, st_bcnd%rech_num,&
-                           st_bcnd%rech_cflag,&
-                           st_forc%read_rech)
+                           st_bcnd%rech_cflag, st_forc%read_rech)
       ! -- Check input nan (input_nan)
         call check_input_nan(st_forc%read_rech, "recharge", st_time%now_time)
 
@@ -1124,8 +1110,7 @@ module time_module
       !$omp end parallel do
       ! -- Assign precipitation value
         call assign_surfbv(st_in_type%prec, st_intpr%type, st_prec, st_bcnd%prec_num,&
-                           st_bcnd%prec_cflag,&
-                           st_forc%read_prec)
+                           st_bcnd%prec_cflag, st_forc%read_prec)
       ! -- Check input nan (input_nan)
         call check_input_nan(st_forc%read_prec, "precipitation", st_time%now_time)
       prec_stepflag = prec_stepflag + 1
@@ -1149,8 +1134,7 @@ module time_module
       !$omp end parallel do
       ! -- Assign evapotranspiration value
         call assign_surfbv(st_in_type%evap, st_intev%type, st_evap, st_bcnd%evap_num,&
-                           st_bcnd%evap_cflag,&
-                           st_forc%read_evap)
+                           st_bcnd%evap_cflag, st_forc%read_evap)
       ! -- Check input nan (input_nan)
         call check_input_nan(st_forc%read_evap, "evapotranspiration", st_time%now_time)
       evap_stepflag = evap_stepflag + 1
@@ -1379,8 +1363,8 @@ module time_module
         end do
         !$omp end parallel do
         ! -- Set surface&recharge area and area by distance (srabyd)
-          call set_srabyd(st_bcnd%rive_num, st_forc%rive_bott, temp_area,&
-                          st_bcnd%rive2cals, st_forc%abyd_rive)
+          call set_srabyd(st_bcnd%rive_num, st_bcnd%rive2cals, st_forc%rive_bott, temp_area,&
+                          st_forc%abyd_rive)
         deallocate(st_forc%rive_head, st_forc%rive_bott, st_forc%rive_area, temp_area)
       end if
       if (allocated(st_bcnd%rive2cals)) then
@@ -1388,8 +1372,7 @@ module time_module
       end if
       ! -- Count river calculation (rivecalc)
         call count_rivecalc(st_rive%cflag%wl, st_rive%cflag%bl, st_rive%cflag%ar,&
-                            st_rive%calc%wl, st_rive%calc%bl, st_rive%calc%ar,&
-                            st_bcnd%rive_num)
+                            st_rive%calc%wl, st_rive%calc%bl, st_rive%calc%ar, st_bcnd%rive_num)
       ! -- Set river bed conductivity and thickness (rive_bed)
         call set_rive_bed()
       if (st_bcnd%rive_num /= 0) then
@@ -1403,8 +1386,8 @@ module time_module
         end do
         !$omp end parallel do
         ! -- Set surface&recharge area and area by distance (srabyd)
-          call set_srabyd(st_bcnd%rive_num, st_forc%rive_bott, st_forc%rive_area,&
-                          st_bcnd%rive2cals, st_forc%abyd_rive, st_forc%rive_bedt)
+          call set_srabyd(st_bcnd%rive_num, st_bcnd%rive2cals, st_forc%rive_bott,&
+                          st_forc%rive_area, st_forc%abyd_rive, st_forc%rive_bedt)
       end if
     end if
 
@@ -1544,8 +1527,8 @@ module time_module
         end do
         !$omp end parallel do
         ! -- Set surface&recharge area and area by distance (srabyd)
-          call set_srabyd(st_bcnd%lake_num, st_forc%lake_bott, temp_area,&
-                          st_bcnd%lake2cals, st_forc%abyd_lake)
+          call set_srabyd(st_bcnd%lake_num, st_bcnd%lake2cals, st_forc%lake_bott, temp_area,&
+                          st_forc%abyd_lake)
         deallocate(st_forc%lake_head, st_forc%lake_bott, st_forc%lake_area, temp_area)
       end if
       if (allocated(st_bcnd%lake2cals)) then
@@ -1553,8 +1536,7 @@ module time_module
       end if
       ! -- Count lake calculation cell (lakecalc)
         call count_lakecalc(st_lake%cflag%wl, st_lake%cflag%bl, st_lake%cflag%ar,&
-                            st_lake%calc%wl, st_lake%calc%bl, st_lake%calc%ar,&
-                            st_bcnd%lake_num)
+                            st_lake%calc%wl, st_lake%calc%bl, st_lake%calc%ar, st_bcnd%lake_num)
       ! -- Set lake bed conductivity and thickness (lake_bed)
         call set_lake_bed()
       if (st_bcnd%lake_num /= 0) then
@@ -1568,8 +1550,8 @@ module time_module
         end do
         !$omp end parallel do
         ! -- Set surface&recharge area and area by distance (srabyd)
-          call set_srabyd(st_bcnd%lake_num, st_forc%lake_bott, st_forc%lake_area,&
-                        st_bcnd%lake2cals, st_forc%abyd_lake, st_forc%lake_bedt)
+          call set_srabyd(st_bcnd%lake_num, st_bcnd%lake2cals, st_forc%lake_bott,&
+                        st_forc%lake_area, st_forc%abyd_lake, st_forc%lake_bedt)
       end if
     end if
 
@@ -1767,17 +1749,12 @@ module time_module
       if (tot_cond /= DZERO) then
         whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond
 
-!        if (whead_new(i) > well_top(i)) then
-!          whead_new(i) = well_top(i)
-!        else if (whead_new(i) < well_bott(i)) then
-!          whead_new(i) = well_bott(i)
-!        end if
-
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
-          if (whead_new(i) > st_forc%well_bott(i) .or. st_sol%head_new(j) > st_forc%well_bott(i)) then
-            st_forc%calc_well(j) = st_forc%calc_well(j) + st_sol%rel_perm(j)*st_hydr%abyd_well(k)*&
-                           (whead_new(i)-st_sol%head_new(j))
+          if (whead_new(i) > st_forc%well_bott(i) .or.&
+              st_sol%head_new(j) > st_forc%well_bott(i)) then
+            st_forc%calc_well(j) = st_forc%calc_well(j) + st_sol%rel_perm(j)*&
+                                   st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
           end if
         end do
       end if
@@ -2049,91 +2026,6 @@ module time_module
     end do
 
   end subroutine set_date
-
-  subroutine write_outstep_note()
-  !*********************************************************************************************
-  ! write_outstep_note -- Write a note on output steps in log file
-  !*********************************************************************************************
-    ! -- modules
-    use constval_module, only: TIMELEN
-    use utility_module, only: log_fnum
-    use initial_module, only: st_grid, st_out_type, st_out_unit, st_out_time
-    ! -- inout
-
-    ! -- local
-    integer(I4) :: i
-    integer(I4) :: outtime_list(14)
-    real(DP) :: min_outstep, outrec_num, outbyte_num
-    real(DP) :: outstep_list(14), outcell_list(14)
-    logical :: outuse_list(14)
-    character(4) :: outname_list(14)
-    character(TIMELEN) :: outunit_list(14)
-    !-------------------------------------------------------------------------------------------
-    outname_list = ["head", "rest", "srat", "wtab", "mass", "velc", "rivr", "lakr", "sufr",&
-                    "dunr", "horr", "seal", "well", "rech"]
-    outstep_list = [st_out_step%head, st_out_step%rest, st_out_step%srat, st_out_step%wtab,&
-                    st_out_step%mass, st_out_step%velc, st_out_step%rivr, st_out_step%lakr,&
-                    st_out_step%sufr, st_out_step%dunr, st_out_step%horr, st_out_step%seal,&
-                    st_out_step%well, st_out_step%rech]
-    outtime_list = [st_out_time%head, st_out_time%rest, st_out_time%srat, st_out_time%wtab,&
-                    st_out_time%mass, st_out_time%velc, st_out_time%rivr, st_out_time%lakr,&
-                    st_out_time%sufr, st_out_time%dunr, st_out_time%horr, st_out_time%seal,&
-                    st_out_time%well, st_out_time%rech]
-    outunit_list = [character(TIMELEN) :: st_out_unit%head, st_out_unit%rest, st_out_unit%srat,&
-                    st_out_unit%wtab, st_out_unit%mass, st_out_unit%velc, st_out_unit%rivr,&
-                    st_out_unit%lakr, st_out_unit%sufr, st_out_unit%dunr, st_out_unit%horr,&
-                    st_out_unit%seal, st_out_unit%well, st_out_unit%rech]
-    outuse_list = [.true., .true., st_out_type%srat /= 0, st_out_type%wtab /= 0,&
-                   st_out_type%mass /= 0, st_out_type%velc /= 0, st_out_type%rivr /= 0,&
-                   st_out_type%lakr /= 0, st_out_type%sufr /= 0, st_out_type%dunr /= 0,&
-                   st_out_type%horr /= 0, st_out_type%seal /= 0, st_out_type%well /= 0,&
-                   st_out_type%rech /= 0]
-    outcell_list(:) = real(st_grid%nx, DP)*real(st_grid%ny, DP)
-    outcell_list([1, 3, 12, 13]) = outcell_list([1, 3, 12, 13])*st_grid%nz
-    outcell_list(6) = 3.00_DP*outcell_list(6)*st_grid%nz
-    outcell_list([2, 5]) = DZERO
-
-    min_outstep = st_sim%end_time - st_time%current_t
-    do i = 1, size(outname_list)
-      if (outuse_list(i) .and. outstep_list(i) > DZERO) then
-        min_outstep = min(min_outstep, outstep_list(i))
-      end if
-    end do
-
-    if (st_mpi%rank == 0 .and. st_sim%sim_type /= -1) then
-      if ((st_sim%sim_type == 0 .or. st_ctrl%outstep_type == 1) .and.&
-          min_outstep < st_sim%end_time - st_time%current_t) then
-        write(log_fnum,'(a)') "Time steps are cut to land on output times. The shortest "//&
-                              "output interval limits the time step."
-        outrec_num = aint((st_sim%end_time - st_time%current_t)/min_outstep)
-        do i = 1, size(outname_list)
-          if (.not. outuse_list(i) .or. outstep_list(i) /= min_outstep) then
-            cycle
-          end if
-          if (outcell_list(i) > DZERO) then
-            outbyte_num = outrec_num*4.00_DP*(DONE + outcell_list(i))
-            write(log_fnum,'(3a,i0,3a,es8.2,a,es7.1,a)') "Shortest output interval: ",&
-              outname_list(i), " every ", outtime_list(i), " ", trim(outunit_list(i)),&
-              ", about ", outrec_num, " records and ", outbyte_num, " bytes by the end time."
-          else if (outname_list(i) == "rest") then
-            write(log_fnum,'(3a,i0,3a,es8.2,a)') "Shortest output interval: ", outname_list(i),&
-              " every ", outtime_list(i), " ", trim(outunit_list(i)), ", about ", outrec_num,&
-              " records (the file is overwritten each time)."
-          else
-            write(log_fnum,'(3a,i0,3a,es8.2,a)') "Shortest output interval: ", outname_list(i),&
-              " every ", outtime_list(i), " ", trim(outunit_list(i)), ", about ", outrec_num,&
-              " records."
-          end if
-        end do
-      end if
-      if (any(outuse_list .and. outstep_list < DZERO)) then
-        write(log_fnum,'(a,*(a,:,", "))',advance='no') "Written only at the end (the time "//&
-          "step is not cut): ", pack(outname_list, outuse_list .and. outstep_list < DZERO)
-        write(log_fnum,'(a)') "."
-      end if
-    end if
-
-  end subroutine write_outstep_note
 
   function get_nextout(step_val) result(next_outtime)
   !*********************************************************************************************

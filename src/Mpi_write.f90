@@ -31,10 +31,10 @@ module mpi_write
     ! -- module
     use mpi_set, only: write_2d_ind, write_2d_num
     ! -- inout
-    integer(I4), intent(in) :: out_fh, out_totn
-    integer(I4), intent(in) :: calc_num(:)
-    real(SP), intent(in) :: out_unit, ntime
+    integer(I4), intent(in) :: out_fh, out_totn, calc_num(:)
+    real(SP), intent(in) :: out_unit
     real(DP), intent(in) :: out_val(:)
+    real(SP), intent(in) :: ntime
     real(DP), intent(in), optional :: out_base
     ! -- local
     integer(I4) :: i, s, ierr, max_ierr
@@ -93,10 +93,10 @@ module mpi_write
     ! -- module
     use mpi_set, only: write_3d_ind, write_3d_num
     ! -- inout
-    integer(I4), intent(in) :: out_fh, out_totn
-    integer(I4), intent(in) :: calc_num(:)
-    real(SP), intent(in) :: out_unit, ntime
+    integer(I4), intent(in) :: out_fh, out_totn, calc_num(:)
+    real(SP), intent(in) :: out_unit
     real(DP), intent(in) :: out_val(:)
+    real(SP), intent(in) :: ntime
     real(DP), intent(in), optional :: out_base
     ! -- local
     integer(I4) :: i, c, ierr, max_ierr
@@ -310,7 +310,7 @@ module mpi_write
 
   end subroutine redu_mpi_mass
 
-  subroutine set_senrec_wtab(st_matrix)
+  subroutine set_senrec_wtab(st_mat)
   !*********************************************************************************************
   ! set_senrec_wtab -- Set send and receive for water table
   !*********************************************************************************************
@@ -319,7 +319,7 @@ module mpi_write
     use utility_module, only: iheap_sort, iheap_sort2, gmap_init, gmap_put
     use set_cell, only: recv_cind, neib_num
     ! -- inout
-    type(matrix_set), intent(in) :: st_matrix
+    type(matrix_set), intent(in) :: st_mat
     ! -- local
     integer(I4) :: i, k, ind, neib_ind, temp_neib_num
     integer(I4) :: temp_snum, temp_rnum, sta_ind, end_ind
@@ -334,13 +334,13 @@ module mpi_write
     !$omp end parallel do
 
     do i = 1, ncalc
-      do ind = st_matrix%crs_index(1)%offind(i-1)+1, st_matrix%crs_index(1)%offind(i)
-        temp_neib_num = st_matrix%crs_index(1)%offrow(ind)
+      do ind = st_mat%crs_index(1)%offind(i-1)+1, st_mat%crs_index(1)%offind(i)
+        temp_neib_num = st_mat%crs_index(1)%offrow(ind)
         if (temp_neib_num > ncalc) then
           neib_ind = count(recv_cind(1:neib_mpi_totn) < temp_neib_num-ncalc) + 1
-          if (st_matrix%dir_conn(ind) == 1) then
+          if (st_mat%dir_conn(ind) == 1) then
             temp_send_cind(neib_ind) = temp_send_cind(neib_ind) + 1
-          else if (st_matrix%dir_conn(ind) == 6) then
+          else if (st_mat%dir_conn(ind) == 6) then
             temp_recv_cind(neib_ind) = temp_recv_cind(neib_ind) + 1
           end if
         end if
@@ -355,15 +355,15 @@ module mpi_write
     allocate(send_wtab_citem(temp_snum), temp_send_glo(temp_snum), temp_recv_glo(temp_rnum))
 
     do i = 1, ncalc
-      do ind = st_matrix%crs_index(1)%offind(i-1)+1, st_matrix%crs_index(1)%offind(i)
-        temp_neib_num = st_matrix%crs_index(1)%offrow(ind)
+      do ind = st_mat%crs_index(1)%offind(i-1)+1, st_mat%crs_index(1)%offind(i)
+        temp_neib_num = st_mat%crs_index(1)%offrow(ind)
         if (temp_neib_num > ncalc) then
           neib_ind = count(recv_cind(1:neib_mpi_totn) < temp_neib_num-ncalc) + 1
-          if (st_matrix%dir_conn(ind) == 1) then
+          if (st_mat%dir_conn(ind) == 1) then
             temp_send_cind(neib_ind) = temp_send_cind(neib_ind) + 1
             send_wtab_citem(temp_send_cind(neib_ind)) = i
             temp_send_glo(temp_send_cind(neib_ind)) = st_conn%loc2glo_ijk(i)
-          else if (st_matrix%dir_conn(ind) == 6) then
+          else if (st_mat%dir_conn(ind) == 6) then
             temp_recv_cind(neib_ind) = temp_recv_cind(neib_ind) + 1
             temp_recv_glo(temp_recv_cind(neib_ind)) = st_conn%loc2glo_ijk(i)&
                                                       + st_grid%nx*st_grid%ny
@@ -495,7 +495,7 @@ module mpi_write
       call set_send_flag(send_flag)
     wtab_fix_loop: do while (allp_flag /= st_mpi%totn)
       ! -- Set send variable (send_vari)
-        call set_send_vari(recv_flag, send_flag, hnew, recv_level, recv_psi, recv_ztop,&
+        call set_send_vari(recv_flag, hnew, recv_level, recv_psi, recv_ztop, send_flag,&
                            send_level, send_psi, send_ztop)
 
       do i = 1, neib_wtab_stotn
@@ -648,19 +648,18 @@ module mpi_write
 
   end subroutine set_send_flag
 
-  subroutine set_send_vari(r_flag, s_flag, c_head, r_level, r_psi, r_ztop, s_level, s_psi,&
-                           s_ztop)
+  subroutine set_send_vari(rflag, chead, rlevel, rpsi, rztop, sflag, slevel, spsi, sztop)
   !*********************************************************************************************
   ! set_send_vari -- Set send variable
   !*********************************************************************************************
     ! -- module
 
     ! -- inout
-    integer(I4), intent(in) :: r_flag(:)
-    integer(I4), intent(inout) :: s_flag(:)
-    real(DP), intent(in) :: c_head(:)
-    real(DP), intent(in) :: r_level(:), r_psi(:), r_ztop(:)
-    real(DP), intent(out) :: s_level(:), s_psi(:), s_ztop(:)
+    integer(I4), intent(in) :: rflag(:)
+    real(DP), intent(in) :: chead(:)
+    real(DP), intent(in) :: rlevel(:), rpsi(:), rztop(:)
+    integer(I4), intent(inout) :: sflag(:)
+    real(DP), intent(out) :: slevel(:), spsi(:), sztop(:)
     ! -- local
     integer(I4) :: i, j, k, c_num, isend, nxyz, loc_n, loc_r
     integer(I4) :: is_sta, is_end
@@ -675,16 +674,15 @@ module mpi_write
       do isend = 1, is_end-is_sta
         j = is_sta + isend ; c_num = send_wtab_citem(j)
         call get_calc_grid(c_num, i_num, j_num, k_num)
-        s_level(j) = DZERO ; s_psi(j) = DZERO ; s_ztop(j) = DZERO ; below_flag = .false.
+        slevel(j) = DZERO ; spsi(j) = DZERO ; sztop(j) = DZERO ; below_flag = .false.
         unsat: do k = st_grid%nz, k_num, -1
           nxyz = (st_grid%nx*st_grid%ny)*(k-1) + st_grid%nx*(j_num-1) + i_num
           loc_r = 0 ; loc_r = gmap_get(recv_wtab_map, nxyz)
           if (loc_r /= 0) then
-            if (r_flag(loc_r) /= 0) then
-              s_flag(j) = 1
-              s_level(j) = r_level(loc_r) ; s_psi(j) = r_psi(loc_r)
-              s_ztop(j) = r_ztop(loc_r)
-              if (s_psi(j) < DZERO) then
+            if (rflag(loc_r) /= 0) then
+              sflag(j) = 1
+              slevel(j) = rlevel(loc_r) ; spsi(j) = rpsi(loc_r) ; sztop(j) = rztop(loc_r)
+              if (spsi(j) < DZERO) then
                 exit unsat
               end if
               below_flag = .true.
@@ -692,14 +690,14 @@ module mpi_write
           else
             loc_n = 0 ; loc_n = gmap_get(st_conn%glo2loc_map, nxyz)
             if (loc_n /= 0 .and. loc_n <= ncalc) then
-              top_psi = c_head(loc_n) - st_geom%cell_top(loc_n)
+              top_psi = chead(loc_n) - st_geom%cell_top(loc_n)
               if (top_psi < DZERO .and. below_flag) then
-                s_level(j) = s_ztop(j) + s_psi(j)*(st_geom%cell_top(loc_n) - s_ztop(j))&
-                             /(s_psi(j) - top_psi)
+                slevel(j) = sztop(j) + spsi(j)*(st_geom%cell_top(loc_n) - sztop(j))&
+                             /(spsi(j) - top_psi)
               else
-                s_level(j) = c_head(loc_n)
+                slevel(j) = chead(loc_n)
               end if
-              s_psi(j) = top_psi ; s_ztop(j) = st_geom%cell_top(loc_n) ; below_flag = .true.
+              spsi(j) = top_psi ; sztop(j) = st_geom%cell_top(loc_n) ; below_flag = .true.
               if (top_psi < DZERO) then
                 exit unsat
               end if

@@ -59,15 +59,15 @@ module mpi_set
 
   contains
 
-  subroutine bcast_ici_set(mcomp, mgrid, ici_file, get_mat, put_mat, get_cama, put_cama)
+  subroutine bcast_ici_set(get_mat, put_mat, get_cama, put_cama, mcomp, mgrid, ici_file)
   !*********************************************************************************************
   ! bcast_ici_set -- Bcast ici set
   !*********************************************************************************************
     ! -- module
 
     ! -- inout
-    character(*), intent(inout) :: mcomp, mgrid, ici_file
     logical, intent(inout) :: get_mat, put_mat, get_cama, put_cama
+    character(*), intent(inout) :: mcomp, mgrid, ici_file
     ! -- local
     integer(I4) :: ierr
     integer(I4) :: length
@@ -2522,7 +2522,7 @@ module mpi_set
 
   end subroutine senrec_face_r8
 
-  subroutine bcast_retn_clas(clasn, retn_name, reta, retn, res)
+  subroutine bcast_retn_clas(clasn, reta, retn, res, retn_name)
   !*********************************************************************************************
   ! bcast_retn_clas -- Bcast retention classification value
   !*********************************************************************************************
@@ -2530,8 +2530,8 @@ module mpi_set
 
     ! -- inout
     integer(I4), intent(in) :: clasn
-    character(*), intent(inout) :: retn_name(:)
     real(SP), intent(inout) :: reta(:), retn(:), res(:)
+    character(*), intent(inout) :: retn_name(:)
     ! -- local
     integer(I4) :: i, ierr, char_leng
     !-------------------------------------------------------------------------------------------
@@ -2576,7 +2576,7 @@ module mpi_set
 
   end subroutine bcast_retn_clas
 
-  subroutine bcast_parm_clas(clasn, parm_name, ksx, ksy, ksz, ss, ts)
+  subroutine bcast_parm_clas(clasn, ksx, ksy, ksz, ss, ts, parm_name)
   !*********************************************************************************************
   ! bcast_parm_clas -- Bcast parameter classification value
   !*********************************************************************************************
@@ -2584,8 +2584,8 @@ module mpi_set
 
     ! -- inout
     integer(I4), intent(in) :: clasn
-    character(*), intent(inout) :: parm_name(:)
     real(SP), intent(inout) :: ksx(:), ksy(:), ksz(:), ss(:), ts(:)
+    character(*), intent(inout) :: parm_name(:)
     ! -- local
     integer(I4) :: i, ierr, char_leng
     !-------------------------------------------------------------------------------------------
@@ -2665,7 +2665,7 @@ module mpi_set
 
   end subroutine bcast_init_dep
 
-  subroutine bcast_clas_val_r4(clasn, cname, cval)
+  subroutine bcast_clas_val_r4(clasn, cval, cname)
   !*********************************************************************************************
   ! bcast_clas_val_r4 -- Bcast real4 classification value
   !*********************************************************************************************
@@ -2673,8 +2673,8 @@ module mpi_set
 
     ! -- inout
     integer(I4), intent(in) :: clasn
-    character(*), intent(inout) :: cname(:)
     real(SP), intent(inout) :: cval(:)
+    character(*), intent(inout) :: cname(:)
     ! -- local
     integer(I4) :: i, ierr, char_leng
     !-------------------------------------------------------------------------------------------
@@ -2705,7 +2705,7 @@ module mpi_set
 
   end subroutine bcast_clas_val_r4
 
-  subroutine bcast_clas_val_r8(clasn, cname, cval)
+  subroutine bcast_clas_val_r8(clasn, cval, cname)
   !*********************************************************************************************
   ! bcast_clas_val_r8 -- Bcast real8 classification value
   !*********************************************************************************************
@@ -2713,8 +2713,8 @@ module mpi_set
 
     ! -- inout
     integer(I4), intent(in) :: clasn
-    character(*), intent(inout) :: cname(:)
     real(DP), intent(inout) :: cval(:)
+    character(*), intent(inout) :: cname(:)
     ! -- local
     integer(I4) :: i, ierr, char_leng
     !-------------------------------------------------------------------------------------------

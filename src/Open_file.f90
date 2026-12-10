@@ -528,7 +528,7 @@ module open_file
 
   end subroutine open_in_initf
 
-  subroutine open_in_sealf(seal_type, seal_path, seal_unit, seal_view, view_2d, view_3d)
+  subroutine open_in_sealf(seal_type, seal_path, seal_unit, view_2d, view_3d, seal_view)
   !*********************************************************************************************
   ! open_in_sealf -- Open input sea level file
   !*********************************************************************************************
@@ -537,8 +537,8 @@ module open_file
     ! -- inout
     integer(I4), intent(in) :: seal_type
     character(*), intent(inout) :: seal_path, seal_unit
-    integer(I4), intent(inout), optional :: seal_view
     integer(I4), intent(in), optional :: view_2d, view_3d
+    integer(I4), intent(inout), optional :: seal_view
     ! -- local
     integer(I4) :: ierr
     integer(I4) :: temp_view
@@ -653,26 +653,26 @@ module open_file
 #ifdef MPI_MSG
         if (any(txt_seal_mask)) then
           if (st_mpi%rank == 0) then
-            call skip_file_int(intse_type, intse_fnum, st_seal%fnum, vname, st_seal%multi,&
-                               intse_step, intse_end, st_seal%etime)
+            call skip_file_int(intse_type, intse_fnum, st_seal%multi, intse_step, intse_end,&
+                               vname, st_seal%fnum, st_seal%etime)
           end if
           if (st_mpi%totn /= 1) then
             ! -- Bcast scalar value (val)
               call bcast_val(st_seal%fnum, vname//" file number")
           end if
         else if (any(bin_seal_mask)) then
-          call skip_mpi_file_int(intse_fnum, vname, st_seal%multi, intse_step, intse_end,&
-                                 st_seal%fnum, temp_view, st_seal%etime)
+          call skip_mpi_file_int(intse_fnum, temp_view, st_seal%multi, intse_step, intse_end,&
+                                 vname, st_seal%fnum, st_seal%etime)
         end if
 #else
-        call skip_file_int(intse_type, intse_fnum, st_seal%fnum, vname, st_seal%multi,&
-                           intse_step, intse_end, st_seal%etime)
+        call skip_file_int(intse_type, intse_fnum, st_seal%multi, intse_step, intse_end, vname,&
+                           st_seal%fnum, st_seal%etime)
 #endif
       else if (any(txt_seal_mask) .or. seal_type == in_type(1) .or.&
                seal_type == in_type(2)) then
         if (st_mpi%rank == 0) then
-          call skip_file(seal_type, st_seal%fnum, vname, st_seal%multi, st_seal%totn,&
-                         st_seal%etime)
+          call skip_file(seal_type, st_seal%fnum, st_seal%multi, vname, st_seal%etime,&
+                         st_seal%totn)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
@@ -682,11 +682,11 @@ module open_file
 #endif
       else if (any(bin_seal_mask)) then
 #ifdef MPI_MSG
-        call skip_mpi_file(seal_type, st_seal%fnum, temp_view, vname, st_seal%multi,&
+        call skip_mpi_file(seal_type, st_seal%fnum, temp_view, st_seal%multi, vname,&
                            st_seal%etime)
 #else
-        call skip_file(seal_type, st_seal%fnum, vname, st_seal%multi, st_seal%totn,&
-                       st_seal%etime)
+        call skip_file(seal_type, st_seal%fnum, st_seal%multi, vname, st_seal%etime,&
+                       st_seal%totn)
 #endif
       end if
 #ifdef MPI_MSG
@@ -828,8 +828,8 @@ module open_file
     if (st_rech%multi /= SINFI) then
       if (rech_type == in_type(1) .or. rech_type == in_type(3)) then
         if (st_mpi%rank == 0) then
-          call skip_file(rech_type, st_rech%fnum, vname, st_rech%multi, st_rech%totn,&
-                         st_rech%etime)
+          call skip_file(rech_type, st_rech%fnum, st_rech%multi, vname, st_rech%etime,&
+                         st_rech%totn)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
@@ -839,31 +839,31 @@ module open_file
 #endif
       else if (rech_type == in_type(4)) then
 #ifdef MPI_MSG
-        call skip_mpi_file(rech_type, st_rech%fnum, temp_view, vname, st_rech%multi,&
+        call skip_mpi_file(rech_type, st_rech%fnum, temp_view, st_rech%multi, vname,&
                            st_rech%etime)
 #else
-        call skip_file(rech_type, st_rech%fnum, vname, st_rech%multi, st_rech%totn,&
-                       st_rech%etime)
+        call skip_file(rech_type, st_rech%fnum, st_rech%multi, vname, st_rech%etime,&
+                       st_rech%totn)
 #endif
 
       else if (rech_type == in_type(7)) then
 #ifdef MPI_MSG
         if (intre_type == in_type(3)) then
           if (st_mpi%rank == 0) then
-            call skip_file_int(intre_type, intre_fnum, st_rech%fnum, vname, st_rech%multi,&
-                               intre_step, intre_end, st_rech%etime)
+            call skip_file_int(intre_type, intre_fnum, st_rech%multi, intre_step, intre_end,&
+                               vname, st_rech%fnum, st_rech%etime)
           end if
           if (st_mpi%totn /= 1) then
             ! -- Bcast scalar value (val)
               call bcast_val(st_rech%fnum, vname//" file number")
           end if
         else if (intre_type == in_type(4)) then
-          call skip_mpi_file_int(intre_fnum, vname, st_rech%multi, intre_step, intre_end,&
-                                 st_rech%fnum, temp_view, st_rech%etime)
+          call skip_mpi_file_int(intre_fnum, temp_view, st_rech%multi, intre_step, intre_end,&
+                                 vname, st_rech%fnum, st_rech%etime)
         end if
 #else
-        call skip_file_int(intre_type, intre_fnum, st_rech%fnum, vname, st_rech%multi,&
-                           intre_step, intre_end, st_rech%etime)
+        call skip_file_int(intre_type, intre_fnum, st_rech%multi, intre_step, intre_end, vname,&
+                           st_rech%fnum, st_rech%etime)
 #endif
       end if
 #ifdef MPI_MSG
@@ -896,7 +896,7 @@ module open_file
 
   end subroutine open_in_rechf
 
-  subroutine open_in_wellf(well_type, well_path, well_unit, well_view, view_2d, view_3d)
+  subroutine open_in_wellf(well_type, well_path, well_unit, view_2d, view_3d, well_view)
   !*********************************************************************************************
   ! open_in_wellf -- Open input well file
   !*********************************************************************************************
@@ -906,8 +906,8 @@ module open_file
     ! -- inout
     integer(I4), intent(in) :: well_type
     character(*), intent(inout) :: well_path, well_unit
-    integer(I4), intent(inout), optional :: well_view
     integer(I4), intent(in), optional :: view_2d, view_3d
+    integer(I4), intent(inout), optional :: well_view
     ! -- local
     integer(I4) :: ierr
     integer(I4) :: temp_view
@@ -1025,25 +1025,25 @@ module open_file
 #ifdef MPI_MSG
         if (any(txt_well_mask)) then
           if (st_mpi%rank == 0) then
-            call skip_file_int(intwe_type, intwe_fnum, st_well%fnum, vname, st_well%multi,&
-                               intwe_step, intwe_end, st_well%etime)
+            call skip_file_int(intwe_type, intwe_fnum, st_well%multi, intwe_step, intwe_end,&
+                               vname, st_well%fnum, st_well%etime)
           end if
           if (st_mpi%totn /= 1) then
             ! -- Bcast scalar value (val)
               call bcast_val(st_well%fnum, vname//" file number")
           end if
         else if (any(bin_well_mask)) then
-          call skip_mpi_file_int(intwe_fnum, vname, st_well%multi, intwe_step, intwe_end,&
-                                 st_well%fnum, temp_view, st_well%etime)
+          call skip_mpi_file_int(intwe_fnum, temp_view, st_well%multi, intwe_step, intwe_end,&
+                                 vname, st_well%fnum, st_well%etime)
         end if
 #else
-        call skip_file_int(intwe_type, intwe_fnum, st_well%fnum, vname, st_well%multi,&
-                           intwe_step, intwe_end, st_well%etime)
+        call skip_file_int(intwe_type, intwe_fnum, st_well%multi, intwe_step, intwe_end, vname,&
+                           st_well%fnum, st_well%etime)
 #endif
       else if (any(txt_well_mask) .or. well_type == in_type(2)) then
         if (st_mpi%rank == 0) then
-          call skip_file(well_type, st_well%fnum, vname, st_well%multi, st_well%totn,&
-                         st_well%etime)
+          call skip_file(well_type, st_well%fnum, st_well%multi, vname, st_well%etime,&
+                         st_well%totn)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
@@ -1053,11 +1053,11 @@ module open_file
 #endif
       else if (any(bin_well_mask)) then
 #ifdef MPI_MSG
-        call skip_mpi_file(well_type, st_well%fnum, temp_view, vname, st_well%multi,&
+        call skip_mpi_file(well_type, st_well%fnum, temp_view, st_well%multi, vname,&
                            st_well%etime)
 #else
-        call skip_file(well_type, st_well%fnum, vname, st_well%multi, st_well%totn,&
-                       st_well%etime)
+        call skip_file(well_type, st_well%fnum, st_well%multi, vname, st_well%etime,&
+                       st_well%totn)
 #endif
       end if
 #ifdef MPI_MSG
@@ -1098,7 +1098,6 @@ module open_file
   !*********************************************************************************************
     ! -- modules
 #ifdef MPI_MSG
-!    use mpi_utility, only: bcast_file_path
     use mpi_utility, only: bcast_file
 #endif
     ! -- inout
@@ -1277,8 +1276,8 @@ module open_file
     if (st_prec%multi /= SINFI) then
       if (prec_type == in_type(1) .or. prec_type == in_type(3)) then
         if (st_mpi%rank == 0) then
-          call skip_file(prec_type, st_prec%fnum, vname, st_prec%multi, st_prec%totn,&
-                         st_prec%etime)
+          call skip_file(prec_type, st_prec%fnum, st_prec%multi, vname, st_prec%etime,&
+                         st_prec%totn)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
@@ -1288,30 +1287,30 @@ module open_file
 #endif
       else if (prec_type == in_type(4)) then
 #ifdef MPI_MSG
-        call skip_mpi_file(prec_type, st_prec%fnum, temp_view, vname, st_prec%multi,&
+        call skip_mpi_file(prec_type, st_prec%fnum, temp_view, st_prec%multi, vname,&
                            st_prec%etime)
 #else
-        call skip_file(prec_type, st_prec%fnum, vname, st_prec%multi, st_prec%totn,&
-                       st_prec%etime)
+        call skip_file(prec_type, st_prec%fnum, st_prec%multi, vname, st_prec%etime,&
+                       st_prec%totn)
 #endif
       else if (prec_type == in_type(7)) then
 #ifdef MPI_MSG
         if (intpr_type == in_type(3)) then
           if (st_mpi%rank == 0) then
-            call skip_file_int(intpr_type, intpr_fnum, st_prec%fnum, vname, st_prec%multi,&
-                               intpr_step, intpr_end, st_prec%etime)
+            call skip_file_int(intpr_type, intpr_fnum, st_prec%multi, intpr_step, intpr_end,&
+                               vname, st_prec%fnum, st_prec%etime)
           end if
           if (st_mpi%totn /= 1) then
             ! -- Bcast scalar value (val)
               call bcast_val(st_prec%fnum, vname//" file number")
           end if
         else if (intpr_type == in_type(4)) then
-          call skip_mpi_file_int(intpr_fnum, vname, st_prec%multi, intpr_step, intpr_end,&
-                                 st_prec%fnum, temp_view, st_prec%etime)
+          call skip_mpi_file_int(intpr_fnum, temp_view, st_prec%multi, intpr_step, intpr_end,&
+                                 vname, st_prec%fnum, st_prec%etime)
         end if
 #else
-        call skip_file_int(intpr_type, intpr_fnum, st_prec%fnum, vname, st_prec%multi,&
-                           intpr_step, intpr_end, st_prec%etime)
+        call skip_file_int(intpr_type, intpr_fnum, st_prec%multi, intpr_step, intpr_end, vname,&
+                           st_prec%fnum, st_prec%etime)
 #endif
       end if
 #ifdef MPI_MSG
@@ -1450,8 +1449,8 @@ module open_file
     if (st_evap%multi /= SINFI) then
       if (evap_type == in_type(1) .or. evap_type == in_type(3)) then
         if (st_mpi%rank == 0) then
-          call skip_file(evap_type, st_evap%fnum, vname, st_evap%multi, st_evap%totn,&
-                         st_evap%etime)
+          call skip_file(evap_type, st_evap%fnum, st_evap%multi, vname, st_evap%etime,&
+                         st_evap%totn)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
@@ -1461,30 +1460,30 @@ module open_file
 #endif
       else if (evap_type == in_type(4)) then
 #ifdef MPI_MSG
-        call skip_mpi_file(evap_type, st_evap%fnum, temp_view, vname, st_evap%multi,&
+        call skip_mpi_file(evap_type, st_evap%fnum, temp_view, st_evap%multi, vname,&
                            st_evap%etime)
 #else
-        call skip_file(evap_type, st_evap%fnum, vname, st_evap%multi, st_evap%totn,&
-                       st_evap%etime)
+        call skip_file(evap_type, st_evap%fnum, st_evap%multi, vname, st_evap%etime,&
+                       st_evap%totn)
 #endif
       else if (evap_type == in_type(7)) then
 #ifdef MPI_MSG
         if (intev_type == in_type(3)) then
           if (st_mpi%rank == 0) then
-            call skip_file_int(intev_type, intev_fnum, st_evap%fnum, vname, st_evap%multi,&
-                               intev_step, intev_end, st_evap%etime)
+            call skip_file_int(intev_type, intev_fnum, st_evap%multi, intev_step, intev_end,&
+                               vname, st_evap%fnum, st_evap%etime)
           end if
           if (st_mpi%totn /= 1) then
             ! -- Bcast scalar value (val)
               call bcast_val(st_evap%fnum, vname//" file number")
           end if
         else if (intev_type == in_type(4)) then
-          call skip_mpi_file_int(intev_fnum, vname, st_evap%multi, intev_step, intev_end,&
-                                 st_evap%fnum, temp_view, st_evap%etime)
+          call skip_mpi_file_int(intev_fnum, temp_view, st_evap%multi, intev_step, intev_end,&
+                                 vname, st_evap%fnum, st_evap%etime)
         end if
 #else
-        call skip_file_int(intev_type, intev_fnum, st_evap%fnum, vname, st_evap%multi,&
-                           intev_step, intev_end, st_evap%etime)
+        call skip_file_int(intev_type, intev_fnum, st_evap%multi, intev_step, intev_end, vname,&
+                           st_evap%fnum, st_evap%etime)
 #endif
       end if
 #ifdef MPI_MSG
@@ -1621,8 +1620,8 @@ module open_file
     if (st_rfra%multi /= SINFI) then
       if (rfra_type == in_type(5)) then
         if (st_mpi%rank == 0) then
-          call skip_file(rfra_type, st_rfra%fnum, vname, st_rfra%multi, st_rfra%totn,&
-                         st_rfra%etime)
+          call skip_file(rfra_type, st_rfra%fnum, st_rfra%multi, vname, st_rfra%etime,&
+                         st_rfra%totn)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
@@ -1632,30 +1631,30 @@ module open_file
 #endif
       else if (rfra_type == in_type(6)) then
 #ifdef MPI_MSG
-        call skip_mpi_file(rfra_type, st_rfra%fnum, temp_view, vname, st_rfra%multi,&
+        call skip_mpi_file(rfra_type, st_rfra%fnum, temp_view, st_rfra%multi, vname,&
                            st_rfra%etime)
 #else
-        call skip_file(rfra_type, st_rfra%fnum, vname, st_rfra%multi, st_rfra%totn,&
-                       st_rfra%etime)
+        call skip_file(rfra_type, st_rfra%fnum, st_rfra%multi, vname, st_rfra%etime,&
+                       st_rfra%totn)
 #endif
       else if (rfra_type == in_type(7)) then
 #ifdef MPI_MSG
         if (intrf_type == in_type(5)) then
           if (st_mpi%rank == 0) then
-            call skip_file_int(intrf_type, intrf_fnum, st_rfra%fnum, vname, st_rfra%multi,&
-                               intrf_step, intrf_end, st_rfra%etime)
+            call skip_file_int(intrf_type, intrf_fnum, st_rfra%multi, intrf_step, intrf_end,&
+                               vname, st_rfra%fnum, st_rfra%etime)
           end if
           if (st_mpi%totn /= 1) then
             ! -- Bcast scalar value (val)
               call bcast_val(st_rfra%fnum, vname//" file number")
           end if
         else if (intrf_type == in_type(6)) then
-          call skip_mpi_file_int(intrf_fnum, vname, st_rfra%multi, intrf_step, intrf_end,&
-                                 st_rfra%fnum, temp_view, st_rfra%etime)
+          call skip_mpi_file_int(intrf_fnum, temp_view, st_rfra%multi, intrf_step, intrf_end,&
+                                 vname, st_rfra%fnum, st_rfra%etime)
         end if
 #else
-        call skip_file_int(intrf_type, intrf_fnum, st_rfra%fnum, vname, st_rfra%multi,&
-                           intrf_step, intrf_end, st_rfra%etime)
+        call skip_file_int(intrf_type, intrf_fnum, st_rfra%multi, intrf_step, intrf_end, vname,&
+                           st_rfra%fnum, st_rfra%etime)
 #endif
       end if
 #ifdef MPI_MSG
@@ -1676,7 +1675,7 @@ module open_file
 
   end subroutine open_in_rfraf
 
-  subroutine open_in_rivef(rive_path, nohv, hv, wlv, wdv, blv, dev, wiv, lev, bkv, btv)
+  subroutine open_in_rivef(nohv, hv, rive_path, wlv, wdv, blv, dev, wiv, lev, bkv, btv)
   !*********************************************************************************************
   ! open_in_rivef -- Read input river file
   !*********************************************************************************************
@@ -1684,8 +1683,8 @@ module open_file
     use initial_module, only: st_rivf_type, st_riwl, st_riwd, st_ribl, st_ride, st_riwi, st_rile
     use initial_module, only: st_ribk, st_ribt
     ! -- inout
-    character(*), intent(in) :: rive_path
     integer(I4), intent(in) :: nohv, hv
+    character(*), intent(in) :: rive_path
     integer(I4), intent(out) :: wlv, wdv, blv, dev, wiv, lev, bkv, btv
     ! -- local
     integer(I4) :: i, ierr
@@ -1772,8 +1771,7 @@ module open_file
     rivet(4) = ride_type ; rivet(5) = riwi_type ; rivet(6) = rile_type
     rivet(7) = ribk_type ; rivet(8) = ribt_type
     riven(1) = 0 ; riven(2) = 0 ; riven(3) = 0
-    riven(4) = 0 ; riven(5) = 0 ; riven(6) = 0
-    riven(7) = 0 ; riven(8) = 0
+    riven(4) = 0 ; riven(5) = 0 ; riven(6) = 0 ; riven(7) = 0 ; riven(8) = 0
 
     allocate(character(0) :: err_mes, path_rive, mess_rive, unit_rive)
     allocate(riv_txt_type(3), rive_mask(3))
@@ -1899,7 +1897,7 @@ module open_file
       if (rive_multi /= SINFI) then
         if (any(rivet(i) == riv_txt_type(:))) then
           if (st_mpi%rank == 0) then
-            call skip_file(rivet(i), riven(i), mess_rive, rive_multi, rive_totn, rive_etime)
+            call skip_file(rivet(i), riven(i), rive_multi, mess_rive, rive_etime, rive_totn)
           end if
 #ifdef MPI_MSG
           if (st_mpi%totn /= 1) then
@@ -1909,28 +1907,28 @@ module open_file
 #endif
         else if (rivet(i) == in_type(4)) then
 #ifdef MPI_MSG
-          call skip_mpi_file(rivet(i), riven(i), rive_view, mess_rive, rive_multi, rive_etime)
+          call skip_mpi_file(rivet(i), riven(i), rive_view, rive_multi, mess_rive, rive_etime)
 #else
-          call skip_file(rivet(i), riven(i), mess_rive, rive_multi, rive_totn, rive_etime)
+          call skip_file(rivet(i), riven(i), rive_multi, mess_rive, rive_etime, rive_totn)
 #endif
         else if (rivet(i) == in_type(7)) then
 #ifdef MPI_MSG
           if (intri_type == in_type(3)) then
             if (st_mpi%rank == 0) then
-              call skip_file_int(intri_type, riven(i), intri_num, mess_rive(7:), rive_multi,&
-                                 intri_step, intri_end, rive_etime)
+              call skip_file_int(intri_type, riven(i), rive_multi, intri_step, intri_end,&
+                                 mess_rive(7:), intri_num, rive_etime)
             end if
             if (st_mpi%totn /= 1) then
               ! -- Bcast scalar value (val)
                 call bcast_val(intri_num, mess_rive//" file number")
             end if
           else if (intri_type == in_type(4)) then
-            call skip_mpi_file_int(riven(i), mess_rive(7:), rive_multi, intri_step, intri_end,&
-                                   intri_num, rive_view, rive_etime)
+            call skip_mpi_file_int(riven(i), rive_view, rive_multi, intri_step, intri_end,&
+                                   mess_rive(7:), intri_num, rive_etime)
           end if
 #else
-          call skip_file_int(intri_type, riven(i), intri_num, mess_rive(7:), rive_multi,&
-                             intri_step, intri_end, rive_etime)
+          call skip_file_int(intri_type, riven(i), rive_multi, intri_step, intri_end,&
+                             mess_rive(7:), intri_num, rive_etime)
 #endif
         end if
 #ifdef MPI_MSG
@@ -2081,16 +2079,15 @@ module open_file
 
   end subroutine open_in_rivef
 
-  subroutine open_in_lakef(lake_path, nohv, hv, lawlv, lawdv, lablv, laarv, labkv, labtv)
+  subroutine open_in_lakef(nohv, hv, lake_path, lawlv, lawdv, lablv, laarv, labkv, labtv)
   !*********************************************************************************************
   ! open_in_lakef -- Open input lake file
   !*********************************************************************************************
     ! -- modules
-    use initial_module, only: st_lakf_type, st_lawl, st_lawd, st_labl, st_laar
-    use initial_module, only: st_labk, st_labt
+    use initial_module, only: st_lakf_type, st_lawl, st_lawd, st_labl, st_laar, st_labk, st_labt
     ! -- inout
-    character(*), intent(in) :: lake_path
     integer(I4), intent(in) :: nohv, hv
+    character(*), intent(in) :: lake_path
     integer(I4), intent(inout) :: lawlv, lawdv, lablv, laarv, labkv, labtv
     ! -- local
     integer(I4) :: i, ierr
@@ -2284,7 +2281,7 @@ module open_file
       if (lake_multi /= SINFI) then
         if (any(laket(i) == lak_txt_type(:))) then
           if (st_mpi%rank == 0) then
-            call skip_file(laket(i), laken(i), mess_lake, lake_multi, lake_totn, lake_etime)
+            call skip_file(laket(i), laken(i), lake_multi, mess_lake, lake_etime, lake_totn)
           end if
 #ifdef MPI_MSG
           if (st_mpi%totn /= 1) then
@@ -2294,28 +2291,28 @@ module open_file
 #endif
         else if (laket(i) == in_type(4)) then
 #ifdef MPI_MSG
-          call skip_mpi_file(laket(i), laken(i), lake_view, mess_lake, lake_multi, lake_etime)
+          call skip_mpi_file(laket(i), laken(i), lake_view, lake_multi, mess_lake, lake_etime)
 #else
-          call skip_file(laket(i), laken(i), mess_lake, lake_multi, lake_totn, lake_etime)
+          call skip_file(laket(i), laken(i), lake_multi, mess_lake, lake_etime, lake_totn)
 #endif
         else if (laket(i) == in_type(7)) then
 #ifdef MPI_MSG
           if (intla_type == in_type(3)) then
             if (st_mpi%rank == 0) then
-              call skip_file_int(intla_type, laken(i), intla_num, mess_lake(7:), lake_multi,&
-                                 intla_step, intla_end, lake_etime)
+              call skip_file_int(intla_type, laken(i), lake_multi, intla_step, intla_end,&
+                                 mess_lake(7:), intla_num, lake_etime)
             end if
             if (st_mpi%totn /= 1) then
               ! -- Bcast scalar value (val)
                 call bcast_val(intla_num, mess_lake//" file number")
             end if
           else if (intla_type == in_type(4)) then
-            call skip_mpi_file_int(laken(i), mess_lake(7:), lake_multi, intla_step, intla_end,&
-                                   intla_num, lake_view, lake_etime)
+            call skip_mpi_file_int(laken(i), lake_view, lake_multi, intla_step, intla_end,&
+                                   mess_lake(7:), intla_num, lake_etime)
           end if
 #else
-          call skip_file_int(intla_type, laken(i), intla_num, mess_lake(7:), lake_multi,&
-                             intla_step, intla_end, lake_etime)
+          call skip_file_int(intla_type, laken(i), lake_multi, intla_step, intla_end,&
+                             mess_lake(7:), intla_num, lake_etime)
 #endif
         end if
 #ifdef MPI_MSG

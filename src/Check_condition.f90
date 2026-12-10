@@ -69,15 +69,15 @@ module check_condition
 
   end subroutine read_seal_set
 
-  subroutine read_seal_clasf(nclas, clas_name, clas_val)
+  subroutine read_seal_clasf(nclas, clas_val, clas_name)
   !*********************************************************************************************
   ! read_seal_clasf -- Read the sea level classfication file
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     integer(I4), intent(out) :: nclas
-    character(VARLEN), allocatable, intent(out) :: clas_name(:)
     real(SP), allocatable, intent(out) :: clas_val(:)
+    character(VARLEN), allocatable, intent(out) :: clas_name(:)
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
@@ -88,7 +88,7 @@ module check_condition
       clas_name(i) = "" ; clas_val(i) = SNOVAL
     end do
     if (nclas > 0) then
-      call read_clasf(st_seal%fnum, nclas, clas_name, clas_val)
+      call read_clasf(st_seal%fnum, nclas, clas_val, clas_name)
     end if
     call close_file(st_seal%fnum)
 
@@ -126,8 +126,7 @@ module check_condition
     do p = 1, npt
       if (r_v(p) /= SNOVAL) then
         keep = keep + 1
-        sp_i(keep) = r_i(p) ; sp_j(keep) = r_j(p) ; sp_k(keep) = r_k(p)
-        sp_v(keep) = r_v(p)
+        sp_i(keep) = r_i(p) ; sp_j(keep) = r_j(p) ; sp_k(keep) = r_k(p) ; sp_v(keep) = r_v(p)
       end if
     end do
     deallocate(r_i, r_j, r_k, r_v)
@@ -361,10 +360,10 @@ module check_condition
         seal_name(i) = ""
       end do
       !$omp end parallel do
-      call read_clasf(seal_fnum, seal_num, seal_name, seal_read)
+      call read_clasf(seal_fnum, seal_num, seal_read, seal_name)
       call close_file(seal_fnum)
 
-      call set_clas2seal(seal_num, seal_name, seal_read, seal_val)
+      call set_clas2seal(seal_num, seal_read, seal_name, seal_val)
       deallocate(seal_read, seal_name)
     else if (seal_ftype == in_type(2)) then
       allocate(seal_read(seal_num))
@@ -479,7 +478,7 @@ module check_condition
 
   end subroutine check_read_val
 
-  subroutine set_clas2seal(clasn, clas_name, clas_val, tg_val)
+  subroutine set_clas2seal(clasn, clas_val, clas_name, tg_val)
   !*********************************************************************************************
   ! set_clas2seal -- Set sea level from classification file
   !*********************************************************************************************
@@ -487,8 +486,8 @@ module check_condition
     use initial_module, only: st_clas
     ! -- inout
     integer(I4), intent(in) :: clasn
-    character(*), intent(in) :: clas_name(:)
     real(SP), intent(in) :: clas_val(:)
+    character(*), intent(in) :: clas_name(:)
     real(SP), intent(out) :: tg_val(:)
     ! -- local
     integer(I4) :: i, k, p, ii, jj, kk, c_num, clasi, clasj, clask

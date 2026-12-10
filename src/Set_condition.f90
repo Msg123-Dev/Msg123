@@ -60,15 +60,15 @@ module set_condition
 
   contains
 
-  subroutine set_clas2calc_r4(tgn, tg_name, tg_val, calc_val, tg_flag, tg_num)
+  subroutine set_clas2calc_r4(tgn, tg_val, tg_name, calc_val, tg_flag, tg_num)
   !*********************************************************************************************
   ! set_clas2calc_r4 -- Set real4 calculation value from classification
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     integer(I4), intent(in) :: tgn
-    character(*), intent(in) :: tg_name(:)
     real(SP), intent(in) :: tg_val(:)
+    character(*), intent(in) :: tg_name(:)
     real(SP), intent(inout) :: calc_val(:)
     integer(I4), intent(out), optional :: tg_flag(:)
     integer(I4), intent(out), optional :: tg_num
@@ -118,15 +118,15 @@ module set_condition
 
   end subroutine set_clas2calc_r4
 
-  subroutine set_clas2calc_r8(tgn, tg_name, tg_val, calc_val, tg_flag, tg_num)
+  subroutine set_clas2calc_r8(tgn, tg_val, tg_name, calc_val, tg_flag, tg_num)
   !*********************************************************************************************
   ! set_clas2calc_r8 -- Set real8 calculation value from classification
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     integer(I4), intent(in) :: tgn
-    character(*), intent(in) :: tg_name(:)
     real(DP), intent(in) :: tg_val(:)
+    character(*), intent(in) :: tg_name(:)
     real(DP), intent(inout) :: calc_val(:)
     integer(I4), intent(out), optional :: tg_flag(:)
     integer(I4), intent(out), optional :: tg_num
@@ -176,18 +176,18 @@ module set_condition
 
   end subroutine set_clas2calc_r8
 
-  subroutine set_clas2seal(tgn, tg_name, tg_val, cell_val, tg_flag, tg_num)
+  subroutine set_clas2seal(tgn, tg_val, tg_name, tg_flag, tg_num, cell_val)
   !*********************************************************************************************
   ! set_clas2seal -- Set seal value from classification
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     integer(I4), intent(in) :: tgn
-    character(*), intent(in) :: tg_name(:)
     real(DP), intent(in) :: tg_val(:)
-    real(DP), intent(out) :: cell_val(:)
+    character(*), intent(in) :: tg_name(:)
     integer(I4), intent(out) :: tg_flag(:)
     integer(I4), intent(out) :: tg_num
+    real(DP), intent(out) :: cell_val(:)
     ! -- local
     integer(I4) :: i, j, k, mpi_ncalc, out_num
     !-------------------------------------------------------------------------------------------
@@ -219,7 +219,7 @@ module set_condition
 
   end subroutine set_clas2seal
 
-  subroutine set_point2seal(tgn, p_i, p_j, p_k, tg_val, cell_val, tg_flag, tg_num)
+  subroutine set_point2seal(tgn, p_i, p_j, p_k, tg_val, tg_flag, tg_num, cell_val)
   !*********************************************************************************************
   ! set_point2seal -- Set seal value from point
   !*********************************************************************************************
@@ -229,9 +229,9 @@ module set_condition
     integer(I4), intent(in) :: tgn
     integer(I4), intent(in) :: p_i(:), p_j(:), p_k(:)
     real(DP), intent(in) :: tg_val(:)
-    real(DP), intent(out) :: cell_val(:)
     integer(I4), intent(out) :: tg_flag(:)
     integer(I4), intent(out) :: tg_num
+    real(DP), intent(out) :: cell_val(:)
     ! -- local
     integer(I4) :: i, c_num, ii, jj, kk, mpi_ncalc, cnum
     integer(I4) :: gridx, gridy, gridz
@@ -284,7 +284,7 @@ module set_condition
 
   end subroutine set_point2seal
 
-  subroutine set_point2surf(tgn, p_i, p_j, tg_val, cell_val, tg_flag, tg_num)
+  subroutine set_point2surf(tgn, p_i, p_j, tg_val, tg_flag, tg_num, cell_val)
   !*********************************************************************************************
   ! set_point2surf -- Set surface value from point
   !*********************************************************************************************
@@ -294,9 +294,9 @@ module set_condition
     integer(I4), intent(in) :: tgn
     integer(I4), intent(in) :: p_i(:), p_j(:)
     real(DP), intent(in) :: tg_val(:)
-    real(DP), intent(out) :: cell_val(:)
     integer(I4), intent(out) :: tg_flag(:)
     integer(I4), intent(out) :: tg_num
+    real(DP), intent(out) :: cell_val(:)
     ! -- local
     integer(I4) :: i, s_num, ii, jj
     integer(I4) :: gridx, gridy
@@ -1500,8 +1500,7 @@ module set_condition
     allocate(rw_val(rwn))
     !$omp parallel do private(i)
     do i = 1, rwn
-      rw_id(i) = 0 ; rw_i(i) = 0 ; rw_j(i) = 0 ; rw_ks(i) = 0 ; rw_ke(i) = 0
-      rw_val(i) = SZERO
+      rw_id(i) = 0 ; rw_i(i) = 0 ; rw_j(i) = 0 ; rw_ks(i) = 0 ; rw_ke(i) = 0 ; rw_val(i) = SZERO
     end do
     !$omp end parallel do
 
@@ -1518,8 +1517,7 @@ module set_condition
     allocate(w_val(locwn))
     !$omp parallel do private(i)
     do i = 1, locwn
-      w_id(i) = 0 ; w_ij(i) = 0 ; w_ks(i) = 0 ; w_ke(i) = 0
-      w_val(i) = SZERO
+      w_id(i) = 0 ; w_ij(i) = 0 ; w_ks(i) = 0 ; w_ke(i) = 0 ; w_val(i) = SZERO
     end do
     !$omp end parallel do
 
@@ -1694,7 +1692,7 @@ module set_condition
 
   end subroutine set_cals2well
 
-  subroutine set_3dfile2well(wfnum, ftype, int_ft, wnum, w2c)
+  subroutine set_3dfile2well(wfnum, ftype, int_ft, w2c, wnum)
   !*********************************************************************************************
   ! set_3dfile2well -- Set well value from 3d file
   !*********************************************************************************************
@@ -1702,8 +1700,8 @@ module set_condition
 
     ! -- inout
     integer(I4), intent(in) :: wfnum, ftype, int_ft
-    integer(I4), intent(out) :: wnum
     integer(I4), intent(inout) :: w2c(:)
+    integer(I4), intent(out) :: wnum
     ! -- local
     integer(I4) :: i, k, cnum
     integer(I4) :: gridx, gridy, gridz, gridxyz
@@ -1924,7 +1922,7 @@ module set_condition
     ! -- inout
     real(SP), intent(in) :: cksx(:), cksy(:), cksz(:)
     ! -- local
-    integer(I4) :: i, j, off_num, sflag, mpi_send, left_num, right_num, totn_clac
+    integer(I4) :: i, j, off_num, seaflag, mpi_send, left_num, right_num, totn_clac
     integer(I4) :: i_num, j_num, k_num, g_num, n_num, w_num, e_num, s_num, u_num, d_num
     integer(I4) :: loc_n, loc_w, loc_e, loc_s, loc_u, loc_d
     integer(I4) :: gridx, gridy, gridz
@@ -2147,14 +2145,14 @@ module set_condition
         if (loc_u > 0) then
           off_num = loc_u ; tks = reg_cksz(i)
           if (off_num > totn_clac .and. i <= ncalc) then !sea grid
-            sflag = 1
+            seaflag = 1
             st_bcnd%seal_num = st_bcnd%seal_num + 1
             st_bcnd%sea2cal(st_bcnd%seal_num) = i
             st_bcnd%sea2sea(st_bcnd%seal_num) = off_num - totn_clac
             ! -- Set distance between adjacent cell (dis_adj)
-              call set_dis_adj(1, sflag, i, off_num, dis1, dis2, dis12)
+              call set_dis_adj(1, seaflag, i, off_num, dis1, dis2, dis12)
             ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-              call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+              call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
             st_hydr%sea_abyd(st_bcnd%seal_num) = reg_fare(i,1)/dis12
             st_hydr%sea_hydf(st_bcnd%seal_num) = hyd_face
             st_hydr%sea_krpos(st_bcnd%seal_num) = st_geom%cell_top(i)
@@ -2163,13 +2161,13 @@ module set_condition
             end if
           else if (0 < off_num .and. off_num <= ncalc) then
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
-              sflag = 0 ; aks = reg_cksz(off_num) ; tconn_num = tconn_num + 1
+              seaflag = 0 ; aks = reg_cksz(off_num) ; tconn_num = tconn_num + 1
               off_row(tconn_num) = off_num ; conn_dir(tconn_num) = 1
               left_num = left_num + 1 ; left_off(tconn_num) = left_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(1, sflag, i, off_num, dis1, dis2, dis12)
+                call set_dis_adj(1, seaflag, i, off_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,1)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2181,12 +2179,12 @@ module set_condition
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
               mpi_send = mpi_send + 1 ; calc_num = recv_citem(send2recv(mpi_send))
               tks = reg_cksz(i) ; aks = reg_cksz(calc_num) ; tconn_num = tconn_num + 1
-              off_row(tconn_num) = calc_num ; sflag = 0 ; conn_dir(tconn_num) = 1
+              off_row(tconn_num) = calc_num ; seaflag = 0 ; conn_dir(tconn_num) = 1
               left_num = left_num + 1 ; left_off(tconn_num) = left_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(1, sflag, i, calc_num, dis1, dis2, dis12)
+                call set_dis_adj(1, seaflag, i, calc_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,1)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2209,14 +2207,14 @@ module set_condition
         if (loc_n > 0) then
           off_num = loc_n ; tks = reg_cksy(i)
           if (off_num > totn_clac .and. i <= ncalc) then !sea grid
-            sflag = 1
+            seaflag = 1
             st_bcnd%seal_num = st_bcnd%seal_num + 1
             st_bcnd%sea2cal(st_bcnd%seal_num) = i
             st_bcnd%sea2sea(st_bcnd%seal_num) = off_num - totn_clac
             ! -- Set distance between adjacent cell (dis_adj)
-              call set_dis_adj(2, sflag, i, off_num, dis1, dis2, dis12)
+              call set_dis_adj(2, seaflag, i, off_num, dis1, dis2, dis12)
             ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-              call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+              call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
             st_hydr%sea_abyd(st_bcnd%seal_num) = reg_fare(i,2)/dis12
             st_hydr%sea_hydf(st_bcnd%seal_num) = hyd_face
             if (st_schm%krpos_type == 1) then
@@ -2229,13 +2227,13 @@ module set_condition
             end if
           else if (0 < off_num .and. off_num <= ncalc) then
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
-              sflag = 0 ; aks = reg_cksy(off_num) ; tconn_num = tconn_num + 1
+              seaflag = 0 ; aks = reg_cksy(off_num) ; tconn_num = tconn_num + 1
               off_row(tconn_num) = off_num ; conn_dir(tconn_num) = 2
               left_num = left_num + 1 ; left_off(tconn_num) = left_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(2, sflag, i, off_num, dis1, dis2, dis12)
+                call set_dis_adj(2, seaflag, i, off_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,2)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2247,12 +2245,12 @@ module set_condition
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
               mpi_send = mpi_send + 1 ; calc_num = recv_citem(send2recv(mpi_send))
               tks = reg_cksy(i) ; aks = reg_cksy(calc_num) ; tconn_num = tconn_num + 1
-              off_row(tconn_num) = calc_num ; sflag = 0 ; conn_dir(tconn_num) = 2
+              off_row(tconn_num) = calc_num ; seaflag = 0 ; conn_dir(tconn_num) = 2
               left_num = left_num + 1 ; left_off(tconn_num) = left_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(2, sflag, i, calc_num, dis1, dis2, dis12)
+                call set_dis_adj(2, seaflag, i, calc_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,2)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2269,14 +2267,14 @@ module set_condition
         if (loc_w > 0) then
           off_num = loc_w ; tks = reg_cksx(i)
           if (off_num > totn_clac .and. i <= ncalc) then !sea grid
-            sflag = 1
+            seaflag = 1
             st_bcnd%seal_num = st_bcnd%seal_num + 1
             st_bcnd%sea2cal(st_bcnd%seal_num) = i
             st_bcnd%sea2sea(st_bcnd%seal_num) = off_num - totn_clac
             ! -- Set distance between adjacent cell (dis_adj)
-              call set_dis_adj(3, sflag, i, off_num, dis1, dis2, dis12)
+              call set_dis_adj(3, seaflag, i, off_num, dis1, dis2, dis12)
             ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-              call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+              call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
             st_hydr%sea_abyd(st_bcnd%seal_num) = reg_fare(i,3)/dis12
             st_hydr%sea_hydf(st_bcnd%seal_num) = hyd_face
             if (st_schm%krpos_type == 1) then
@@ -2289,13 +2287,13 @@ module set_condition
             end if
           else if (0 < off_num .and. off_num <= ncalc) then
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
-              sflag = 0 ; aks = reg_cksx(off_num) ; tconn_num = tconn_num + 1
+              seaflag = 0 ; aks = reg_cksx(off_num) ; tconn_num = tconn_num + 1
               off_row(tconn_num) = off_num ; conn_dir(tconn_num) = 3
               left_num = left_num + 1 ; left_off(tconn_num) = left_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(3, sflag, i, off_num, dis1, dis2, dis12)
+                call set_dis_adj(3, seaflag, i, off_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,3)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2307,12 +2305,12 @@ module set_condition
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
               mpi_send = mpi_send + 1 ; calc_num = recv_citem(send2recv(mpi_send))
               tks = reg_cksx(i) ; aks = reg_cksx(calc_num) ; tconn_num = tconn_num + 1
-              off_row(tconn_num) = calc_num ; sflag = 0 ; conn_dir(tconn_num) = 3
+              off_row(tconn_num) = calc_num ; seaflag = 0 ; conn_dir(tconn_num) = 3
               left_num = left_num + 1 ; left_off(tconn_num) = left_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(3, sflag, i, calc_num, dis1, dis2, dis12)
+                call set_dis_adj(3, seaflag, i, calc_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,3)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2329,14 +2327,14 @@ module set_condition
         if (loc_e > 0) then
           off_num = loc_e ; tks = reg_cksx(i)
           if (off_num > totn_clac .and. i <= ncalc) then !sea grid
-            sflag = 1
+            seaflag = 1
             st_bcnd%seal_num = st_bcnd%seal_num + 1
             st_bcnd%sea2cal(st_bcnd%seal_num) = i
             st_bcnd%sea2sea(st_bcnd%seal_num) = off_num - totn_clac
             ! -- Set distance between adjacent cell (dis_adj)
-              call set_dis_adj(4, sflag, i, off_num, dis1, dis2, dis12)
+              call set_dis_adj(4, seaflag, i, off_num, dis1, dis2, dis12)
             ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-              call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+              call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
             st_hydr%sea_abyd(st_bcnd%seal_num) = reg_fare(i,4)/dis12
             st_hydr%sea_hydf(st_bcnd%seal_num) = hyd_face
             if (st_schm%krpos_type == 1) then
@@ -2349,13 +2347,13 @@ module set_condition
             end if
           else if (0 < off_num .and. off_num <= ncalc) then
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
-              sflag = 0 ; aks = reg_cksx(off_num) ; tconn_num = tconn_num + 1
+              seaflag = 0 ; aks = reg_cksx(off_num) ; tconn_num = tconn_num + 1
               off_row(tconn_num) = off_num ; conn_dir(tconn_num) = 4
               right_num = right_num + 1 ; right_off(tconn_num) = right_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(4, sflag, i, off_num, dis1, dis2, dis12)
+                call set_dis_adj(4, seaflag, i, off_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,4)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2367,12 +2365,12 @@ module set_condition
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
               mpi_send = mpi_send + 1 ; calc_num = recv_citem(send2recv(mpi_send))
               tks = reg_cksx(i) ; aks = reg_cksx(calc_num) ; tconn_num = tconn_num + 1
-              off_row(tconn_num) = calc_num ; sflag = 0 ; conn_dir(tconn_num) = 4
+              off_row(tconn_num) = calc_num ; seaflag = 0 ; conn_dir(tconn_num) = 4
               right_num = right_num + 1 ; right_off(tconn_num) = right_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(4, sflag, i, calc_num, dis1, dis2, dis12)
+                call set_dis_adj(4, seaflag, i, calc_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,4)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2389,14 +2387,14 @@ module set_condition
         if (loc_s > 0) then
           off_num = loc_s ; tks = reg_cksy(i)
           if (off_num > totn_clac .and. i <= ncalc) then !sea grid
-            sflag = 1
+            seaflag = 1
             st_bcnd%seal_num = st_bcnd%seal_num + 1
             st_bcnd%sea2cal(st_bcnd%seal_num) = i
             st_bcnd%sea2sea(st_bcnd%seal_num) = off_num - totn_clac
             ! -- Set distance between adjacent cell (dis_adj)
-              call set_dis_adj(5, sflag, i, off_num, dis1, dis2, dis12)
+              call set_dis_adj(5, seaflag, i, off_num, dis1, dis2, dis12)
             ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-              call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+              call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
             st_hydr%sea_abyd(st_bcnd%seal_num) = reg_fare(i,5)/dis12
             st_hydr%sea_hydf(st_bcnd%seal_num) = hyd_face
             if (st_schm%krpos_type == 1) then
@@ -2409,13 +2407,13 @@ module set_condition
             end if
           else if (0 < off_num .and. off_num <= ncalc) then
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
-              sflag = 0 ; aks = reg_cksy(off_num) ; tconn_num = tconn_num + 1
+              seaflag = 0 ; aks = reg_cksy(off_num) ; tconn_num = tconn_num + 1
               off_row(tconn_num) = off_num ; conn_dir(tconn_num) = 5
               right_num = right_num + 1 ; right_off(tconn_num) = right_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(5, sflag, i, off_num, dis1, dis2, dis12)
+                call set_dis_adj(5, seaflag, i, off_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,5)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2427,12 +2425,12 @@ module set_condition
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
               mpi_send = mpi_send + 1 ; calc_num = recv_citem(send2recv(mpi_send))
               tks = reg_cksy(i) ; aks = reg_cksy(calc_num) ; tconn_num = tconn_num + 1
-              off_row(tconn_num) = calc_num ; sflag = 0 ; conn_dir(tconn_num) = 5
+              off_row(tconn_num) = calc_num ; seaflag = 0 ; conn_dir(tconn_num) = 5
               right_num = right_num + 1 ; right_off(tconn_num) = right_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(5, sflag, i, calc_num, dis1, dis2, dis12)
+                call set_dis_adj(5, seaflag, i, calc_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,5)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2449,14 +2447,14 @@ module set_condition
         if (loc_d > 0) then
           off_num = loc_d ; tks = reg_cksz(i)
           if (off_num > totn_clac .and. i <= ncalc) then !sea grid
-            sflag = 1
+            seaflag = 1
             st_bcnd%seal_num = st_bcnd%seal_num + 1
             st_bcnd%sea2cal(st_bcnd%seal_num) = i
             st_bcnd%sea2sea(st_bcnd%seal_num) = off_num - totn_clac
             ! -- Set distance between adjacent cell (dis_adj)
-              call set_dis_adj(6, sflag, i, off_num, dis1, dis2, dis12)
+              call set_dis_adj(6, seaflag, i, off_num, dis1, dis2, dis12)
             ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-              call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+              call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
             st_hydr%sea_abyd(st_bcnd%seal_num) = reg_fare(i,6)/dis12
             st_hydr%sea_hydf(st_bcnd%seal_num) = hyd_face
             st_hydr%sea_krpos(st_bcnd%seal_num) = st_geom%cell_bot(i)
@@ -2465,16 +2463,16 @@ module set_condition
             end if
           else if (0 < off_num .and. off_num <= ncalc) then
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
-              sflag = 0 ; aks = reg_cksz(off_num) ; tconn_num = tconn_num + 1
+              seaflag = 0 ; aks = reg_cksz(off_num) ; tconn_num = tconn_num + 1
               off_row(tconn_num) = off_num ; conn_dir(tconn_num) = 6
               if (i <= ncalc) then
                 st_geom%cell_down(i) = off_num
               end if
               right_num = right_num + 1 ; right_off(tconn_num) = right_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(6, sflag, i, off_num, dis1, dis2, dis12)
+                call set_dis_adj(6, seaflag, i, off_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,6)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2486,12 +2484,12 @@ module set_condition
             if (st_conn%calc2reg(i) == st_conn%calc2reg(off_num) .or. st_sim%reg_neib == 1) then
               mpi_send = mpi_send + 1 ; calc_num = recv_citem(send2recv(mpi_send))
               tks = reg_cksz(i) ; aks = reg_cksz(calc_num) ; tconn_num = tconn_num + 1
-              off_row(tconn_num) = calc_num ; sflag = 0 ; conn_dir(tconn_num) = 6
+              off_row(tconn_num) = calc_num ; seaflag = 0 ; conn_dir(tconn_num) = 6
               right_num = right_num + 1 ; right_off(tconn_num) = right_num
               ! -- Set distance between adjacent cell (dis_adj)
-                call set_dis_adj(6, sflag, i, calc_num, dis1, dis2, dis12)
+                call set_dis_adj(6, seaflag, i, calc_num, dis1, dis2, dis12)
               ! -- Set saturated hydradulic conductivity by harmonic mean (sat_hyd)
-                call set_sat_hyd(sflag, tks, aks, dis1, dis2, hyd_face)
+                call set_sat_hyd(seaflag, tks, aks, dis1, dis2, hyd_face)
               st_hydr%area_dis(tconn_num) = reg_fare(i,6)/dis12
               st_hydr%sat_hydf(tconn_num) = hyd_face
               if (st_out_type%velc > 0) then
@@ -2546,7 +2544,7 @@ module set_condition
 
   end subroutine set_wellconn
 
-  subroutine set_srabyd(surfn, bott_s, area_s, surf2surf, abyd_surftemp, thick_s)
+  subroutine set_srabyd(surfn, surf2surf, bott_s, area_s, abyd_surftemp, thick_s)
   !*********************************************************************************************
   ! set_srabyd -- Set surface&recharge area and area by distance
   !*********************************************************************************************
@@ -2644,7 +2642,7 @@ module set_condition
 
     ! -- inout
     integer(I4), intent(in) :: bf
-    real(DP), intent(in) :: d1, d2, hyd_c1, hyd_c2
+    real(DP), intent(in) :: hyd_c1, hyd_c2, d1, d2
     real(DP), intent(out) :: hydf
     ! -- local
     real(DP) :: c1, c2, d12, cd, cd12

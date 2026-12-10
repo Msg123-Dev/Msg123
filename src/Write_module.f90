@@ -15,7 +15,7 @@ module write_module
 
   contains
 
-  subroutine write_2dtxt(fnum, out_format, out_totn, calc_num, out_unit, out_val, out_base)
+  subroutine write_2dtxt(fnum, out_totn, calc_num, out_unit, out_val, out_format, out_base)
   !*********************************************************************************************
   ! write_2dtxt -- Write 2D text file
   !*********************************************************************************************
@@ -23,10 +23,10 @@ module write_module
 
     ! -- inout
     integer(I4), intent(in) :: fnum, out_totn
-    character(*) :: out_format
     integer(I4), intent(in) :: calc_num(:)
     real(SP), intent(in) :: out_unit
     real(DP), intent(in) :: out_val(:)
+    character(*), intent(in) :: out_format
     real(DP), intent(in), optional :: out_base
     ! -- local
     integer(I4) :: i, j, ierr
@@ -112,7 +112,7 @@ module write_module
 
   end subroutine write_2dbin
 
-  subroutine write_3dtxt(fnum, out_format, out_totn, calc_num, out_unit, out_val, out_base)
+  subroutine write_3dtxt(fnum, out_totn, calc_num, out_unit, out_val, out_format, out_base)
   !*********************************************************************************************
   ! write_3dtxt -- Write 3D text file
   !*********************************************************************************************
@@ -120,10 +120,10 @@ module write_module
 
     ! -- inout
     integer(I4), intent(in) :: fnum, out_totn
-    character(*) :: out_format
     integer(I4), intent(in) :: calc_num(:)
     real(SP), intent(in) :: out_unit
     real(DP), intent(in) :: out_val(:)
+    character(*), intent(in) :: out_format
     real(DP), intent(in), optional :: out_base
     ! -- local
     integer(I4) :: i, j, k, ierr

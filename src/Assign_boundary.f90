@@ -76,15 +76,15 @@ module assign_boundary
         end do
         !$omp end parallel do
         if (st_mpi%rank == 0) then
-          call read_clasf(st_seal%fnum, st_seal%totn, st_seal%name, st_seal%value)
+          call read_clasf(st_seal%fnum, st_seal%totn, st_seal%value, st_seal%name)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
-          call bcast_clas_val(st_seal%totn, st_seal%name, st_seal%value)
+          call bcast_clas_val(st_seal%totn, st_seal%value, st_seal%name)
         end if
 #endif
-        call set_clas2seal(st_seal%totn, st_seal%name, st_seal%value, raw_seal,&
-                           seal_cflag, sealn)
+        call set_clas2seal(st_seal%totn, st_seal%value, st_seal%name, seal_cflag, sealn,&
+                           raw_seal)
         deallocate(st_seal%value, st_seal%name)
       else if (seal_ftype == in_type(2)) then
         allocate(st_seal%value(st_seal%totn))
@@ -105,7 +105,7 @@ module assign_boundary
         end if
 #endif
         call set_point2seal(st_seal%totn, st_seal%i, st_seal%j, st_seal%k, st_seal%value,&
-                            raw_seal, seal_cflag, sealn)
+                            seal_cflag, sealn, raw_seal)
         deallocate(st_seal%i, st_seal%j, st_seal%k, st_seal%value)
       else
         if (seal_ftype == in_type(7)) then
@@ -213,14 +213,14 @@ module assign_boundary
         end do
         !$omp end parallel do
         if (st_mpi%rank == 0) then
-          call read_clasf(sb_st%fnum, sb_st%totn, sb_st%name, sb_st%value)
+          call read_clasf(sb_st%fnum, sb_st%totn, sb_st%value, sb_st%name)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
-          call bcast_clas_val(sb_st%totn, sb_st%name, sb_st%value)
+          call bcast_clas_val(sb_st%totn, sb_st%value, sb_st%name)
         end if
 #endif
-        call set_clas2calc(sb_st%totn, sb_st%name, sb_st%value, read_sb, sb_cflag, sb_num)
+        call set_clas2calc(sb_st%totn, sb_st%value, sb_st%name, read_sb, sb_cflag, sb_num)
         deallocate(sb_st%value, sb_st%name)
       else
         call set_2dfile2cals(sb_st%fnum, sb_ftype, int_ftype, SNOVAL, read_sb, sb_cflag, sb_num)
@@ -288,7 +288,7 @@ module assign_boundary
                           num_well)
       else if (any(well_ftype == type_3d)) then
         ! -- Set well value from 3d text file (3dfile2well)
-          call set_3dfile2well(st_well%fnum, well_ftype, intwe_type, num_well, well2calc)
+          call set_3dfile2well(st_well%fnum, well_ftype, intwe_type, well2calc, num_well)
       else if (well_ftype == in_type(7)) then
         if (any(intwe_type == type_2d)) then
           ! -- Set well from 2d file (2dwell)
@@ -296,7 +296,7 @@ module assign_boundary
                             num_well)
         else if (any(intwe_type == type_3d)) then
           ! -- Set well value from 3d text file (3dfile2well)
-            call set_3dfile2well(st_well%fnum, well_ftype, intwe_type, num_well, well2calc)
+            call set_3dfile2well(st_well%fnum, well_ftype, intwe_type, well2calc, num_well)
         end if
         if (intwe_type == in_type(3) .or. intwe_type == in_type(5)) then
           if (st_mpi%rank == 0) then
@@ -398,14 +398,14 @@ module assign_boundary
         end do
         !$omp end parallel do
         if (st_mpi%rank == 0) then
-          call read_clasf(rl_st%fnum, rl_st%totn, rl_st%name, rl_st%value)
+          call read_clasf(rl_st%fnum, rl_st%totn, rl_st%value, rl_st%name)
         end if
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
-          call bcast_clas_val(rl_st%totn, rl_st%name, rl_st%value)
+          call bcast_clas_val(rl_st%totn, rl_st%value, rl_st%name)
         end if
 #endif
-        call set_clas2calc(rl_st%totn, rl_st%name, rl_st%value, raw_rl, rl_cflag, rl_num)
+        call set_clas2calc(rl_st%totn, rl_st%value, rl_st%name, raw_rl, rl_cflag, rl_num)
         deallocate(rl_st%value, rl_st%name)
       else if (rl_ftype == in_type(2)) then
         allocate(rl_st%value(rl_st%totn))
@@ -424,7 +424,7 @@ module assign_boundary
           call bcast_2dpoint(rl_st%totn, rl_st%i, rl_st%j, rl_st%value)
         end if
 #endif
-        call set_point2surf(rl_st%totn, rl_st%i, rl_st%j, rl_st%value, raw_rl, rl_cflag, rl_num)
+        call set_point2surf(rl_st%totn, rl_st%i, rl_st%j, rl_st%value, rl_cflag, rl_num, raw_rl)
         deallocate(rl_st%i, rl_st%j, rl_st%value)
       else
         if (rl_ftype == in_type(3) .or. rl_st%inttype == in_type(3)) then

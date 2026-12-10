@@ -72,7 +72,7 @@ module read_module
 
   contains
 
-  subroutine read_clasf_r4(fnum, targn, targ_name, targ_val)
+  subroutine read_clasf_r4(fnum, targn, targ_val, targ_name)
   !*********************************************************************************************
   ! read_clasf_r4 -- Read real4 classification input file
   !*********************************************************************************************
@@ -80,8 +80,8 @@ module read_module
 
     ! -- inout
     integer(I4), intent(in) :: fnum, targn
-    character(*), intent(out) :: targ_name(:)
     real(SP), intent(out) :: targ_val(:)
+    character(*), intent(out) :: targ_name(:)
     ! -- local
     integer(I4) :: i
     integer(I4) :: ierr
@@ -96,7 +96,7 @@ module read_module
 
   end subroutine read_clasf_r4
 
-  subroutine read_clasf_r8(fnum, targn, targ_name, targ_val)
+  subroutine read_clasf_r8(fnum, targn, targ_val, targ_name)
   !*********************************************************************************************
   ! read_clasf_r8 -- Read real8 classification input file
   !*********************************************************************************************
@@ -104,8 +104,8 @@ module read_module
 
     ! -- inout
     integer(I4), intent(in) :: fnum, targn
-    character(*), intent(out) :: targ_name(:)
     real(DP), intent(out) :: targ_val(:)
+    character(*), intent(out) :: targ_name(:)
     ! -- local
     integer(I4) :: i
     integer(I4) :: ierr
@@ -594,7 +594,7 @@ module read_module
 
   end subroutine read_3d_r8bin
 
-  subroutine skip_file(ftype, fnum, fname, fmulti, file_totn, fetime)
+  subroutine skip_file(ftype, fnum, fmulti, fname, fetime, file_totn)
   !*********************************************************************************************
   ! skip_file -- Skip input file
   !*********************************************************************************************
@@ -602,10 +602,10 @@ module read_module
 
     ! -- inout
     integer(I4), intent(in) :: ftype, fnum
-    character(*), intent(in) :: fname
     real(DP), intent(in) :: fmulti
-    integer(I4), intent(out) :: file_totn
+    character(*), intent(in) :: fname
     real(DP), intent(inout) :: fetime
+    integer(I4), intent(out) :: file_totn
     ! -- local
     integer(I4) :: ierr
     integer(I4) :: time_flag
@@ -667,7 +667,7 @@ module read_module
 
   end subroutine skip_file
 
-  subroutine skip_file_int(ftype, bunit, fnum, fname, fmulti, fstep, finend, fetime)
+  subroutine skip_file_int(ftype, bunit, fmulti, fstep, finend, fname, fnum, fetime)
   !*********************************************************************************************
   ! skip_file_int -- Skip for time interval list file
   !*********************************************************************************************
@@ -675,9 +675,9 @@ module read_module
     use utility_module, only: close_file
     ! -- inout
     integer(I4), intent(in) :: ftype, bunit
-    integer(I4), intent(inout) :: fnum
-    character(*), intent(in) :: fname
     real(DP), intent(in) :: fmulti, fstep, finend
+    character(*), intent(in) :: fname
+    integer(I4), intent(inout) :: fnum
     real(DP), intent(inout) :: fetime
     ! -- local
     integer(I4) :: ierr
@@ -1102,7 +1102,7 @@ module read_module
 
   end subroutine flat_3d_3dr8
 
-  subroutine read_next(ftype, fnum, multi, mess, nx_totn, flag, ierr, etime)
+  subroutine read_next(ftype, fnum, multi, mess, nx_totn, flag, etime, ierr)
   !*********************************************************************************************
   ! read_next -- Read next time
   !*********************************************************************************************
@@ -1115,8 +1115,8 @@ module read_module
     real(DP), intent(in) :: multi
     character(*), intent(in) :: mess
     integer(I4), intent(inout) :: nx_totn, flag
-    integer(I4), intent(out) :: ierr
     real(DP), intent(inout) :: etime
+    integer(I4), intent(out) :: ierr
     ! -- local
     integer(I4), allocatable :: type_txt(:), type_bin(:)
     real(SP) :: temp_etime
@@ -1194,7 +1194,6 @@ module read_module
   !*********************************************************************************************
     ! -- modules
 #ifdef MPI_MSG
-!    use mpi_utility, only: bcast_file_path
     use mpi_utility, only: bcast_file
     use mpi_read, only: open_mpi_read_file
 #endif

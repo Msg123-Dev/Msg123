@@ -196,7 +196,6 @@ module prep_calculation
     use check_condition, only: check_calc_init
     use assign_calc, only: assign_initv
 #ifdef MPI_MSG
-!    use mpi_utility, only: bcast_path_unit
     use mpi_set, only: rest_view
 #endif
     ! -- inout
@@ -244,7 +243,6 @@ module prep_calculation
     use open_file, only: open_in_massf
     use assign_calc, only: assign_massv
 #ifdef MPI_MSG
-!    use mpi_utility, only: bcast_file_path
     use mpi_set, only: calc_i4view
 #endif
     ! -- inout

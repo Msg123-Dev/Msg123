@@ -14,9 +14,9 @@ program msg123
   use allocate_solution, only: allocate_solvar
   use calc_function, only: allocate_calfun
   use make_linearsystem, only: allocate_matvec
-  use check_simulation, only: check_lastts, lasttime_flag
+  use check_simulation, only: check_lastts, lasttime_flag, write_outstep_note
   use linear_solution, only: allocate_amgalg, allocate_krylov
-  use time_module, only: update_tstep, write_outstep_note
+  use time_module, only: update_tstep
   use nonlinear_solution, only: allocate_nonlin, calc_numsol, noconv_num
   use write_output, only: write_outf
 #ifdef ICI
@@ -89,7 +89,7 @@ program msg123
   ! -- Allocate for calculate function value (calfun)
     call allocate_calfun(st_matrix)
   ! -- Allocate for matrix and vector (matvec)
-    call allocate_matvec(st_coef, st_matrix)
+    call allocate_matvec(st_matrix, st_coef)
   ! -- Allocate for nonlinear solution work arrays (nonlin)
     call allocate_nonlin()
   ! -- Allocate for krylov work vectors (krylov)
@@ -102,7 +102,7 @@ program msg123
 #endif
   if (st_ctrl%precon_type == 1) then
     ! -- Allocate for amg algebra (amgalg)
-      call allocate_amgalg(st_amgt, st_matrix)
+      call allocate_amgalg(st_matrix, st_amgt)
   end if
 
   if (st_mpi%rank == 0) then
@@ -125,12 +125,12 @@ program msg123
       ! -- Check last time step conditions (lastts)
         call check_lastts()
       ! -- Write output file (outf)
-        call write_outf(real(st_time%now_time, kind=SP), st_sol, st_matrix)
+        call write_outf(real(st_time%now_time, kind=SP), st_matrix, st_sol)
 #ifdef ICI
       ! -- Put variables (var)
         call put_var(st_sol)
 #endif
-      if(lasttime_flag == 1) then
+      if (lasttime_flag == 1) then
         exit tstep_loop
       end if
     end if

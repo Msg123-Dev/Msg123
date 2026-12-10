@@ -102,8 +102,7 @@ module make_cell
       fp_xw(i) = DZERO ; fp_yw(i) = DZERO ; fp_xs(i) = DZERO ; fp_ys(i) = DZERO
       fp_xe(i) = DZERO ; fp_ye(i) = DZERO ; fp_xn(i) = DZERO ; fp_yn(i) = DZERO
       fp_zw(i) = DZERO ; fp_zs(i) = DZERO ; fp_ze(i) = DZERO ; fp_zn(i) = DZERO
-      fp_zt(i) = DZERO ; fp_zb(i) = DZERO
-      cp_x(i) = DZERO ; cp_y(i) = DZERO ; cp_z(i) = DZERO
+      fp_zt(i) = DZERO ; fp_zb(i) = DZERO ; cp_x(i) = DZERO ; cp_y(i) = DZERO ; cp_z(i) = DZERO
     end do
     !$omp end do
     ! make center point for face and cell

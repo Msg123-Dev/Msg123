@@ -718,8 +718,7 @@ module mpi_read
     ! -- module
 
     ! -- inout
-    integer(I4), intent(in) :: loc_num, glob_num, val_type, val_byte
-    integer(I4), intent(in) :: l2g_num(:)
+    integer(I4), intent(in) :: loc_num, glob_num, l2g_num(:), val_type, val_byte
     logical, intent(in) :: head_flag
     integer(I4), intent(out) :: view_out
     ! -- local
@@ -782,7 +781,7 @@ module mpi_read
 
   end subroutine set_dist_view
 
-  subroutine skip_mpi_file(ftype, fnum, fview, err_mes, fmulti, fetime)
+  subroutine skip_mpi_file(ftype, fnum, fview, fmulti, err_mes, fetime)
   !*********************************************************************************************
   ! skip_mpi_file -- Skip mpi file
   !*********************************************************************************************
@@ -790,8 +789,8 @@ module mpi_read
     use utility_module, only: get_ilen, conv_i2s
     ! -- inout
     integer(I4), intent(in) :: ftype, fnum, fview
-    character(*), intent(in) :: err_mes
     real(DP), intent(in) :: fmulti
+    character(*), intent(in) :: err_mes
     real(DP), intent(out) :: fetime
     ! -- local
     integer(I4) :: i, ierr, max_ierr, time_flag, read_count, end_flag
@@ -870,7 +869,7 @@ module mpi_read
 
   end subroutine skip_mpi_file
 
-  subroutine skip_mpi_file_int(bnum, err_mes, fmulti, fstep, finend, fnum, fview, fetime)
+  subroutine skip_mpi_file_int(bnum, fview, fmulti, fstep, finend, err_mes, fnum, fetime)
   !*********************************************************************************************
   ! skip_mpi_file_int -- Skip mpi time interval list file
   !*********************************************************************************************
@@ -878,9 +877,9 @@ module mpi_read
     use constval_module, only: CHALEN
     ! -- inout
     integer(I4), intent(in) :: bnum, fview
+    real(DP), intent(in) :: fmulti, fstep, finend
     character(*), intent(in) :: err_mes
     integer(I4), intent(inout) :: fnum
-    real(DP), intent(in) :: fmulti, fstep, finend
     real(DP), intent(inout) :: fetime
     ! -- local
     integer(I4) :: ierr, time_flag, count_num, file_len
@@ -1163,7 +1162,7 @@ module mpi_read
   end subroutine read_dist_calcreg
 
 
-  subroutine read_dist_seaval(seal_ftype, seal_path, head_num, read_sta, read_num, read_seaval)
+  subroutine read_dist_seaval(seal_ftype, head_num, read_sta, read_num, seal_path, read_seaval)
   !*********************************************************************************************
   ! read_dist_seaval -- Read this rank's read-range sea levels
   !*********************************************************************************************
@@ -1171,8 +1170,8 @@ module mpi_read
 
     ! -- inout
     integer(I4), intent(in) :: seal_ftype
-    character(*), intent(in) :: seal_path
     integer(I4), intent(in) :: head_num, read_sta, read_num
+    character(*), intent(in) :: seal_path
     real(SP), intent(out) :: read_seaval(:)
     ! -- local
     integer(I4) :: nxy, i, g, ij, ierr, mpi_fh, col_sta, tail_num, wrap_num, end_flag
@@ -1256,8 +1255,9 @@ module mpi_read
     ! -- module
 
     ! -- inout
-    integer(I4), intent(in) :: read_fh, elem_byte
+    integer(I4), intent(in) :: read_fh
     integer(KIND=MPI_OFFSET_KIND), intent(in) :: last_pos
+    integer(I4), intent(in) :: elem_byte
     integer(I4), intent(out) :: flag_out
     ! -- local
     integer(I4) :: ierr

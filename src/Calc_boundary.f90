@@ -82,7 +82,7 @@ module calc_boundary
 
   end subroutine conv_rech2calc
 
-  subroutine calc_wlbd(bl_flag, bl_calc, de_flag, de_calc, wl_flag, wl_calc, wl_num)
+  subroutine calc_wlbd(bl_flag, de_flag, bl_calc, de_calc, wl_flag, wl_num, wl_calc)
   !*********************************************************************************************
   ! calc_wlbd -- Calculate water level from bottom level and water depth
   !*********************************************************************************************
@@ -92,8 +92,8 @@ module calc_boundary
     integer(I4), intent(in) :: bl_flag(:), de_flag(:)
     real(DP), intent(in) :: bl_calc(:), de_calc(:)
     integer(I4), intent(out) :: wl_flag(:)
-    real(DP), intent(out) :: wl_calc(:)
     integer(I4), intent(out) :: wl_num
+    real(DP), intent(out) :: wl_calc(:)
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
@@ -124,7 +124,7 @@ module calc_boundary
 
   end subroutine calc_wlbd
 
-  subroutine calc_blld(wl_flag, wl_calc, de_flag, de_calc, bl_flag, bl_calc, wb_num)
+  subroutine calc_blld(wl_flag, de_flag, wl_calc, de_calc, bl_flag, wb_num, bl_calc)
   !*********************************************************************************************
   ! calc_blld -- Calculate bottom level from water level and water depth
   !*********************************************************************************************
@@ -134,8 +134,8 @@ module calc_boundary
     integer(I4), intent(in) :: wl_flag(:), de_flag(:)
     real(DP), intent(in) :: wl_calc(:), de_calc(:)
     integer(I4), intent(out) :: bl_flag(:)
-    real(DP), intent(out) :: bl_calc(:)
     integer(I4), intent(out) :: wb_num
+    real(DP), intent(out) :: bl_calc(:)
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
@@ -200,7 +200,7 @@ module calc_boundary
 
   end subroutine calc_wlsl
 
-  subroutine calc_blsl(de_flag, de_calc, bl_flag, bl_calc, bl_num)
+  subroutine calc_blsl(de_flag, de_calc, bl_flag, bl_num, bl_calc)
   !*********************************************************************************************
   ! calc_blsl -- Calculate bottom level from surface level
   !*********************************************************************************************
@@ -210,8 +210,8 @@ module calc_boundary
     integer(I4), intent(in) :: de_flag(:)
     real(DP), intent(in) :: de_calc(:)
     integer(I4), intent(out) :: bl_flag(:)
-    real(DP), intent(out) :: bl_calc(:)
     integer(I4), intent(out) :: bl_num
+    real(DP), intent(out) :: bl_calc(:)
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
@@ -242,7 +242,7 @@ module calc_boundary
 
   end subroutine calc_blsl
 
-  subroutine calc_lsurf(in_flag, out_flag, surf_out, out_num)
+  subroutine calc_lsurf(in_flag, out_flag, out_num, surf_out)
   !*********************************************************************************************
   ! calc_lsurf -- Calculate level from surface
   !*********************************************************************************************
@@ -251,8 +251,8 @@ module calc_boundary
     ! -- inout
     integer(I4), intent(in) :: in_flag(:)
     integer(I4), intent(out) :: out_flag(:)
-    real(DP), intent(out) :: surf_out(:)
     integer(I4), intent(out) :: out_num
+    real(DP), intent(out) :: surf_out(:)
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------

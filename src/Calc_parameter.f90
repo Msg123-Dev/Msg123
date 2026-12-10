@@ -35,15 +35,16 @@ module calc_parameter
     real(DP) :: retm, beta, theta, kr, se, stor_val, srat_val
     real(DP) :: phead, kr_phead, dkr
     real(DP) :: pors_val, resi_val, dtheta_dpsi, dstor_val
-    logical :: stor_hit
+    logical :: stor_hit, stor_need
     !-------------------------------------------------------------------------------------------
     if (st_schm%stor_avg_type == 1 .and. .not. allocated(stor_keep)) then
       allocate(stor_bits(num), stor_keep(num))
       stor_bits(:) = -1_I8 ; stor_keep(:) = DZERO
     end if
     !$omp parallel do schedule(dynamic, 1024) &
-    !$omp             private(i, pors_val, resi_val, retm, phead, dkr, dstor_val, stor_hit) &
-    !$omp             private(beta, se, theta, srat_val, stor_val, dtheta_dpsi, kr_phead, kr)
+    !$omp             private(i, pors_val, resi_val, retm, phead, dkr, dstor_val) &
+    !$omp             private(beta, se, theta, srat_val, stor_val, dtheta_dpsi, kr_phead, kr) &
+    !$omp             private(stor_hit, stor_need)
     do i = 1, num
       pors_val = st_hydr%read_pors(i) ; resi_val = st_hydr%read_resi(i)
       retm = DONE - DONE/st_hydr%read_vann(i)
@@ -80,8 +81,9 @@ module calc_parameter
       ! -- Storage averaged over the cell thickness given by stor_avg_type
       if (st_schm%stor_avg_type == 1 .and. st_geom%cell_top(i) > st_geom%cell_bot(i)) then
         stor_hit = present(stor) .and. stor_bits(i) == transfer(pres(i), 0_I8)
-        call calc_stor_avg(i, phead, st_geom%cell_top(i)-st_geom%cell_bot(i),&
-                           present(stor) .and. .not. stor_hit, stor_val, dstor_val)
+        stor_need = present(stor) .and. .not. stor_hit
+        call calc_stor_avg(i, phead, st_geom%cell_top(i)-st_geom%cell_bot(i), stor_need,&
+                           stor_val, dstor_val)
         if (stor_hit) then
           stor_val = stor_keep(i)
         else if (present(stor)) then
@@ -127,9 +129,9 @@ module calc_parameter
     ! -- inout
     integer(I4), intent(in) :: i
     real(DP), intent(in) :: ptop, thick
+    logical, intent(in) :: stor_flag
     real(DP), intent(inout) :: stor
     real(DP), intent(out) :: dstor
-    logical, intent(in) :: stor_flag
     ! -- local
     integer(I4), parameter :: GAUS_NUM = 16
     integer(I4) :: k
@@ -179,11 +181,9 @@ module calc_parameter
 
       ! -- Saturated part and residual part
       if (pbot > DZERO) then
-        punsat = DZERO ; thick_uns = -ptop
-        stor_sum = pors_val*pbot + spst*DHALF*pbot*pbot
+        punsat = DZERO ; thick_uns = -ptop ; stor_sum = pors_val*pbot + spst*DHALF*pbot*pbot
       else
-        punsat = pbot ; thick_uns = thick
-        stor_sum = DZERO
+        punsat = pbot ; thick_uns = thick ; stor_sum = DZERO
       end if
       stor_sum = stor_sum + resi_val*thick_uns
       if (st_schm%stor_type == 1) then
@@ -256,8 +256,9 @@ module calc_parameter
     ! -- modules
     use constval_module, only: DTWO
     ! -- inout
-    real(DP), intent(in) :: phead, retm
+    real(DP), intent(in) :: phead
     real(SP), intent(in) :: vana, vann
+    real(DP), intent(in) :: retm
     real(DP), intent(out) :: kr, dkr
     ! -- local
     real(DP) :: beta, se, term, log_ratio, term_rest

@@ -115,13 +115,13 @@ module set_boundary
     if (st_in_type%rive == in_type(0)) then
 #ifdef MPI_MSG
       ! -- Read input river file (inrivef)
-        call open_in_rivef(st_in_path%rive, cals_r4view, cals_r4hview, rfv_wl, rfv_wd, rfv_bl,&
+        call open_in_rivef(cals_r4view, cals_r4hview, st_in_path%rive, rfv_wl, rfv_wd, rfv_bl,&
                            rfv_de, rfv_wi, rfv_le, rfv_bk, rfv_bt)
       rfview%wl = rfv_wl ; rfview%wd = rfv_wd ; rfview%bl = rfv_bl ; rfview%de = rfv_de
       rfview%wi = rfv_wi ; rfview%le = rfv_le ; rfview%bk = rfv_bk ; rfview%bt = rfv_bt
 #else
       ! -- Read input river file (inrivef)
-        call open_in_rivef(st_in_path%rive, 0, 0, rfv_wl, rfv_wd, rfv_bl, rfv_de, rfv_wi,&
+        call open_in_rivef(0, 0, st_in_path%rive, rfv_wl, rfv_wd, rfv_bl, rfv_de, rfv_wi,&
                            rfv_le, rfv_bk, rfv_bt)
 #endif
     end if
@@ -221,13 +221,13 @@ module set_boundary
     if (st_in_type%lake == in_type(0)) then
 #ifdef MPI_MSG
       ! -- Open input lake file (in_lakef)
-        call open_in_lakef(st_in_path%lake, cals_r4view, cals_r4hview, lfv_wl, lfv_wd, lfv_bl,&
+        call open_in_lakef(cals_r4view, cals_r4hview, st_in_path%lake, lfv_wl, lfv_wd, lfv_bl,&
                            lfv_ar, lfv_bk, lfv_bt)
       lfview%wl = lfv_wl ; lfview%wd = lfv_wd ; lfview%bl = lfv_bl ; lfview%ar = lfv_ar
       lfview%bk = lfv_bk ; lfview%bt = lfv_bt
 #else
       ! -- Open input lake file (in_lakef)
-        call open_in_lakef(st_in_path%lake, 0, 0, lfv_wl, lfv_wd, lfv_bl, lfv_ar, lfv_bk,&
+        call open_in_lakef(0, 0, st_in_path%lake, lfv_wl, lfv_wd, lfv_bl, lfv_ar, lfv_bk,&
                            lfv_bt)
 #endif
     end if
@@ -312,8 +312,8 @@ module set_boundary
       end do
       !$omp end parallel do
       ! -- Set surface&recharge area and area by distance (srabyd)
-        call set_srabyd(st_bcnd%rive_num, st_forc%rive_bott, st_forc%rive_area,&
-                        st_bcnd%rive2cals, st_forc%abyd_rive, st_forc%rive_bedt)
+        call set_srabyd(st_bcnd%rive_num, st_bcnd%rive2cals, st_forc%rive_bott,&
+                        st_forc%rive_area, st_forc%abyd_rive, st_forc%rive_bedt)
     end if
 
     if (st_bcnd%lake_num /= 0) then
@@ -324,8 +324,8 @@ module set_boundary
       end do
       !$omp end parallel do
       ! -- Set surface&recharge area and area by distance (srabyd)
-        call set_srabyd(st_bcnd%lake_num, st_forc%lake_bott, st_forc%lake_area,&
-                        st_bcnd%lake2cals, st_forc%abyd_lake, st_forc%lake_bedt)
+        call set_srabyd(st_bcnd%lake_num, st_bcnd%lake2cals, st_forc%lake_bott,&
+                        st_forc%lake_area, st_forc%abyd_lake, st_forc%lake_bedt)
     end if
 
     ! -- Set charge area by distance (chabyd)
@@ -547,8 +547,8 @@ module set_boundary
       end if
 
       ! -- Open input sea level file (in_sealf)
-        call open_in_sealf(st_in_type%seal, st_in_path%seal, st_in_unit%seal, bfview%seal,&
-                           surf_r4view, cell_r4view)
+        call open_in_sealf(st_in_type%seal, st_in_path%seal, st_in_unit%seal, surf_r4view,&
+                           cell_r4view, bfview%seal)
       if ((st_in_type%seal == in_type(4) .or. st_in_type%seal == in_type(6)) .and.&
           len_trim(adjustl(st_in_unit%seal)) /= 0) then
         st_intse%type = st_in_type%seal
@@ -689,8 +689,8 @@ module set_boundary
       end if
 
       ! -- Open input well file (in_wellf)
-        call open_in_wellf(st_in_type%well, st_in_path%well, st_in_unit%well, bfview%well,&
-                           cals_r4view, calc_r4view)
+        call open_in_wellf(st_in_type%well, st_in_path%well, st_in_unit%well, cals_r4view,&
+                           calc_r4view, bfview%well)
       if ((st_in_type%well == in_type(4) .or. st_in_type%well == in_type(6)) .and.&
           len_trim(adjustl(st_in_unit%well)) /= 0) then
         st_intwe%type = st_in_type%well
@@ -1672,8 +1672,8 @@ module set_boundary
     !-------------------------------------------------------------------------------------------
     if (ride_given) then
       ! -- Calculate bottom level from surface level (blsl)
-        call calc_blsl(st_rive%cflag%de, st_rive%calc%de, st_rive%cflag%bl, st_rive%calc%bl,&
-                       st_rive%num%bl)
+        call calc_blsl(st_rive%cflag%de, st_rive%calc%de, st_rive%cflag%bl, st_rive%num%bl,&
+                       st_rive%calc%bl)
       rive_blev_dept = .true.
       if (st_mpi%rank == 0) then
         allocate(character(0) :: err_mes)
@@ -1682,8 +1682,8 @@ module set_boundary
       end if
     else if (riwl_given .and. riwd_given) then
       ! -- Calculate bottom level from water level and water depth (blld)
-        call calc_blld(st_rive%cflag%wl, st_rive%calc%wl, st_rive%cflag%wd, st_rive%calc%wd,&
-                       st_rive%cflag%bl, st_rive%calc%bl, st_rive%num%bl)
+        call calc_blld(st_rive%cflag%wl, st_rive%cflag%wd, st_rive%calc%wl, st_rive%calc%wd,&
+                       st_rive%cflag%bl, st_rive%num%bl, st_rive%calc%bl)
       rive_blev_wdep = .true.
       if (st_mpi%rank == 0) then
         allocate(character(0) :: err_mes)
@@ -1692,7 +1692,7 @@ module set_boundary
       end if
     else if (riwl_given .and. .not. riwd_given) then
       ! -- Calculate level from surface (lsurf)
-        call calc_lsurf(st_rive%cflag%wl, st_rive%cflag%bl, st_rive%calc%bl, st_rive%num%bl)
+        call calc_lsurf(st_rive%cflag%wl, st_rive%cflag%bl, st_rive%num%bl, st_rive%calc%bl)
       rive_blev_surf = .true.
       if (st_mpi%rank == 0) then
         allocate(character(0) :: err_mes)
@@ -1724,8 +1724,8 @@ module set_boundary
     !-------------------------------------------------------------------------------------------
     if (.not. riwl_given .and. (ribl_given .or. rive_blev_dept) .and. riwd_given) then
       ! -- Calculate water level from bottom level and water depth (wlbd)
-        call calc_wlbd(st_rive%cflag%bl, st_rive%calc%bl, st_rive%cflag%wd, st_rive%calc%wd,&
-                       st_rive%cflag%wl, st_rive%calc%wl, st_rive%num%wl)
+        call calc_wlbd(st_rive%cflag%bl, st_rive%cflag%wd, st_rive%calc%bl, st_rive%calc%wd,&
+                       st_rive%cflag%wl, st_rive%num%wl, st_rive%calc%wl)
       rive_wlev_wdep = .true.
 #ifdef MPI_MSG
       ! -- Sum value for MPI (val)
@@ -1778,8 +1778,8 @@ module set_boundary
     !-------------------------------------------------------------------------------------------
     if (.not. lawl_given .and. labl_given .and. lawd_given) then
       ! -- Calculate water level from bottom level and water depth (wlbd)
-        call calc_wlbd(st_lake%cflag%bl, st_lake%calc%bl, st_lake%cflag%wd, st_lake%calc%wd,&
-                       st_lake%cflag%wl, st_lake%calc%wl, st_lake%num%wl)
+        call calc_wlbd(st_lake%cflag%bl, st_lake%cflag%wd, st_lake%calc%bl, st_lake%calc%wd,&
+                       st_lake%cflag%wl, st_lake%num%wl, st_lake%calc%wl)
       lake_wlev_wdep = .true.
 #ifdef MPI_MSG
       ! -- Sum value for MPI (val)
@@ -1797,8 +1797,8 @@ module set_boundary
       end if
     else if (lawl_given .and. .not. labl_given .and. lawd_given) then
       ! -- Calculate bottom level from water level and water depth (blld)
-        call calc_blld(st_lake%cflag%wl, st_lake%calc%wl, st_lake%cflag%wd, st_lake%calc%wd,&
-                       st_lake%cflag%bl, st_lake%calc%bl, st_lake%num%bl)
+        call calc_blld(st_lake%cflag%wl, st_lake%cflag%wd, st_lake%calc%wl, st_lake%calc%wd,&
+                       st_lake%cflag%bl, st_lake%num%bl, st_lake%calc%bl)
       lake_blev_wdep = .true.
 #ifdef MPI_MSG
       ! -- Sum value for MPI (val)
@@ -1822,7 +1822,7 @@ module set_boundary
       end if
     else if (.not. lawl_given .and. labl_given .and. .not. lawd_given) then
       ! -- Set level from surface (levsurf)
-        call calc_lsurf(st_lake%cflag%bl, st_lake%cflag%wl, st_lake%calc%wl, st_lake%num%wl)
+        call calc_lsurf(st_lake%cflag%bl, st_lake%cflag%wl, st_lake%num%wl, st_lake%calc%wl)
       lake_wlev_surf = .true.
 #ifdef MPI_MSG
       ! -- Sum value for MPI (val)
@@ -1869,21 +1869,21 @@ module set_boundary
     !-------------------------------------------------------------------------------------------
     if (rive_blev_dept) then
       ! -- Calculate bottom level from surface level (blsl)
-        call calc_blsl(st_rive%cflag%de, st_rive%calc%de, st_rive%cflag%bl, st_rive%calc%bl,&
-                       st_rive%num%bl)
+        call calc_blsl(st_rive%cflag%de, st_rive%calc%de, st_rive%cflag%bl, st_rive%num%bl,&
+                       st_rive%calc%bl)
     else if (rive_blev_wdep) then
       ! -- Calculate bottom level from water level and water depth (blld)
-        call calc_blld(st_rive%cflag%wl, st_rive%calc%wl, st_rive%cflag%wd, st_rive%calc%wd,&
-                       st_rive%cflag%bl, st_rive%calc%bl, st_rive%num%bl)
+        call calc_blld(st_rive%cflag%wl, st_rive%cflag%wd, st_rive%calc%wl, st_rive%calc%wd,&
+                       st_rive%cflag%bl, st_rive%num%bl, st_rive%calc%bl)
     else if (rive_blev_surf) then
       ! -- Calculate level from surface (lsurf)
-        call calc_lsurf(st_rive%cflag%wl, st_rive%cflag%bl, st_rive%calc%bl, st_rive%num%bl)
+        call calc_lsurf(st_rive%cflag%wl, st_rive%cflag%bl, st_rive%num%bl, st_rive%calc%bl)
     end if
 
     if (rive_wlev_wdep) then
       ! -- Calculate water level from bottom level and water depth (wlbd)
-        call calc_wlbd(st_rive%cflag%bl, st_rive%calc%bl, st_rive%cflag%wd, st_rive%calc%wd,&
-                       st_rive%cflag%wl, st_rive%calc%wl, st_rive%num%wl)
+        call calc_wlbd(st_rive%cflag%bl, st_rive%cflag%wd, st_rive%calc%bl, st_rive%calc%wd,&
+                       st_rive%cflag%wl, st_rive%num%wl, st_rive%calc%wl)
     end if
 
   end subroutine update_rive_wblevel
@@ -1901,17 +1901,17 @@ module set_boundary
     !-------------------------------------------------------------------------------------------
     if (lake_blev_wdep) then
       ! -- Calculate bottom level from water level and water depth (blld)
-        call calc_blld(st_lake%cflag%wl, st_lake%calc%wl, st_lake%cflag%wd, st_lake%calc%wd,&
-                       st_lake%cflag%bl, st_lake%calc%bl, st_lake%num%bl)
+        call calc_blld(st_lake%cflag%wl, st_lake%cflag%wd, st_lake%calc%wl, st_lake%calc%wd,&
+                       st_lake%cflag%bl, st_lake%num%bl, st_lake%calc%bl)
     end if
 
     if (lake_wlev_wdep) then
       ! -- Calculate water level from bottom level and water depth (wlbd)
-        call calc_wlbd(st_lake%cflag%bl, st_lake%calc%bl, st_lake%cflag%wd, st_lake%calc%wd,&
-                       st_lake%cflag%wl, st_lake%calc%wl, st_lake%num%wl)
+        call calc_wlbd(st_lake%cflag%bl, st_lake%cflag%wd, st_lake%calc%bl, st_lake%calc%wd,&
+                       st_lake%cflag%wl, st_lake%num%wl, st_lake%calc%wl)
     else if (lake_wlev_surf) then
       ! -- Set level from surface (levsurf)
-        call calc_lsurf(st_lake%cflag%bl, st_lake%cflag%wl, st_lake%calc%wl, st_lake%num%wl)
+        call calc_lsurf(st_lake%cflag%bl, st_lake%cflag%wl, st_lake%num%wl, st_lake%calc%wl)
     end if
 
   end subroutine update_lake_wblevel

@@ -3,11 +3,10 @@ module initial_module
   use kind_module, only: I4
   use constval_module, only: TIMELEN
   use types_module, only: sim_set, ctrl_set, schm_set, grid_set, ftype_in, retn_in, parm_in
-  use types_module, only: geog_in
-  use types_module, only: rive_in, lake_in, path_in, retn_path, parm_path, geog_path, retn_fnum
-  use types_module, only: parm_fnum, geog_fnum, unit_in, clas_set, retn_set, parm_set, init_set
-  use types_module, only: seal_set, surfb_set, well_set, surfw_set, step_flag, ftype_out
-  use types_module, only: path_out, unit_out, out_time, out_step
+  use types_module, only: geog_in, rive_in, lake_in, path_in, retn_path, parm_path, geog_path
+  use types_module, only: retn_fnum, parm_fnum, geog_fnum, unit_in, clas_set, retn_set, parm_set
+  use types_module, only: init_set, seal_set, surfb_set, well_set, surfw_set, step_flag
+  use types_module, only: ftype_out, path_out, unit_out, out_time, out_step
   use utility_module, only: log_fnum
 
   implicit none
@@ -207,8 +206,7 @@ module initial_module
     st_out_type%srat = 0 ; st_out_type%wtab = 0 ; st_out_type%mass = 0
     st_out_type%velc = 0 ; st_out_type%rivr = 0 ; st_out_type%lakr = 0
     st_out_type%sufr = 0 ; st_out_type%dunr = 0 ; st_out_type%seal = 0
-    st_out_type%rech = 0 ; st_out_type%well = 0 ; st_out_type%calg = 0
-    st_out_type%horr = 0
+    st_out_type%rech = 0 ; st_out_type%well = 0 ; st_out_type%calg = 0 ; st_out_type%horr = 0
 
     ! input solution file
     st_ctrl%tstep_type = 0 ; st_ctrl%maxout_iter = 20 ; st_ctrl%picard_iter = 0

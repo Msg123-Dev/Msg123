@@ -47,7 +47,7 @@ module ici_module
     end if
 
     ! -- Bcast ici set (ici_set)
-      call bcast_ici_set(my_comp, my_grid, ici_file, mat_get, mat_put, cama_get, cama_put)
+      call bcast_ici_set(mat_get, mat_put, cama_get, cama_put, my_comp, my_grid, ici_file)
 
     call ici_init(my_comp, ici_file)
     call palm_TimeInit("MSG", comm=ici_get_comm_local())
@@ -279,8 +279,7 @@ module ici_module
       allocate(rive_flux(ncals), lake_flux(ncals), surf_flux(ncals), tot_flux(ncals))
       !$omp parallel do private(i)
       do i = 1, ncals
-        rive_flux(i) = DZERO ; lake_flux(i) = DZERO
-        surf_flux(i) = DZERO ; tot_flux(i) = DZERO
+        rive_flux(i) = DZERO ; lake_flux(i) = DZERO ; surf_flux(i) = DZERO ; tot_flux(i) = DZERO
       end do
       !$omp end parallel do
       if (st_out_type%rivr /= out_type(2) .and. st_in_type%rive >= 0) then

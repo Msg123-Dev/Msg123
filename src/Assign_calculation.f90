@@ -115,12 +115,12 @@ module assign_calc
       end if
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
-        call bcast_retn_clas(st_retn%totn, st_retn%name, st_retn%a, st_retn%n, st_retn%r)
+        call bcast_retn_clas(st_retn%totn, st_retn%a, st_retn%n, st_retn%r, st_retn%name)
       end if
 #endif
-      call set_clas2calc(st_retn%totn, st_retn%name, st_retn%a, st_hydr%read_vana)
-      call set_clas2calc(st_retn%totn, st_retn%name, st_retn%n, st_hydr%read_vann)
-      call set_clas2calc(st_retn%totn, st_retn%name, st_retn%r, st_hydr%read_resi)
+      call set_clas2calc(st_retn%totn, st_retn%a, st_retn%name, st_hydr%read_vana)
+      call set_clas2calc(st_retn%totn, st_retn%n, st_retn%name, st_hydr%read_vann)
+      call set_clas2calc(st_retn%totn, st_retn%r, st_retn%name, st_hydr%read_resi)
       deallocate(st_retn%a, st_retn%n, st_retn%r)
     end if
 
@@ -289,15 +289,15 @@ module assign_calc
 
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
-        call bcast_parm_clas(st_parm%totn, st_parm%name, st_parm%ksx, st_parm%ksy,&
-                             st_parm%ksz, st_parm%ss, st_parm%ts)
+        call bcast_parm_clas(st_parm%totn, st_parm%ksx, st_parm%ksy, st_parm%ksz, st_parm%ss,&
+                             st_parm%ts, st_parm%name)
       end if
 #endif
-      call set_clas2calc(st_parm%totn, st_parm%name, st_parm%ksx, st_hydr%read_hydx)
-      call set_clas2calc(st_parm%totn, st_parm%name, st_parm%ksy, st_hydr%read_hydy)
-      call set_clas2calc(st_parm%totn, st_parm%name, st_parm%ksz, st_hydr%read_hydz)
-      call set_clas2calc(st_parm%totn, st_parm%name, st_parm%ss, st_hydr%read_spst)
-      call set_clas2calc(st_parm%totn, st_parm%name, st_parm%ts, st_hydr%read_pors)
+      call set_clas2calc(st_parm%totn, st_parm%ksx, st_parm%name, st_hydr%read_hydx)
+      call set_clas2calc(st_parm%totn, st_parm%ksy, st_parm%name, st_hydr%read_hydy)
+      call set_clas2calc(st_parm%totn, st_parm%ksz, st_parm%name, st_hydr%read_hydz)
+      call set_clas2calc(st_parm%totn, st_parm%ss, st_parm%name, st_hydr%read_spst)
+      call set_clas2calc(st_parm%totn, st_parm%ts, st_parm%name, st_hydr%read_pors)
       deallocate(st_parm%ksx, st_parm%ksy, st_parm%ksz, st_parm%ss, st_parm%ts)
     end if
 
@@ -670,11 +670,11 @@ module assign_calc
 
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
-        call bcast_clas_val(msout_tnum, massout_name, clas_mass)
+        call bcast_clas_val(msout_tnum, clas_mass, massout_name)
       end if
 #endif
 
-      call set_clas2calc(msout_tnum, massout_name, clas_mass, real_mass, mass_cflag, mass_num)
+      call set_clas2calc(msout_tnum, clas_mass, massout_name, real_mass, mass_cflag, mass_num)
       !$omp parallel do private(i)
       do i = 1, ncalc
         mass_val(i) = nint(real_mass(i))

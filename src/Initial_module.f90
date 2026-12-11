@@ -156,8 +156,7 @@ module initial_module
     st_in_type%geog = -1 ; st_in_type%init = -1 ; st_in_type%seal = -1
     st_in_type%rech = -1 ; st_in_type%well = -1 ; st_in_type%weks = -1
     st_in_type%weke = -1 ; st_in_type%rive = -1 ; st_in_type%lake = -1
-    st_in_type%prec = -1 ; st_in_type%evap = -1 ; st_in_type%wtab = -1
-    st_in_type%mass = -1 ; st_in_type%rfra = -1
+    st_in_type%prec = -1 ; st_in_type%evap = -1 ; st_in_type%mass = -1 ; st_in_type%rfra = -1
 
     st_retf_type%vana = -1 ; st_retf_type%vann = -1 ; st_retf_type%resi = -1
     st_parf_type%pakx = -1 ; st_parf_type%paky = -1 ; st_parf_type%pakz = -1

@@ -85,7 +85,7 @@ module types_module
   type :: ftype_in
     integer(I4) :: grid, retn, parm, geog, init
     integer(I4) :: seal, rech, well, weks, weke, rive, lake
-    integer(I4) :: prec, evap, wtab, mass, rfra
+    integer(I4) :: prec, evap, mass, rfra
   end type ftype_in
 
   type :: retn_in

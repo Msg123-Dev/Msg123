@@ -220,9 +220,6 @@ module read_input
     ! -- Read geography name list (geog_list)
       call read_geog_list()
 
-    ! -- Read water table name list (wtab_list)
-      call read_wtab_list()
-
     ! -- Read massbalance name list (mass_list)
       call read_mass_list()
 
@@ -1370,35 +1367,6 @@ module read_input
 
   end subroutine read_geog_list
 
-  subroutine read_wtab_list()
-  !*********************************************************************************************
-  ! read_wtab_list -- Read water table name list
-  !*********************************************************************************************
-    ! -- modules
-
-    ! -- inout
-
-    ! -- local
-    integer(I4) :: ierr
-    integer(I4) :: wtab_type
-    namelist/set_wtab/wtab_type
-    !-------------------------------------------------------------------------------------------
-    ierr = 0 ; wtab_type = -1
-    rewind(unit=main_fnum)
-    read(unit=main_fnum,nml=set_wtab,iostat=ierr)
-
-    if (ierr /= 0 .and. find_nml_name("set_wtab", main_name(1:main_namen))) then
-      call write_err_stop("While reading water table section in main file.")
-    end if
-
-    if (wtab_type /= in_type(7)) then
-      call write_logf("Set not to use water table depth output function.")
-    end if
-
-    st_in_type%wtab = wtab_type
-
-  end subroutine read_wtab_list
-
   subroutine read_mass_list()
   !*********************************************************************************************
   ! read_mass_list -- Read massbalance name list
@@ -1927,6 +1895,11 @@ module read_input
         st_out_path%calg = "calg_"//str_sim_name//".csv"
       end select
     end do
+
+    if (st_out_type%mass == out_type(1) .and.&
+        all(st_in_type%mass /= [in_type(1), in_type(3:7)])) then
+      call write_err_stop("Set mass_type (1 or 3 to 7) to output mass.")
+    end if
 
     deallocate(str_sim_name)
 

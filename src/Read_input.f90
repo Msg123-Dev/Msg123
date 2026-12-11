@@ -300,10 +300,8 @@ module read_input
 
     if (sim_type == -1) then
       call write_logf("Simulation type is steady-state.")
-      sdate(:) = 0
     else if (sim_type == 0) then
       call write_logf("Simulation type is long-term-steady.")
-      sdate(:) = 0
     else if (sim_type == 1) then
       call write_logf("Simulation type is transient-simulation.")
     else
@@ -324,12 +322,13 @@ module read_input
 
     ! -- local
     integer(I4) :: ierr
-    integer(I4) :: stime_type
+    integer(I4) :: stime_type, calen_type
     real(DP) :: end_time, calc_multi
     character(TIMELEN) :: calc_unit
-    namelist/set_calc_time/stime_type, sdate, edate, end_time, calc_unit
+    namelist/set_calc_time/stime_type, sdate, edate, end_time, calc_unit, calen_type
     !-------------------------------------------------------------------------------------------
-    ierr = 0 ; stime_type = -1 ; end_time = DZERO ; calc_multi = DZERO ; calc_unit = ""
+    ierr = 0 ; stime_type = -1 ; calen_type = 0 ; end_time = DZERO ; calc_multi = DZERO
+    calc_unit = "" ; sdate(:) = 0 ; edate(:) = 0
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_calc_time,iostat=ierr)
 
@@ -341,22 +340,36 @@ module read_input
       call write_err_stop("Specify correct number for start time type in main file.")
     end if
 
+    if (calen_type < 0 .or. calen_type > 1) then
+      call write_err_stop("Specify correct number for calendar type in main file.")
+    end if
+
+    if (st_sim%sim_type /= 1) then
+      sdate(:) = 0 ; edate(:) = 0
+    else if (sdate(1) == 0 .or. edate(1) == 0) then
+      call write_err_stop("Specify the start and end dates (sdate, edate) for a transient "//&
+                          "simulation.")
+    end if
+
     if (len_trim(calc_unit) == 0) then
       call write_err_stop("Specify calculation time unit in main file.")
+    else if (calc_unit == "MON") then
+      call write_err_stop("MON cannot be used for the calculation time unit.")
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, calc_unit, "main file", sdate, calc_multi)
+        call conv_unit(st_mpi%rank, calc_unit, "main file", calc_multi)
       if (st_sim%sim_type == 1) then
         ! -- Check calculation date (date)
-          call check_date(sdate, edate)
+          call check_date(calen_type, sdate, edate)
         ! -- Calculate end time (etime)
-          call calc_etime(sdate, edate, end_time)
+          call calc_etime(calen_type, sdate, edate, end_time)
       else
         end_time = end_time*calc_multi
       end if
     end if
 
-    st_sim%res_type = stime_type ; st_sim%sta_date = sdate ; st_sim%end_date = edate
+    st_sim%res_type = stime_type ; st_sim%calen_type = calen_type
+    st_sim%sta_date = sdate ; st_sim%end_date = edate
     st_sim%end_time = end_time ; st_sim%cal_fact = calc_multi ; st_sim%cal_unit = calc_unit
 
   end subroutine read_calc_time_list
@@ -1115,6 +1128,8 @@ module read_input
       call write_err_stop("Specify initial file path in main file.")
     else if (init_type == in_type(7) .and. init_dept == SNOVAL) then
       call write_err_stop("Specify depth from surface elevation in main file.")
+    else if (init_unit == "MON") then
+      call write_err_stop("MON cannot be used for the initial time unit.")
     else if (init_type == in_type(0) .and. st_sim%res_type >= 1) then
       if (all(unit_list(:) /= init_unit)) then
         call write_err_stop("Specify initial unit in main file.")
@@ -1423,24 +1438,24 @@ module read_input
 
   end subroutine read_mass_list
 
-  subroutine check_date(stad, endd)
+  subroutine check_date(calen_type, stad, endd)
   !*********************************************************************************************
   ! check_date -- Check calculation date
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    integer(I4), intent(in) :: stad(:), endd(:)
+    integer(I4), intent(in) :: calen_type, stad(:), endd(:)
     ! -- local
     integer(I4) :: staday, endday
-    logical :: date_flag = .false.
+    logical :: date_flag
     !-------------------------------------------------------------------------------------------
-    staday = 0 ; endday = 0
+    staday = 0 ; endday = 0 ; date_flag = .false.
     if (stad(2) >= 1 .and. stad(2) <= 12) then
-      staday = get_days(stad(1), stad(2))
+      staday = get_days(stad(1), stad(2), calen_type)
     end if
     if (endd(2) >= 1 .and. endd(2) <= 12) then
-      endday = get_days(endd(1), endd(2))
+      endday = get_days(endd(1), endd(2), calen_type)
     end if
     if (stad(1) <= 0 .or. endd(1) <= 0) then
       date_flag = .true.
@@ -1678,13 +1693,14 @@ module read_input
 
   end subroutine check_tinp
 
-  subroutine calc_etime(stad, endd, etime)
+  subroutine calc_etime(calen_type, stad, endd, etime)
   !*********************************************************************************************
   ! calc_etime -- Calculate end time
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: MINSEC, HOURSEC, DAYSEC
     ! -- inout
+    integer(I4), intent(in) :: calen_type
     integer(I4), intent(inout) :: stad(:), endd(:)
     real(DP), intent(out) :: etime
     ! -- local
@@ -1718,7 +1734,7 @@ module read_input
       if (endd(2) == 0) then
         endd(2) = 12 ; endd(1) = endd(1) - 1
       end if
-      temp_day = get_days(endd(1), endd(2)) + endd(3)
+      temp_day = get_days(endd(1), endd(2), calen_type) + endd(3)
     else
       temp_day = endd(3)
     end if
@@ -1731,7 +1747,7 @@ module read_input
         endmonth = endd(2) - 1
       end if
       month_loop: do while (stamonth <= endmonth)
-        temp_day = get_days(stayear, stamonth)
+        temp_day = get_days(stayear, stamonth, calen_type)
         etime = etime + temp_day*DAYSEC
         stamonth = stamonth + 1
       end do month_loop

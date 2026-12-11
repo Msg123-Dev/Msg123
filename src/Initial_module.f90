@@ -1,7 +1,7 @@
 module initial_module
   ! -- modules
-  use kind_module, only: I4
-  use constval_module, only: TIMELEN
+  use kind_module, only: I4, DP
+  use constval_module, only: TIMELEN, MONSEC, YEARSEC
   use types_module, only: sim_set, ctrl_set, schm_set, grid_set, ftype_in, retn_in, parm_in
   use types_module, only: geog_in, rive_in, lake_in, path_in, retn_path, parm_path, geog_path
   use types_module, only: retn_fnum, parm_fnum, geog_fnum, unit_in, clas_set, retn_set, parm_set
@@ -11,7 +11,7 @@ module initial_module
 
   implicit none
   private
-  public :: init_msg, init_log
+  public :: init_msg, init_log, conv_unit_sec, conv_sec_unit
 
   !file type
   integer(I4), allocatable, public :: in_type(:), out_type(:)
@@ -142,7 +142,7 @@ module initial_module
   ! init_var -- Initialize variables
   !*********************************************************************************************
     ! -- module
-    use kind_module, only: SP, DP
+    use kind_module, only: SP
     use constval_module, only: CHALEN, INF_SPEC, INF_CLAS, INF_POIN, INF_2DTX, INF_2DBI
     use constval_module, only: INF_3DTX, INF_3DBI, INF_EXTR, OUTF_TABL, OUTF_2DBI, OUTF_3DBI
     use constval_module, only: SZERO, SINFI, DZERO
@@ -233,7 +233,7 @@ module initial_module
     st_schm%rech_dunn_type = 0 ; st_schm%rech_dunn_hwid = DZERO ; st_schm%rech_root_type = 0
 
     ! time unit
-    unit_list = ["SEC", "MIN", "HOU", "DAY", "YEA"]
+    unit_list = ["SEC", "MIN", "HOU", "DAY", "MON", "YEA"]
 
     !file type
     allocate(in_type(0:7), out_type(3))
@@ -324,5 +324,96 @@ module initial_module
     !$ call OMP_SET_MAX_ACTIVE_LEVELS(1)
 
   !$ end subroutine init_omp
+
+  function conv_unit_sec(utime, multi) result(stime)
+  !*********************************************************************************************
+  ! conv_unit_sec -- Convert time in unit to seconds from the start
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    real(DP), intent(in) :: utime, multi
+    ! -- local
+    integer(I4) :: unit_mon, unit_num
+    real(DP) :: stime, sta_sec
+    !-------------------------------------------------------------------------------------------
+    if (st_sim%sim_type == 1 .and. (multi == MONSEC .or. multi == YEARSEC)) then
+      unit_mon = nint(multi/MONSEC)
+      unit_num = floor(utime)
+      sta_sec = get_mon_sec(unit_num*unit_mon)
+      stime = sta_sec + (utime - unit_num)*(get_mon_sec((unit_num + 1)*unit_mon) - sta_sec)
+    else
+      stime = utime*multi
+    end if
+
+  end function conv_unit_sec
+
+  function conv_sec_unit(stime, multi) result(utime)
+  !*********************************************************************************************
+  ! conv_sec_unit -- Convert seconds from the start to time in unit
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    real(DP), intent(in) :: stime, multi
+    ! -- local
+    integer(I4) :: unit_mon, unit_num
+    real(DP) :: utime, sta_sec, end_sec
+    !-------------------------------------------------------------------------------------------
+    if (st_sim%sim_type == 1 .and. (multi == MONSEC .or. multi == YEARSEC)) then
+      unit_mon = nint(multi/MONSEC)
+      unit_num = floor(stime/multi)
+      sta_sec = get_mon_sec(unit_num*unit_mon)
+      do while (sta_sec > stime)
+        unit_num = unit_num - 1
+        sta_sec = get_mon_sec(unit_num*unit_mon)
+      end do
+      end_sec = get_mon_sec((unit_num + 1)*unit_mon)
+      do while (end_sec <= stime)
+        unit_num = unit_num + 1
+        sta_sec = end_sec
+        end_sec = get_mon_sec((unit_num + 1)*unit_mon)
+      end do
+      utime = unit_num + (stime - sta_sec)/(end_sec - sta_sec)
+    else
+      utime = stime/multi
+    end if
+
+  end function conv_sec_unit
+
+  function get_mon_sec(mon_num) result(mon_sec)
+  !*********************************************************************************************
+  ! get_mon_sec -- Get seconds from the start date to the date mon_num months later
+  !*********************************************************************************************
+    ! -- modules
+    use constval_module, only: DAYSEC
+    use utility_module, only: get_days
+    ! -- inout
+    integer(I4), intent(in) :: mon_num
+    ! -- local
+    integer(I4) :: i, year, mon, mon_sum
+    integer(I4) :: ymd(3,2), day_num(2)
+    real(DP) :: mon_sec
+    !-------------------------------------------------------------------------------------------
+    mon_sum = 12*st_sim%sta_date(1) + st_sim%sta_date(2) - 1 + mon_num
+    ymd(:,1) = st_sim%sta_date(1:3)
+    ymd(1,2) = mon_sum/12
+    ymd(2,2) = mod(mon_sum, 12) + 1
+    ymd(3,2) = min(ymd(3,1), get_days(ymd(1,2), ymd(2,2), st_sim%calen_type))
+    do i = 1, 2
+      year = ymd(1,i)
+      mon = ymd(2,i)
+      if (mon <= 2) then
+        year = year - 1
+        mon = mon + 12
+      end if
+      day_num(i) = 365*year + (153*(mon - 3) + 2)/5 + ymd(3,i)
+      if (st_sim%calen_type == 0) then
+        day_num(i) = day_num(i) + year/4 - year/100 + year/400
+      end if
+    end do
+    mon_sec = real(day_num(2) - day_num(1), kind=DP)*DAYSEC
+
+  end function get_mon_sec
 
 end module initial_module

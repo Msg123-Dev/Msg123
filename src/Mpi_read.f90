@@ -4,7 +4,7 @@ module mpi_read
   use kind_module, only: I4, SP, DP
   use utility_module, only: st_mpi, write_err_read, write_err_stop
   use mpi_utility, only: mpimax_val
-  use initial_module, only: in_type, st_sim, st_grid, st_init
+  use initial_module, only: in_type, st_sim, st_grid, st_init, conv_unit_sec
   use mpi
 
   implicit none
@@ -839,7 +839,7 @@ module mpi_read
       if (ierr /= MPI_SUCCESS) then
         call write_err_read(fnum)
       end if
-      fetime = read_etime*fmulti
+      fetime = conv_unit_sec(real(read_etime, kind=DP), fmulti)
       if (st_sim%res_type == 0 .or. st_sim%sim_type /= 1) then
         time_flag = 1
         call MPI_FILE_SET_VIEW(fnum, read_head, MPI_REAL4, fview, "native", MPI_INFO_NULL,ierr)
@@ -888,8 +888,7 @@ module mpi_read
     ierr = 0 ; time_flag = 0 ; count_num = 0
 
     do while (time_flag == 0)
-      fetime = finend + fstep*count_num
-      fetime = fetime*fmulti
+      fetime = conv_unit_sec(finend + fstep*count_num, fmulti)
       if (fetime <= st_init%rest_time .and. st_sim%res_type >= 1 .and.&
           st_sim%sim_type == 1) then
         call close_mpi_file(fnum)

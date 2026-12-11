@@ -62,7 +62,7 @@ module nonlinear_solution
     use constval_module, only: VARLEN
     use types_module, only: kryl_set, amgt_set, coef_set
     use utility_module, only: write_err_stop
-    use initial_module, only: st_out_step
+    use initial_module, only: st_out_step, st_out_unit
     use set_boundary, only: surfonly_reg
     use make_linearsystem, only: make_matvec
     use check_simulation, only: check_abserrmax, check_residual
@@ -186,7 +186,7 @@ module nonlinear_solution
           if (st_out_step%rest == DZERO) then
             ! -- Write restart file (rest)
               call write_rest(st_sol)
-          else if (check_outstep(st_out_step%rest)) then
+          else if (check_outstep(st_out_step%rest, st_out_unit%rest)) then
             ! -- Write restart file (rest)
               call write_rest(st_sol)
           end if
@@ -488,7 +488,7 @@ module nonlinear_solution
         if (st_out_step%rest == DZERO) then
           ! -- Write restart file (rest)
             call write_rest(st_sol)
-        else if (check_outstep(st_out_step%rest)) then
+        else if (check_outstep(st_out_step%rest, st_out_unit%rest)) then
           ! -- Write restart file (rest)
             call write_rest(st_sol)
         end if
@@ -545,7 +545,7 @@ module nonlinear_solution
         if (st_out_step%rest == DZERO) then
           ! -- Write restart file (rest)
             call write_rest(st_sol)
-        else if (check_outstep(st_out_step%rest)) then
+        else if (check_outstep(st_out_step%rest, st_out_unit%rest)) then
           ! -- Write restart file (rest)
             call write_rest(st_sol)
         end if

@@ -1667,6 +1667,13 @@ module mpi_set
       end if
     end if
 
+    call MPI_BCAST(st_sim%calen_type, 1, MPI_INTEGER, 0, st_mpi%comm, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      if (st_mpi%rank == 0) then
+        call write_err_stop("Broadcast calendar type.")
+      end if
+    end if
+
     call MPI_BCAST(st_sim%end_time, 1, MPI_REAL8, 0, st_mpi%comm, ierr)
     if (ierr /= MPI_SUCCESS) then
       if (st_mpi%rank == 0) then

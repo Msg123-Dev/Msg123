@@ -3,12 +3,12 @@ module time_module
   use kind_module, only: I4, SP, DP
   use types_module, only: sol_set
   use constval_module, only: SZERO, DZERO, DONE, DSMAL
-  use utility_module, only: st_mpi
+  use utility_module, only: st_mpi, conv_unit
   use initial_module, only: st_sim, st_ctrl, st_in_type, st_rivf_type, st_lakf_type, st_seal
   use initial_module, only: st_rech, st_prec, st_evap, st_well, st_riwl, st_riwd, st_ribl
   use initial_module, only: st_ride, st_riwi, st_rile, st_ribk, st_ribt, st_lawl, st_lawd
-  use initial_module, only: st_labl, st_laar, st_step_flag, st_schm, st_out_step
-  use initial_module, only: st_labk, st_labt, st_rfra
+  use initial_module, only: st_labl, st_laar, st_step_flag, st_schm, st_out_step, st_out_unit
+  use initial_module, only: st_labk, st_labt, st_rfra, conv_unit_sec, conv_sec_unit
   use open_file, only: st_intre, st_intpr, st_intev
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
@@ -83,7 +83,7 @@ module time_module
       st_time%current_t = DZERO
     end if
 
-    st_time%now_time = st_time%current_t/st_sim%cal_fact
+    st_time%now_time = conv_sec_unit(st_time%current_t, st_sim%cal_fact)
     st_time%delt_inv = DONE/st_time%delt
 
     if (st_time%conv_flag .or. timestep_num == 0) then
@@ -117,7 +117,6 @@ module time_module
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: DNOVAL
-    use utility_module, only: conv_unit
     use initial_module, only: st_init
     use read_input, only: len_scal, z_base
     use calc_parameter, only: calc_srat_rperm
@@ -189,7 +188,7 @@ module time_module
         st_time%current_t = st_init%rest_time
       end if
 
-      st_time%now_time = st_time%current_t/st_sim%cal_fact
+      st_time%now_time = conv_sec_unit(st_time%current_t, st_sim%cal_fact)
 
 #ifdef MPI_MSG
       ! -- Write MPI 3D binary file (mpi_3dbin)
@@ -219,13 +218,12 @@ module time_module
 #endif
         if (boundstep >= 1) then
           st_time%inter_time = st_time%current_t - resi_time
-          ! -- Set next date (date)
-            call set_date(st_time%inter_time, st_time%now_date, resi_time)
-          resi_time = st_time%current_t + resi_time
-          if (trim(adjustl(st_sim%cal_unit)) == "YEA") then
-            call conv_unit(st_mpi%rank, st_sim%cal_unit, "main file", st_time%now_date,&
-                           st_sim%cal_fact)
+          resi_time = DZERO
+          if (st_sim%sim_type == 1) then
+            ! -- Set next date (date)
+              call set_date(st_time%inter_time, st_time%now_date, resi_time)
           end if
+          resi_time = st_time%current_t - resi_time
         end if
         ! -- Get next delta time (next_delt)
           st_time%delt = get_next_delt(boundstep, st_sol%stor_new, st_sol%stor_old)
@@ -990,13 +988,20 @@ module time_module
 
     min_outtime = st_sim%end_time
     if (st_sim%sim_type == 0 .or. st_ctrl%outstep_type == 1) then
-      min_outtime = min(get_nextout(st_out_step%head), get_nextout(st_out_step%rest),&
-                        get_nextout(st_out_step%srat), get_nextout(st_out_step%wtab),&
-                        get_nextout(st_out_step%mass), get_nextout(st_out_step%velc),&
-                        get_nextout(st_out_step%rivr), get_nextout(st_out_step%lakr),&
-                        get_nextout(st_out_step%sufr), get_nextout(st_out_step%dunr),&
-                        get_nextout(st_out_step%horr), get_nextout(st_out_step%seal),&
-                        get_nextout(st_out_step%well), get_nextout(st_out_step%rech))
+      min_outtime = min(get_nextout(st_out_step%head, st_out_unit%head),&
+                        get_nextout(st_out_step%rest, st_out_unit%rest),&
+                        get_nextout(st_out_step%srat, st_out_unit%srat),&
+                        get_nextout(st_out_step%wtab, st_out_unit%wtab),&
+                        get_nextout(st_out_step%mass, st_out_unit%mass),&
+                        get_nextout(st_out_step%velc, st_out_unit%velc),&
+                        get_nextout(st_out_step%rivr, st_out_unit%rivr),&
+                        get_nextout(st_out_step%lakr, st_out_unit%lakr),&
+                        get_nextout(st_out_step%sufr, st_out_unit%sufr),&
+                        get_nextout(st_out_step%dunr, st_out_unit%dunr),&
+                        get_nextout(st_out_step%horr, st_out_unit%horr),&
+                        get_nextout(st_out_step%seal, st_out_unit%seal),&
+                        get_nextout(st_out_step%well, st_out_unit%well),&
+                        get_nextout(st_out_step%rech, st_out_unit%rech))
     end if
 
     if (st_time%delt > st_sim%max_step) then
@@ -2010,10 +2015,10 @@ module time_module
       ndate(4) = ndate(4) + 1 ; ndate(5) = ndate(5) - 60
     end if
     if (ndate(4) >= 24) then
-      ndate(3) = ndate(3) + 1 ; ndate(4) = ndate(4) - 24
+      iday = iday + 1 ; ndate(4) = ndate(4) - 24
     end if
 
-    monday = get_days(ndate(1), ndate(2))
+    monday = get_days(ndate(1), ndate(2), st_sim%calen_type)
     do i = 1, iday
       ndate(3) = ndate(3) + 1
       if (ndate(3) > monday) then
@@ -2021,13 +2026,13 @@ module time_module
         if (ndate(2) > 12) then
           ndate(1) = ndate(1) + 1 ; ndate(2) = 1
         end if
-        monday = get_days(ndate(1), ndate(2))
+        monday = get_days(ndate(1), ndate(2), st_sim%calen_type)
       end if
     end do
 
   end subroutine set_date
 
-  function get_nextout(step_val) result(next_outtime)
+  function get_nextout(step_val, step_unit) result(next_outtime)
   !*********************************************************************************************
   ! get_nextout -- Get next output time
   !*********************************************************************************************
@@ -2035,11 +2040,23 @@ module time_module
 
     ! -- inout
     real(DP), intent(in) :: step_val
+    character(*), intent(in) :: step_unit
     ! -- local
-    real(DP) :: next_outtime, outstep_num
+    real(DP) :: next_outtime, outstep_num, unit_fact, step_num
     !-------------------------------------------------------------------------------------------
     next_outtime = st_sim%end_time
-    if (step_val > DZERO) then
+    if (step_val > DZERO .and. st_sim%sim_type == 1 .and.&
+        (step_unit == "MON" .or. step_unit == "YEA")) then
+      ! -- Convert unit (unit)
+        call conv_unit(st_mpi%rank, step_unit, "output time", unit_fact)
+      step_num = anint(step_val/unit_fact)
+      outstep_num = aint(conv_sec_unit(st_time%current_t, unit_fact)/step_num) + DONE
+      next_outtime = conv_unit_sec(outstep_num*step_num, unit_fact)
+      do while (next_outtime <= st_time%current_t + time_tol)
+        outstep_num = outstep_num + DONE
+        next_outtime = conv_unit_sec(outstep_num*step_num, unit_fact)
+      end do
+    else if (step_val > DZERO) then
       outstep_num = aint(st_time%current_t/step_val) + DONE
       next_outtime = outstep_num*step_val
       do while (next_outtime <= st_time%current_t + time_tol)
@@ -2050,7 +2067,7 @@ module time_module
 
   end function get_nextout
 
-  function check_outstep(step_val) result(out_flag)
+  function check_outstep(step_val, step_unit) result(out_flag)
   !*********************************************************************************************
   ! check_outstep -- Check output step
   !*********************************************************************************************
@@ -2058,8 +2075,10 @@ module time_module
 
     ! -- inout
     real(DP), intent(in) :: step_val
+    character(*), intent(in) :: step_unit
     ! -- local
     integer(I4) :: step_flag
+    real(DP) :: outstep_num, unit_fact, step_num
     logical :: out_flag
     !-------------------------------------------------------------------------------------------
     step_flag = count_step_flag()
@@ -2070,6 +2089,13 @@ module time_module
       out_flag = .true.
     else if (st_sim%sim_type == 1 .and. st_ctrl%outstep_type == 0) then
       out_flag = .false.
+    else if (st_sim%sim_type == 1 .and. (step_unit == "MON" .or. step_unit == "YEA")) then
+      ! -- Convert unit (unit)
+        call conv_unit(st_mpi%rank, step_unit, "output time", unit_fact)
+      step_num = anint(step_val/unit_fact)
+      outstep_num = anint(conv_sec_unit(st_time%current_t, unit_fact)/step_num)
+      out_flag = abs(st_time%current_t - conv_unit_sec(outstep_num*step_num, unit_fact))&
+                 <= time_tol
     else
       out_flag = abs(st_time%current_t - anint(st_time%current_t/step_val)*step_val) <= time_tol
     end if

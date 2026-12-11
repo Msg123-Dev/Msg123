@@ -21,7 +21,7 @@ module types_module
 
   type :: sim_set
     integer(I4) :: sim_type, res_type, reg_type, reg_neib
-    integer(I4) :: sta_date(6), end_date(6)
+    integer(I4) :: calen_type, sta_date(6), end_date(6)
     character(:), allocatable :: sim_name, cal_unit, reg_name, inact_name
     real(DP) :: end_time, ini_step, min_step, max_step, inc_fact, dec_fact, cal_fact
   end type sim_set
@@ -85,7 +85,7 @@ module types_module
   type :: ftype_in
     integer(I4) :: grid, retn, parm, geog, init
     integer(I4) :: seal, rech, well, weks, weke, rive, lake
-    integer(I4) :: prec, evap, wtab, mass, rfra
+    integer(I4) :: prec, evap, mass, rfra
   end type ftype_in
 
   type :: retn_in

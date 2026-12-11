@@ -15,7 +15,7 @@ module constval_module
   integer(I4), parameter :: INOVAL = -9999
 
   real(SP), parameter :: MINSEC = 60_SP, HOURSEC = 3600_SP
-  real(SP), parameter :: DAYSEC = 86400_SP, YEARSEC = 31536000_SP
+  real(SP), parameter :: DAYSEC = 86400_SP, MONSEC = 2628000_SP, YEARSEC = 31536000_SP
 
   real(SP), parameter :: SZERO = 0.00_SP, SONE = 1.00_SP, SHALF = 0.50_SP
   real(SP), parameter :: STWO = 2.00_SP, SQUA = 0.25_SP, SINFI = 1.00E+10_SP

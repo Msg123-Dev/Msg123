@@ -795,7 +795,7 @@ module check_condition
     integer(I4) :: wtab_file
     character(:), allocatable :: out_mess
     !-------------------------------------------------------------------------------------------
-    if (st_out_type%wtab == out_type(2) .and. st_in_type%wtab == in_type(7)) then
+    if (st_out_type%wtab == out_type(2)) then
       allocate(character(len=0) :: out_mess)
       wtab_file = 0 ; out_mess = "output water table"
       ! -- Open output binary file (out_binf)

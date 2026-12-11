@@ -520,7 +520,7 @@ module open_file
       st_init%multi = st_sim%cal_fact
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, init_unit, err_mes, st_sim%sta_date, st_init%multi)
+        call conv_unit(st_mpi%rank, init_unit, err_mes, st_init%multi)
     end if
 
     deallocate(txt_init_type)
@@ -643,7 +643,7 @@ module open_file
       st_seal%multi = SINFI ; st_seal%etime = SINFI
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, seal_unit, "input "//vname, st_sim%sta_date, st_seal%multi)
+        call conv_unit(st_mpi%rank, seal_unit, "input "//vname, st_seal%multi)
     end if
 
     st_seal%totn = st_grid%nxyz
@@ -820,7 +820,7 @@ module open_file
       st_rech%multi = SINFI ; st_rech%etime = SINFI
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, rech_unit, "input "//vname, st_sim%sta_date, st_rech%multi)
+        call conv_unit(st_mpi%rank, rech_unit, "input "//vname, st_rech%multi)
     end if
 
     st_rech%totn = st_grid%nx*st_grid%ny
@@ -1015,7 +1015,7 @@ module open_file
       st_well%multi = SINFI ; st_well%etime = SINFI
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, well_unit, "input "//vname, st_sim%sta_date, st_well%multi)
+        call conv_unit(st_mpi%rank, well_unit, "input "//vname, st_well%multi)
     end if
 
     st_well%totn = st_grid%nxyz
@@ -1268,7 +1268,7 @@ module open_file
       st_prec%multi = SINFI ; st_prec%etime = SINFI
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, prec_unit, "input "//vname, st_sim%sta_date, st_prec%multi)
+        call conv_unit(st_mpi%rank, prec_unit, "input "//vname, st_prec%multi)
     end if
 
     st_prec%totn = st_grid%nx*st_grid%ny
@@ -1441,7 +1441,7 @@ module open_file
       st_evap%multi = SINFI ; st_evap%etime = SINFI
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, evap_unit, "input "//vname, st_sim%sta_date, st_evap%multi)
+        call conv_unit(st_mpi%rank, evap_unit, "input "//vname, st_evap%multi)
     end if
 
     st_evap%totn = st_grid%nx*st_grid%ny
@@ -1612,7 +1612,7 @@ module open_file
       st_rfra%multi = SINFI ; st_rfra%etime = SINFI
     else
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, rfra_unit, "input "//vname, st_sim%sta_date, st_rfra%multi)
+        call conv_unit(st_mpi%rank, rfra_unit, "input "//vname, st_rfra%multi)
     end if
 
     st_rfra%totn = st_grid%nxyz
@@ -1889,7 +1889,7 @@ module open_file
         rive_multi = SINFI ; rive_etime = SINFI
       else
         ! -- Convert unit (unit)
-          call conv_unit(st_mpi%rank, unit_rive, mess_rive, st_sim%sta_date, rive_multi)
+          call conv_unit(st_mpi%rank, unit_rive, mess_rive, rive_multi)
       end if
 
       rive_totn = st_grid%nx*st_grid%ny
@@ -2273,7 +2273,7 @@ module open_file
         lake_multi = SINFI ; lake_etime = SINFI
       else
         ! -- Convert unit (unit)
-          call conv_unit(st_mpi%rank, unit_lake, mess_lake, st_sim%sta_date, lake_multi)
+          call conv_unit(st_mpi%rank, unit_lake, mess_lake, lake_multi)
       end if
 
       lake_totn = st_grid%nx*st_grid%ny
@@ -2536,7 +2536,7 @@ module open_file
     out_trel = DZERO
     if (out_tint > 0) then
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, out_unit, out_chra, st_sim%sta_date, out_trel)
+        call conv_unit(st_mpi%rank, out_unit, out_chra, out_trel)
       out_trel = out_trel*out_tint
     else if (out_tint < 0) then
       out_trel = -DONE
@@ -2577,7 +2577,7 @@ module open_file
 
     if (out_mass_time > 0) then
       ! -- Convert unit (unit)
-        call conv_unit(st_mpi%rank, out_mass_unit, out_chra, st_sim%sta_date, st_out_step%mass)
+        call conv_unit(st_mpi%rank, out_mass_unit, out_chra, st_out_step%mass)
       st_out_step%mass = st_out_step%mass*out_mass_time
     else if (out_mass_time < 0) then
       st_out_step%mass = -DONE

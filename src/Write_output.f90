@@ -32,7 +32,7 @@ module write_output
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: SZERO
-    use initial_module, only: out_type, st_out_type, st_out_step
+    use initial_module, only: out_type, st_out_type, st_out_step, st_out_unit
     use prep_calculation, only: st_time
     use check_simulation, only: check_outtiming, write_flag
     use allocate_output, only: allocate_outvar
@@ -125,7 +125,7 @@ module write_output
       if (st_out_step%head == SZERO) then
         ! -- Write output head file (out_headf)
           call write_out_headf(time_val, st_sol)
-      else if (check_outstep(st_out_step%head)) then
+      else if (check_outstep(st_out_step%head, st_out_unit%head)) then
         ! -- Write output head file (out_headf)
           call write_out_headf(time_val, st_sol)
       else if (lasttime_flag == 1) then
@@ -150,7 +150,7 @@ module write_output
         if (st_out_step%srat == SZERO) then
           ! -- Write output saturation file (out_sratf)
             call write_out_sratf(time_val, st_sol)
-        else if (check_outstep(st_out_step%srat)) then
+        else if (check_outstep(st_out_step%srat, st_out_unit%srat)) then
           ! -- Write output saturation file (out_sratf)
             call write_out_sratf(time_val, st_sol)
         else if (lasttime_flag == 1) then
@@ -163,7 +163,7 @@ module write_output
         if (st_out_step%wtab == SZERO) then
           ! -- Write watertable file (out_wtabf)
             call write_out_wtabf(time_val, st_sol)
-        else if (check_outstep(st_out_step%wtab)) then
+        else if (check_outstep(st_out_step%wtab, st_out_unit%wtab)) then
           ! -- Write watertable file (out_wtabf)
             call write_out_wtabf(time_val, st_sol)
         else if (lasttime_flag== 1) then
@@ -176,7 +176,7 @@ module write_output
         if (st_out_step%mass == SZERO) then
           ! -- Write massbalance file (out_massf)
             call write_out_massf(time_val)
-        else if (check_outstep(st_out_step%mass)) then
+        else if (check_outstep(st_out_step%mass, st_out_unit%mass)) then
           ! -- Write massbalance file (out_massf)
             call write_out_massf(time_val)
         else if (lasttime_flag== 1) then
@@ -189,7 +189,7 @@ module write_output
         if (st_out_step%velc == SZERO) then
           ! -- Write velocity file (out_velcf)
             call write_out_velcf(time_val, st_sol, st_mat)
-        else if (check_outstep(st_out_step%velc)) then
+        else if (check_outstep(st_out_step%velc, st_out_unit%velc)) then
           ! -- Write velocity file (out_velcf)
             call write_out_velcf(time_val, st_sol, st_mat)
         else if (lasttime_flag== 1) then
@@ -202,7 +202,7 @@ module write_output
         if (st_out_step%rivr == SZERO) then
           ! -- Write river runoff file (out_rivrf)
             call write_out_rivrf(time_val)
-        else if (check_outstep(st_out_step%rivr)) then
+        else if (check_outstep(st_out_step%rivr, st_out_unit%rivr)) then
           ! -- Write river runoff file (out_rivrf)
             call write_out_rivrf(time_val)
         else if (lasttime_flag== 1) then
@@ -215,7 +215,7 @@ module write_output
         if (st_out_step%lakr == SZERO) then
           ! -- Write lake runoff file (out_lakrf)
             call write_out_lakrf(time_val)
-        else if (check_outstep(st_out_step%lakr)) then
+        else if (check_outstep(st_out_step%lakr, st_out_unit%lakr)) then
           ! -- Write lake runoff file (out_lakrf)
             call write_out_lakrf(time_val)
         else if (lasttime_flag== 1) then
@@ -228,7 +228,7 @@ module write_output
         if (st_out_step%sufr == SZERO) then
           ! -- Write surface runoff file (out_sufrf)
             call write_out_sufrf(time_val)
-        else if (check_outstep(st_out_step%sufr)) then
+        else if (check_outstep(st_out_step%sufr, st_out_unit%sufr)) then
           ! -- Write surface runoff file (out_sufrf)
             call write_out_sufrf(time_val)
         else if (lasttime_flag== 1) then
@@ -241,7 +241,7 @@ module write_output
         if (st_out_step%dunr == SZERO) then
           ! -- Write dunne runoff file (out_dunrf)
             call write_out_dunrf(time_val)
-        else if (check_outstep(st_out_step%dunr)) then
+        else if (check_outstep(st_out_step%dunr, st_out_unit%dunr)) then
           ! -- Write dunne runoff file (out_dunrf)
             call write_out_dunrf(time_val)
         else if (lasttime_flag== 1) then
@@ -254,7 +254,7 @@ module write_output
         if (st_out_step%horr == SZERO) then
           ! -- Write horton runoff file (out_horrf)
             call write_out_horrf(time_val)
-        else if (check_outstep(st_out_step%horr)) then
+        else if (check_outstep(st_out_step%horr, st_out_unit%horr)) then
           ! -- Write horton runoff file (out_horrf)
             call write_out_horrf(time_val)
         else if (lasttime_flag== 1) then
@@ -267,7 +267,7 @@ module write_output
         if (st_out_step%seal == SZERO) then
           ! -- Write sea results file (out_sealf)
             call write_out_sealf(time_val)
-        else if (check_outstep(st_out_step%seal)) then
+        else if (check_outstep(st_out_step%seal, st_out_unit%seal)) then
           ! -- Write sea results file (out_sealf)
             call write_out_sealf(time_val)
         else if (lasttime_flag== 1) then
@@ -280,7 +280,7 @@ module write_output
         if (st_out_step%rech == SZERO) then
           ! -- Write recharge results file (out_rechf)
             call write_out_rechf(time_val)
-        else if (check_outstep(st_out_step%rech)) then
+        else if (check_outstep(st_out_step%rech, st_out_unit%rech)) then
           ! -- Write recharge results file (out_rechf)
             call write_out_rechf(time_val)
         else if (lasttime_flag== 1) then
@@ -293,7 +293,7 @@ module write_output
         if (st_out_step%well == SZERO) then
           ! -- Write well pumping results file (out_wellf)
             call write_out_wellf(time_val)
-        else if (check_outstep(st_out_step%well)) then
+        else if (check_outstep(st_out_step%well, st_out_unit%well)) then
           ! -- Write well pumping results file (out_wellf)
             call write_out_wellf(time_val)
         else if (lasttime_flag== 1) then

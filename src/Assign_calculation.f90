@@ -475,6 +475,7 @@ module assign_calc
   ! assign_initv -- Assign initial value
   !*********************************************************************************************
     ! -- modules
+    use initial_module, only: conv_unit_sec
 #ifdef MPI_MSG
     use mpi_read, only: read_mpi_restf, read_mpi_head
     use mpi_set, only: bcast_init_dep
@@ -591,7 +592,7 @@ module assign_calc
         call set_init_elev()
     end if
 
-    st_init%rest_time = st_init%rest_time*st_init%multi
+    st_init%rest_time = conv_unit_sec(st_init%rest_time, st_init%multi)
     st_init%rest_delt = temp_delt*st_init%multi
 
     ! -- Check input nan (input_nan)

@@ -4,7 +4,7 @@ module read_module
   use constval_module, only: CHALEN, DINFI
   use utility_module, only: st_mpi, open_new_rtxt, open_new_rbin, write_logf, write_err_read
   use utility_module, only: write_err_stop
-  use initial_module, only: in_type, st_sim, st_grid, st_init
+  use initial_module, only: in_type, st_sim, st_grid, st_init, conv_unit_sec
 #ifdef MPI_MSG
   use mpi_utility, only: bcast_val
 #endif
@@ -643,7 +643,7 @@ module read_module
         fetime = temp_etime
       end if
 
-      fetime = fetime*fmulti
+      fetime = conv_unit_sec(fetime, fmulti)
 
       if (fetime <= st_init%rest_time .and. st_sim%res_type >= 1 .and.&
           st_sim%sim_type == 1) then
@@ -694,8 +694,7 @@ module read_module
     err_mes = "input "//trim(adjustl(fname))//" time interval"
     time_flag = 0 ; count_num = 0
     do while (time_flag == 0)
-      fetime = finend + fstep*count_num
-      fetime = fetime*fmulti
+      fetime = conv_unit_sec(finend + fstep*count_num, fmulti)
       if (fetime <= st_init%rest_time .and. st_sim%res_type >= 1 .and.&
           st_sim%sim_type == 1) then
         if (any(ftype == type_txt(:))) then
@@ -1135,7 +1134,7 @@ module read_module
           call write_logf(err_mes)
           flag = 0 ; etime = DINFI
         else
-          etime = etime*multi
+          etime = conv_unit_sec(etime, multi)
         end if
       end if
 #ifdef MPI_MSG
@@ -1152,7 +1151,7 @@ module read_module
           call write_logf(err_mes)
           flag = 0 ; etime = DINFI
         else
-          etime = etime*multi
+          etime = conv_unit_sec(etime, multi)
         end if
       end if
 
@@ -1169,7 +1168,7 @@ module read_module
         end if
         flag = 0 ; etime = DINFI
       else
-        etime = temp_etime*multi
+        etime = conv_unit_sec(real(temp_etime, kind=DP), multi)
       end if
     end if
 
@@ -1193,6 +1192,8 @@ module read_module
   ! read_intn -- Read next time for time interval file
   !*********************************************************************************************
     ! -- modules
+    use constval_module, only: MONSEC, YEARSEC
+    use initial_module, only: conv_sec_unit
 #ifdef MPI_MSG
     use mpi_utility, only: bcast_file
     use mpi_read, only: open_mpi_read_file
@@ -1258,7 +1259,11 @@ module read_module
 #endif
     end if
 
-    etime = etime + fstep*multi
+    if (st_sim%sim_type == 1 .and. (multi == MONSEC .or. multi == YEARSEC)) then
+      etime = conv_unit_sec(conv_sec_unit(etime, multi) + fstep, multi)
+    else
+      etime = etime + fstep*multi
+    end if
 
     deallocate(type_txt, type_bin, err_mes)
 

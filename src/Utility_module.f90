@@ -333,42 +333,32 @@ module utility_module
 
   end subroutine write_err_stop
 
-  subroutine conv_unit(rank, time_char, mess_char, date, time_conv)
+  subroutine conv_unit(rank, time_char, mess_char, time_conv)
   !*********************************************************************************************
   ! conv_unit -- Convert unit
   !*********************************************************************************************
     ! -- modules
-    use constval_module, only: MINSEC, HOURSEC, DAYSEC, SONE, DZERO
+    use constval_module, only: MINSEC, HOURSEC, DAYSEC, MONSEC, YEARSEC, SONE, DZERO
     ! -- inout
     integer(I4), intent(in) :: rank
     character(*), intent(in) :: time_char, mess_char
-    integer(I4), intent(in) :: date(:)
     real(DP), intent(out) :: time_conv
     ! -- local
-    integer(I4) :: mday, year
+
     !-------------------------------------------------------------------------------------------
     time_conv = DZERO
     if (time_char == "SEC") then
-        time_conv = SONE
+      time_conv = SONE
     else if (time_char == "MIN") then
       time_conv = MINSEC
     else if (time_char == "HOU") then
       time_conv = HOURSEC
     else if (time_char == "DAY") then
       time_conv = DAYSEC
+    else if (time_char == "MON") then
+      time_conv = MONSEC
     else if (time_char == "YEA") then
-      if (date(2) <= 2) then
-        year = date(1)
-      else
-        year = date(1) + 1
-      end if
-      mday = 365
-      if (year == 0) then
-        mday = 365
-      else if (mod(year,400) == 0 .or. (mod(year,100) /= 0 .and. mod(year,4) == 0)) then
-        mday = 366
-      end if
-      time_conv = DAYSEC*mday
+      time_conv = YEARSEC
     else if (rank == 0) then
       call write_err_stop("Specified wrong time unit in "//mess_char//".")
     end if
@@ -558,20 +548,20 @@ module utility_module
 
   end subroutine gmap_free
 
-  function get_days(nyear, nmonth) result(days)
+  function get_days(nyear, nmonth, calen_type) result(days)
   !*********************************************************************************************
   ! get_days -- Get the number of days
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    integer(I4), intent(in) :: nyear, nmonth
+    integer(I4), intent(in) :: nyear, nmonth, calen_type
     ! -- local
     integer(I4) :: days
     integer(I4) :: mon(12) = [31,28,31,30,31,30,31,31,30,31,30,31]
     !-------------------------------------------------------------------------------------------
     days = mon(nmonth)
-    if (nmonth == 2) then
+    if (nmonth == 2 .and. calen_type == 0) then
       if (mod(nyear,400) == 0 .or. (mod(nyear,100) /= 0 .and. mod(nyear,4) == 0)) then
         days = 29
       end if

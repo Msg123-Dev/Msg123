@@ -578,16 +578,14 @@ module utility_module
     ! -- inout
     integer(I4), intent(in) :: num
     ! -- local
-    integer(I4) :: num_digit
+    integer(I4) :: num_digit, num_rest
     !-------------------------------------------------------------------------------------------
-    if (num /= 0) then
-      if (num < 0) then
-        num_digit = int(log10(dble(abs(num)))) + 2
-      else
-        num_digit = int(log10(dble(num))) + 1
-      end if
-    else
-      num_digit = 1
+    num_digit = 1 ; num_rest = num/10
+    do while (num_rest /= 0)
+      num_digit = num_digit + 1 ; num_rest = num_rest/10
+    end do
+    if (num < 0) then
+      num_digit = num_digit + 1
     end if
 
   end function get_ilen

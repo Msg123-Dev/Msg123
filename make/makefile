@@ -63,11 +63,12 @@ ifneq ($(filter $(COMPILER),ifort ifx),)
 endif
 
 # ---- nvfortran (NVIDIA HPC SDK) ----
+# -Mnoinline: nvfortran 26.1 passes a zero length for character components in inlined calls
 ifeq ($(COMPILER),nvfortran)
 	ifeq ($(MODE),debug)
 		FFLAGS := -cpp -Wall -g -traceback -Mbounds -Mchkptr -Ktrap=fp -Mstandard
 	else
-		FFLAGS := -cpp -Wall -O3
+		FFLAGS := -cpp -Wall -O3 -Mnoinline
 	endif
 	ifneq ($(filter OpenMP Hybrid,$(PARA)),)
 		FFLAGS += -mp

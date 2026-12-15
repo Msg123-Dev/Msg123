@@ -64,11 +64,12 @@ endif
 
 # ---- nvfortran (NVIDIA HPC SDK) ----
 # -Mnoinline: nvfortran 26.1 passes a zero length for character components in inlined calls
+# -Mvect=noassoc: keep the order of floating-point sums (CPU and GPU builds give the same bits)
 ifeq ($(COMPILER),nvfortran)
 	ifeq ($(MODE),debug)
 		FFLAGS := -cpp -Wall -g -traceback -Mbounds -Mchkptr -Ktrap=fp -Mstandard
 	else
-		FFLAGS := -cpp -Wall -O3 -Mnoinline
+		FFLAGS := -cpp -Wall -O3 -Mnoinline -Mvect=noassoc
 	endif
 	ifneq ($(filter OpenMP Hybrid,$(PARA)),)
 		FFLAGS += -mp

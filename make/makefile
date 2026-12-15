@@ -28,6 +28,9 @@ ACC := off
 # GPU for ACC=on: native (the GPU of this machine), all, or a compute capability such as 80
 GPU_CC := native
 
+# Sums on the GPU for ACC=on: fast (128 threads share each block sum) or ordered (the CPU order)
+ACC_SUM := fast
+
 # ---- MPI flag ----
 ifneq ($(filter MPI Hybrid,$(PARA)),)
     override FC := mpif90
@@ -99,6 +102,9 @@ endif
 ifneq ($(filter-out on off,$(ACC)),)
     $(error ACC must be on or off)
 endif
+ifneq ($(filter-out fast ordered,$(ACC_SUM)),)
+    $(error ACC_SUM must be fast or ordered)
+endif
 ifeq ($(ACC),on)
 	ifneq ($(COMPILER),nvfortran)
         $(error ACC=on needs COMPILER=nvfortran)
@@ -110,6 +116,10 @@ ifeq ($(ACC),on)
 		FFLAGS += -acc -gpu=cc$(GPU_CC),nofma -Minfo=accel
 	else
 		FFLAGS += -acc -gpu=cc$(GPU_CC) -Minfo=accel
+	endif
+	ifeq ($(ACC_SUM),ordered)
+		FFLAGS += -DACC_ORDERED_SUM
+		OBJDIR := $(OBJDIR)_ordered
 	endif
 endif
 

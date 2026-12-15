@@ -31,10 +31,14 @@ module calc_simulation
 
     block_num = (l2_num-1)/BLOCKLEN + 1
     !$omp parallel do private(b, i, l2norm2)
-    !$acc parallel loop gang if(gpu_solve) default(present) private(l2norm2)
+    !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present) private(l2norm2)
     do b = 1, block_num
       l2norm2 = DZERO
+#ifdef ACC_ORDERED_SUM
       !$acc loop seq
+#else
+      !$acc loop vector reduction(+:l2norm2)
+#endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, l2_num)
         l2norm2 = l2norm2 + inbr(i)*inbr(i)
       end do

@@ -308,10 +308,14 @@ module linear_solution
       end if
 
       !$omp parallel do private(b, n, sk)
-      !$acc parallel loop gang if(gpu_solve) default(present) private(sk)
+      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present) private(sk)
       do b = 1, block_num
         sk = DZERO
+#ifdef ACC_ORDERED_SUM
         !$acc loop seq
+#else
+        !$acc loop vector reduction(+:sk)
+#endif
         do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
           sk = sk + st_kryl%resi(n)*st_kryl%z(n)
         end do
@@ -366,10 +370,15 @@ module linear_solution
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%q)
 
       !$omp parallel do private(b, n, sk2, guard_nrm)
-      !$acc parallel loop gang if(gpu_solve) default(present) private(sk2, guard_nrm)
+      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
+      !$acc   private(sk2, guard_nrm)
       do b = 1, block_num
         sk2 = DZERO ; guard_nrm(1) = DZERO ; guard_nrm(2) = DZERO
+#ifdef ACC_ORDERED_SUM
         !$acc loop seq
+#else
+        !$acc loop vector reduction(+:sk2, guard_nrm)
+#endif
         do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
           sk2 = sk2 + st_kryl%p(n)*st_kryl%q(n)
           guard_nrm(1) = guard_nrm(1) + st_kryl%p(n)*st_kryl%p(n)
@@ -562,10 +571,14 @@ module linear_solution
 
     bicg_inter: do in_iter = 1, st_ctrl%maxinn_iter
       !$omp parallel do private(b, n, sk)
-      !$acc parallel loop gang if(gpu_solve) default(present) private(sk)
+      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present) private(sk)
       do b = 1, block_num
         sk = DZERO
+#ifdef ACC_ORDERED_SUM
         !$acc loop seq
+#else
+        !$acc loop vector reduction(+:sk)
+#endif
         do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
           sk = sk + st_kryl%resi(n)*st_kryl%rs(n)
         end do
@@ -667,10 +680,15 @@ module linear_solution
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%v)
 
       !$omp parallel do private(b, n, sk2, guard_nrm)
-      !$acc parallel loop gang if(gpu_solve) default(present) private(sk2, guard_nrm)
+      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
+      !$acc   private(sk2, guard_nrm)
       do b = 1, block_num
         sk2 = DZERO ; guard_nrm(1) = DZERO ; guard_nrm(2) = DZERO
+#ifdef ACC_ORDERED_SUM
         !$acc loop seq
+#else
+        !$acc loop vector reduction(+:sk2, guard_nrm)
+#endif
         do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
           sk2 = sk2 + st_kryl%v(n)*st_kryl%rs(n)
           guard_nrm(1) = guard_nrm(1) + st_kryl%v(n)*st_kryl%v(n)
@@ -789,10 +807,15 @@ module linear_solution
                            st_kryl%t)
 
         !$omp parallel do private(b, n, ts, tt, guard_nrm)
-        !$acc parallel loop gang if(gpu_solve) default(present) private(ts, tt, guard_nrm)
+        !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
+        !$acc   private(ts, tt, guard_nrm)
         do b = 1, block_num
           ts = DZERO ; tt = DZERO ; guard_nrm(1) = DZERO
+#ifdef ACC_ORDERED_SUM
           !$acc loop seq
+#else
+          !$acc loop vector reduction(+:ts, tt, guard_nrm)
+#endif
           do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
             ts = ts + st_kryl%t(n)*st_kryl%resi(n)
             tt = tt + st_kryl%t(n)*st_kryl%t(n)

@@ -1,6 +1,6 @@
 # Define the directories for the object and module files,
 # the executable, and the executable name and path.
-OBJDIR = ./obj_temp_$(MODE)_$(PARA)_$(CONTRACT)
+OBJDIR = ./obj_temp_$(MODE)_$(PARA)_$(CONTRACT)$(if $(filter on,$(ACC)),_acc)
 PROGRAM = ../msg123
 SOURCEDIR = ../src
 
@@ -21,6 +21,15 @@ PARA := Serial
 
 # Floating-point contraction: fast or off
 CONTRACT := fast
+
+# GPU offload with OpenACC: off or on (on needs nvfortran and PARA=Serial)
+ACC := off
+
+# GPU for ACC=on: native (the GPU of this machine), all, or a compute capability such as 80
+GPU_CC := native
+
+# Sums on the GPU for ACC=on: fast (128 threads share each block sum) or ordered (the CPU order)
+ACC_SUM := fast
 
 # ---- MPI flag ----
 ifneq ($(filter MPI Hybrid,$(PARA)),)
@@ -64,11 +73,12 @@ endif
 
 # ---- nvfortran (NVIDIA HPC SDK) ----
 # -Mnoinline: nvfortran 26.1 passes a zero length for character components in inlined calls
+# -Mvect=noassoc: keep the order of floating-point sums (CPU and GPU builds give the same bits)
 ifeq ($(COMPILER),nvfortran)
 	ifeq ($(MODE),debug)
 		FFLAGS := -cpp -Wall -g -traceback -Mbounds -Mchkptr -Ktrap=fp -Mstandard
 	else
-		FFLAGS := -cpp -Wall -O3 -Mnoinline
+		FFLAGS := -cpp -Wall -O3 -Mnoinline -Mvect=noassoc
 	endif
 	ifneq ($(filter OpenMP Hybrid,$(PARA)),)
 		FFLAGS += -mp
@@ -85,6 +95,31 @@ ifeq ($(CONTRACT),off)
 	endif
 	ifeq ($(COMPILER),nvfortran)
 		FFLAGS += -Mnofma
+	endif
+endif
+
+# ---- OpenACC ----
+ifneq ($(filter-out on off,$(ACC)),)
+    $(error ACC must be on or off)
+endif
+ifneq ($(filter-out fast ordered,$(ACC_SUM)),)
+    $(error ACC_SUM must be fast or ordered)
+endif
+ifeq ($(ACC),on)
+	ifneq ($(COMPILER),nvfortran)
+        $(error ACC=on needs COMPILER=nvfortran)
+	endif
+	ifneq ($(PARA),Serial)
+        $(error ACC=on needs PARA=Serial)
+	endif
+	ifeq ($(CONTRACT),off)
+		FFLAGS += -acc -gpu=cc$(GPU_CC),nofma -Minfo=accel
+	else
+		FFLAGS += -acc -gpu=cc$(GPU_CC) -Minfo=accel
+	endif
+	ifeq ($(ACC_SUM),ordered)
+		FFLAGS += -DACC_ORDERED_SUM
+		OBJDIR := $(OBJDIR)_ordered
 	endif
 endif
 

@@ -3,7 +3,7 @@ module linear_solution
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE, DINFI, UROUND
   use types_module, only: kryl_set, amgt_set, matrix_set
-  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_solve
+  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_solve, gpu_run
   use initial_module, only: st_ctrl
   use prep_calculation, only: st_time
   use check_simulation, only: check_insol
@@ -138,7 +138,7 @@ module linear_solution
     integer(I4) :: n
     !-------------------------------------------------------------------------------------------
 #ifdef _OPENACC
-    gpu_solve = st_ctrl%precon_type == 0 .and. st_ctrl%dilu_type == 1 .and. st_mpi%totn == 1
+    gpu_solve = gpu_run
     !$acc update device(st_mat%array_var(1)%dmat, st_mat%array_var(1)%lumat,&
     !$acc   st_mat%array_var(1)%rhs) if(gpu_solve)
     !$acc enter data copyin(inx) if(gpu_solve)

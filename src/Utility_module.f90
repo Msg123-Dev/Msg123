@@ -8,7 +8,7 @@ module utility_module
   private
   integer(I4), public :: log_fnum = error_unit
   real(DP), allocatable, public :: sum_block(:,:)
-  logical, public :: gpu_solve = .false.
+  logical, public :: gpu_solve = .false., gpu_run = .false.
   type(mpi_set), public :: st_mpi
   public :: get_file_stat, get_days
   public :: open_new_rtxt, open_new_rbin, open_new_wtxt, open_new_wbin

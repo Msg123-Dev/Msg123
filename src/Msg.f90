@@ -16,7 +16,7 @@ program msg123
   use make_linearsystem, only: allocate_matvec
   use check_simulation, only: check_lastts, lasttime_flag, write_outstep_note
   use linear_solution, only: allocate_amgalg, allocate_krylov
-  use time_module, only: update_tstep
+  use time_module, only: enter_gpu_data, update_tstep
   use nonlinear_solution, only: allocate_nonlin, calc_numsol, noconv_num
   use write_output, only: write_outf
 #ifdef ICI
@@ -104,6 +104,8 @@ program msg123
     ! -- Allocate for amg algebra (amgalg)
       call allocate_amgalg(st_matrix, st_amgt)
   end if
+  ! -- Enter arrays on the GPU (gpu_data)
+    call enter_gpu_data()
 
   if (st_mpi%rank == 0) then
     ! -- Time loop start time

@@ -17,6 +17,9 @@ module calc_simulation
     ! -- modules
     use constval_module, only: BLOCKLEN, DZERO
     use utility_module, only: sum_block, add_sum_block
+#ifdef _OPENACC
+    use utility_module, only: gpu_solve
+#endif
 
     ! -- inout
     integer(I4), intent(in) :: l2_num
@@ -28,14 +31,17 @@ module calc_simulation
 
     block_num = (l2_num-1)/BLOCKLEN + 1
     !$omp parallel do private(b, i, l2norm2)
+    !$acc parallel loop gang if(gpu_solve) default(present) private(l2norm2)
     do b = 1, block_num
       l2norm2 = DZERO
+      !$acc loop seq
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, l2_num)
         l2norm2 = l2norm2 + inbr(i)*inbr(i)
       end do
       sum_block(b,1) = l2norm2
     end do
     !$omp end parallel do
+    !$acc update self(sum_block) if(gpu_solve)
     l2norm2 = add_sum_block(block_num, 1)
 
   end subroutine calc_l2norm2
@@ -45,6 +51,9 @@ module calc_simulation
   ! calc_resi -- Calculate residual
   !*********************************************************************************************
     ! -- modules
+#ifdef _OPENACC
+    use utility_module, only: gpu_solve
+#endif
 
     ! -- inout
     integer(I4), intent(in) :: nres
@@ -57,10 +66,13 @@ module calc_simulation
     real(DP) :: axsum
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i, j, k, off_sta, off_end, axsum)
+    !$acc parallel loop gang vector if(gpu_solve) default(present)&
+    !$acc   private(j, off_sta, off_end, axsum)
     do i = 1, nres
       axsum = estd(i)*estx(i)
       off_sta = offind(i-1) + 1
       off_end = offind(i)
+      !$acc loop seq
       do k = off_sta, off_end
         j = offrow(k)
         axsum = axsum + estlu(k)*estx(j)

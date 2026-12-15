@@ -1,6 +1,6 @@
 # Define the directories for the object and module files,
 # the executable, and the executable name and path.
-OBJDIR = ./obj_temp_$(MODE)_$(PARA)_$(CONTRACT)
+OBJDIR = ./obj_temp_$(MODE)_$(PARA)_$(CONTRACT)$(if $(filter on,$(ACC)),_acc)
 PROGRAM = ../msg123
 SOURCEDIR = ../src
 
@@ -21,6 +21,12 @@ PARA := Serial
 
 # Floating-point contraction: fast or off
 CONTRACT := fast
+
+# GPU offload with OpenACC: off or on (on needs nvfortran and PARA=Serial)
+ACC := off
+
+# GPU for ACC=on: native (the GPU of this machine), all, or a compute capability such as 80
+GPU_CC := native
 
 # ---- MPI flag ----
 ifneq ($(filter MPI Hybrid,$(PARA)),)
@@ -86,6 +92,24 @@ ifeq ($(CONTRACT),off)
 	endif
 	ifeq ($(COMPILER),nvfortran)
 		FFLAGS += -Mnofma
+	endif
+endif
+
+# ---- OpenACC ----
+ifneq ($(filter-out on off,$(ACC)),)
+    $(error ACC must be on or off)
+endif
+ifeq ($(ACC),on)
+	ifneq ($(COMPILER),nvfortran)
+        $(error ACC=on needs COMPILER=nvfortran)
+	endif
+	ifneq ($(PARA),Serial)
+        $(error ACC=on needs PARA=Serial)
+	endif
+	ifeq ($(CONTRACT),off)
+		FFLAGS += -acc -gpu=cc$(GPU_CC),nofma -Minfo=accel
+	else
+		FFLAGS += -acc -gpu=cc$(GPU_CC) -Minfo=accel
 	endif
 endif
 

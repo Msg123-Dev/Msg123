@@ -124,7 +124,7 @@ module linear_solution
 
   subroutine solve_linalg(init_norm, inx, st_kryl, st_amgt, st_mat, last_norm)
   !*********************************************************************************************
-  ! solve_lnralg -- Solve linear algebra
+  ! solve_linalg -- Solve linear algebra
   !*********************************************************************************************
     ! -- module
     ! -- inout

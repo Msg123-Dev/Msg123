@@ -1,6 +1,7 @@
 module calc_simulation
   ! -- modules
   use kind_module, only: I4, DP
+  use utility_module, only: gpu_solve
 
   implicit none
   private
@@ -17,9 +18,6 @@ module calc_simulation
     ! -- modules
     use constval_module, only: BLOCKLEN, DZERO
     use utility_module, only: sum_block, add_sum_block
-#ifdef _OPENACC
-    use utility_module, only: gpu_solve
-#endif
 
     ! -- inout
     integer(I4), intent(in) :: l2_num
@@ -55,9 +53,6 @@ module calc_simulation
   ! calc_resi -- Calculate residual
   !*********************************************************************************************
     ! -- modules
-#ifdef _OPENACC
-    use utility_module, only: gpu_solve
-#endif
 
     ! -- inout
     integer(I4), intent(in) :: nres

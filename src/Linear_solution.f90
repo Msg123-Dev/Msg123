@@ -182,7 +182,7 @@ module linear_solution
     ! -- local
     integer(I4) :: n, b, d_size, lu_size, reg_size, block_num
     real(DP) :: sk, sk0, sk2, alpha, beta, rnorm_min
-    real(DP) :: guard_nrm(2), guard_scal
+    real(DP) :: guard_nrm1, guard_nrm2, guard_scal
 #ifdef MPI_MSG
     real(DP) :: sum_sk, sum_rnorm
     real(DP) :: send_val(3), recv_val(3)
@@ -369,38 +369,38 @@ module linear_solution
                          st_mat%crs_index(level)%offrow, st_kryl%p,&
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%q)
 
-      !$omp parallel do private(b, n, sk2, guard_nrm)
+      !$omp parallel do private(b, n, sk2, guard_nrm1, guard_nrm2)
       !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
-      !$acc   private(sk2, guard_nrm)
+      !$acc   private(sk2, guard_nrm1, guard_nrm2)
       do b = 1, block_num
-        sk2 = DZERO ; guard_nrm(1) = DZERO ; guard_nrm(2) = DZERO
+        sk2 = DZERO ; guard_nrm1 = DZERO ; guard_nrm2 = DZERO
 #ifdef ACC_ORDERED_SUM
         !$acc loop seq
 #else
-        !$acc loop vector reduction(+:sk2, guard_nrm)
+        !$acc loop vector reduction(+:sk2, guard_nrm1, guard_nrm2)
 #endif
         do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
           sk2 = sk2 + st_kryl%p(n)*st_kryl%q(n)
-          guard_nrm(1) = guard_nrm(1) + st_kryl%p(n)*st_kryl%p(n)
-          guard_nrm(2) = guard_nrm(2) + st_kryl%q(n)*st_kryl%q(n)
+          guard_nrm1 = guard_nrm1 + st_kryl%p(n)*st_kryl%p(n)
+          guard_nrm2 = guard_nrm2 + st_kryl%q(n)*st_kryl%q(n)
         end do
-        sum_block(b,1) = sk2 ; sum_block(b,2) = guard_nrm(1) ; sum_block(b,3) = guard_nrm(2)
+        sum_block(b,1) = sk2 ; sum_block(b,2) = guard_nrm1 ; sum_block(b,3) = guard_nrm2
       end do
       !$omp end parallel do
       !$acc update self(sum_block) if(gpu_solve)
       sk2 = add_sum_block(block_num, 1)
-      guard_nrm(1) = add_sum_block(block_num, 2) ; guard_nrm(2) = add_sum_block(block_num, 3)
+      guard_nrm1 = add_sum_block(block_num, 2) ; guard_nrm2 = add_sum_block(block_num, 3)
 
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
-        send_val(1) = sk2 ; send_val(2) = guard_nrm(1) ; send_val(3) = guard_nrm(2)
+        send_val(1) = sk2 ; send_val(2) = guard_nrm1 ; send_val(3) = guard_nrm2
         ! -- Sum value for MPI (val)
           call mpisum_val(send_val, "cg inner products", recv_val)
-        sk2 = recv_val(1) ; guard_nrm(1) = recv_val(2) ; guard_nrm(2) = recv_val(3)
+        sk2 = recv_val(1) ; guard_nrm1 = recv_val(2) ; guard_nrm2 = recv_val(3)
       end if
 #endif
 
-      guard_scal = sqrt(guard_nrm(1)*guard_nrm(2))
+      guard_scal = sqrt(guard_nrm1*guard_nrm2)
       if (abs(sk2) < UROUND*guard_scal) then
         sk2 = sign(max(abs(sk2), UROUND*guard_scal), sk2)
       end if
@@ -479,7 +479,7 @@ module linear_solution
     ! -- local
     integer(I4) :: n, b, d_size, lu_size, reg_size, block_num
     real(DP) :: sk, sk0, sk2, alpha, beta, bicgs_omega, ts, tt, rnorm_min
-    real(DP) :: guard_nrm(2), guard_scal
+    real(DP) :: guard_nrm1, guard_nrm2, guard_scal
 #ifdef MPI_MSG
     real(DP) :: send_val(3), recv_val(3)
 #endif
@@ -679,36 +679,36 @@ module linear_solution
                          st_mat%crs_index(level)%offrow, st_kryl%z,&
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%v)
 
-      !$omp parallel do private(b, n, sk2, guard_nrm)
+      !$omp parallel do private(b, n, sk2, guard_nrm1, guard_nrm2)
       !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
-      !$acc   private(sk2, guard_nrm)
+      !$acc   private(sk2, guard_nrm1, guard_nrm2)
       do b = 1, block_num
-        sk2 = DZERO ; guard_nrm(1) = DZERO ; guard_nrm(2) = DZERO
+        sk2 = DZERO ; guard_nrm1 = DZERO ; guard_nrm2 = DZERO
 #ifdef ACC_ORDERED_SUM
         !$acc loop seq
 #else
-        !$acc loop vector reduction(+:sk2, guard_nrm)
+        !$acc loop vector reduction(+:sk2, guard_nrm1, guard_nrm2)
 #endif
         do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
           sk2 = sk2 + st_kryl%v(n)*st_kryl%rs(n)
-          guard_nrm(1) = guard_nrm(1) + st_kryl%v(n)*st_kryl%v(n)
-          guard_nrm(2) = guard_nrm(2) + st_kryl%rs(n)*st_kryl%rs(n)
+          guard_nrm1 = guard_nrm1 + st_kryl%v(n)*st_kryl%v(n)
+          guard_nrm2 = guard_nrm2 + st_kryl%rs(n)*st_kryl%rs(n)
         end do
-        sum_block(b,1) = sk2 ; sum_block(b,2) = guard_nrm(1) ; sum_block(b,3) = guard_nrm(2)
+        sum_block(b,1) = sk2 ; sum_block(b,2) = guard_nrm1 ; sum_block(b,3) = guard_nrm2
       end do
       !$omp end parallel do
       !$acc update self(sum_block) if(gpu_solve)
       sk2 = add_sum_block(block_num, 1)
-      guard_nrm(1) = add_sum_block(block_num, 2) ; guard_nrm(2) = add_sum_block(block_num, 3)
+      guard_nrm1 = add_sum_block(block_num, 2) ; guard_nrm2 = add_sum_block(block_num, 3)
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
-        send_val(1) = sk2 ; send_val(2) = guard_nrm(1) ; send_val(3) = guard_nrm(2)
+        send_val(1) = sk2 ; send_val(2) = guard_nrm1 ; send_val(3) = guard_nrm2
         ! -- Sum value for MPI (val)
           call mpisum_val(send_val, "bicgs inner products", recv_val)
-        sk2 = recv_val(1) ; guard_nrm(1) = recv_val(2) ; guard_nrm(2) = recv_val(3)
+        sk2 = recv_val(1) ; guard_nrm1 = recv_val(2) ; guard_nrm2 = recv_val(3)
       end if
 #endif
-      guard_scal = sqrt(guard_nrm(1)*guard_nrm(2))
+      guard_scal = sqrt(guard_nrm1*guard_nrm2)
       if (abs(sk2) < UROUND*guard_scal) then
         sk2 = sign(max(abs(sk2), UROUND*guard_scal), sk2)
       end if
@@ -806,38 +806,38 @@ module linear_solution
                            st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%t)
 
-        !$omp parallel do private(b, n, ts, tt, guard_nrm)
+        !$omp parallel do private(b, n, ts, tt, guard_nrm1)
         !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
-        !$acc   private(ts, tt, guard_nrm)
+        !$acc   private(ts, tt, guard_nrm1)
         do b = 1, block_num
-          ts = DZERO ; tt = DZERO ; guard_nrm(1) = DZERO
+          ts = DZERO ; tt = DZERO ; guard_nrm1 = DZERO
 #ifdef ACC_ORDERED_SUM
           !$acc loop seq
 #else
-          !$acc loop vector reduction(+:ts, tt, guard_nrm)
+          !$acc loop vector reduction(+:ts, tt, guard_nrm1)
 #endif
           do n = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, d_size)
             ts = ts + st_kryl%t(n)*st_kryl%resi(n)
             tt = tt + st_kryl%t(n)*st_kryl%t(n)
-            guard_nrm(1) = guard_nrm(1) + st_kryl%resi(n)*st_kryl%resi(n)
+            guard_nrm1 = guard_nrm1 + st_kryl%resi(n)*st_kryl%resi(n)
           end do
-          sum_block(b,1) = ts ; sum_block(b,2) = tt ; sum_block(b,3) = guard_nrm(1)
+          sum_block(b,1) = ts ; sum_block(b,2) = tt ; sum_block(b,3) = guard_nrm1
         end do
         !$omp end parallel do
         !$acc update self(sum_block) if(gpu_solve)
         ts = add_sum_block(block_num, 1) ; tt = add_sum_block(block_num, 2)
-        guard_nrm(1) = add_sum_block(block_num, 3)
+        guard_nrm1 = add_sum_block(block_num, 3)
 
 #ifdef MPI_MSG
         if (st_mpi%totn /= 1) then
-          send_val(1) = ts ; send_val(2) = tt ; send_val(3) = guard_nrm(1)
+          send_val(1) = ts ; send_val(2) = tt ; send_val(3) = guard_nrm1
           ! -- Sum value for MPI (val)
             call mpisum_val(send_val, "bicgs omega products", recv_val)
-          ts = recv_val(1) ; tt = recv_val(2) ; guard_nrm(1) = recv_val(3)
+          ts = recv_val(1) ; tt = recv_val(2) ; guard_nrm1 = recv_val(3)
         end if
 #endif
 
-        guard_scal = sqrt(tt*guard_nrm(1))
+        guard_scal = sqrt(tt*guard_nrm1)
         if (abs(tt) < UROUND*guard_scal) then
           tt = sign(max(abs(tt), UROUND*guard_scal), tt)
         end if

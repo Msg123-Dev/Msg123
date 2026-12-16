@@ -10,6 +10,7 @@ module make_cell
   private
   public :: make_cell_info
   type(geom_set), public :: st_geom
+  !$acc declare create(st_geom)
 
   ! -- local
   real(DP), allocatable :: fp_xw(:), fp_yw(:), fp_xs(:), fp_ys(:), fp_xe(:), fp_ye(:)

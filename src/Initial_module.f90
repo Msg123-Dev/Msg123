@@ -26,6 +26,7 @@ module initial_module
 
   !input scheme file
   type(schm_set), public :: st_schm
+  !$acc declare create(st_schm)
 
   type(grid_set), public :: st_grid
 

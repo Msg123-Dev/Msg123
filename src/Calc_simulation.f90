@@ -1,7 +1,7 @@
 module calc_simulation
   ! -- modules
   use kind_module, only: I4, DP
-  use utility_module, only: gpu_solve
+  use utility_module, only: gpu_now
 
   implicit none
   private
@@ -29,7 +29,7 @@ module calc_simulation
 
     block_num = (l2_num-1)/BLOCKLEN + 1
     !$omp parallel do private(b, i, l2norm2)
-    !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present) private(l2norm2)
+    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(l2norm2)
     do b = 1, block_num
       l2norm2 = DZERO
 #ifdef ACC_ORDERED_SUM
@@ -43,7 +43,7 @@ module calc_simulation
       sum_block(b,1) = l2norm2
     end do
     !$omp end parallel do
-    !$acc update self(sum_block) if(gpu_solve)
+    !$acc update self(sum_block) if(gpu_now)
     l2norm2 = add_sum_block(block_num, 1)
 
   end subroutine calc_l2norm2
@@ -65,7 +65,7 @@ module calc_simulation
     real(DP) :: axsum
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i, j, k, off_sta, off_end, axsum)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)&
+    !$acc parallel loop gang vector if(gpu_now) default(present)&
     !$acc   private(j, off_sta, off_end, axsum)
     do i = 1, nres
       axsum = estd(i)*estx(i)

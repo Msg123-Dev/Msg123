@@ -36,7 +36,7 @@ module time_module
   ! enter_gpu_data -- Enter arrays on the GPU
   !*********************************************************************************************
     ! -- modules
-
+    use calc_function, only: enter_gpu_calfun
     ! -- inout
 
     ! -- local
@@ -44,18 +44,18 @@ module time_module
     !-------------------------------------------------------------------------------------------
 #ifdef _OPENACC
     gpu_run = st_ctrl%precon_type == 0 .and. st_ctrl%dilu_type == 1 .and. st_mpi%totn == 1
-    !$acc enter data copyin(st_geom, st_hydr, st_bcnd, st_forc, st_time, st_schm, st_sim,&
-    !$acc   st_ctrl) if(gpu_run)
+    !$acc update device(st_geom, st_hydr, st_bcnd, st_forc, st_schm) if(gpu_run)
+    !$acc enter data copyin(st_time, st_sim, st_ctrl) if(gpu_run)
     !$acc enter data copyin(st_geom%cell_vol, st_geom%surf_elev, st_geom%cell_top,&
     !$acc   st_geom%cell_cent, st_geom%cell_bot, st_geom%cell_down, st_hydr%read_vana,&
     !$acc   st_hydr%read_vann, st_hydr%read_resi, st_hydr%read_spst, st_hydr%read_pors,&
-    !$acc   st_hydr%read_rfra, st_hydr%surf_bott, st_hydr%surf_reli, st_hydr%surf_parm,&
-    !$acc   st_hydr%surf_top, st_hydr%hydf_surf, st_hydr%abyd_surf, st_hydr%rech_area,&
-    !$acc   st_hydr%abyd_conn, st_hydr%hydf_conn, st_hydr%abyd_seal, st_hydr%hydf_seal,&
-    !$acc   st_hydr%krpos_seal, st_bcnd%rive2calc, st_bcnd%lake2calc, st_bcnd%root_num,&
-    !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%seal2calc,&
-    !$acc   st_bcnd%seal2seal) if(gpu_run)
+    !$acc   st_hydr%surf_bott, st_hydr%surf_reli, st_hydr%surf_parm, st_hydr%surf_top,&
+    !$acc   st_hydr%hydf_surf, st_hydr%abyd_conn, st_hydr%hydf_conn, st_hydr%abyd_seal,&
+    !$acc   st_hydr%hydf_seal, st_hydr%krpos_seal, st_bcnd%seal2calc, st_bcnd%seal2seal)&
+    !$acc   if(gpu_run)
 #endif
+    ! -- Enter work arrays for calculate function on the GPU (gpu_calfun)
+      call enter_gpu_calfun()
 
   end subroutine enter_gpu_data
 
@@ -79,7 +79,9 @@ module time_module
     !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
     !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
     !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
-    !$acc   st_bcnd%rech2cals) if(gpu_run)
+    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
+    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
+    !$acc   st_hydr%rech_area) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -146,7 +148,9 @@ module time_module
     !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
     !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
     !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
-    !$acc   st_bcnd%rech2cals) if(gpu_run)
+    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
+    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
+    !$acc   st_hydr%rech_area) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 

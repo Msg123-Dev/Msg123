@@ -3,7 +3,7 @@ module linear_solution
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE, DINFI, UROUND
   use types_module, only: kryl_set, amgt_set, matrix_set
-  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_solve, gpu_run
+  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_now, gpu_run
   use initial_module, only: st_ctrl
   use prep_calculation, only: st_time
   use check_simulation, only: check_insol
@@ -138,13 +138,13 @@ module linear_solution
     integer(I4) :: n
     !-------------------------------------------------------------------------------------------
 #ifdef _OPENACC
-    gpu_solve = gpu_run
+    gpu_now = gpu_run
     !$acc update device(st_mat%array_var(1)%dmat, st_mat%array_var(1)%lumat,&
-    !$acc   st_mat%array_var(1)%rhs) if(gpu_solve)
-    !$acc enter data copyin(inx) if(gpu_solve)
+    !$acc   st_mat%array_var(1)%rhs) if(gpu_now)
+    !$acc enter data copyin(inx) if(gpu_now)
 #endif
     !$omp parallel do private(n)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, st_mat%nreg_num
       st_kryl%resi(n) = DZERO
     end do
@@ -159,8 +159,8 @@ module linear_solution
       call solve_bicgs(1, inx, st_kryl, st_amgt, st_mat)
     end if
 #ifdef _OPENACC
-    !$acc exit data copyout(inx) if(gpu_solve)
-    gpu_solve = .false.
+    !$acc exit data copyout(inx) if(gpu_now)
+    gpu_now = .false.
 #endif
 
     last_norm = rnorm
@@ -196,14 +196,14 @@ module linear_solution
     sk = DZERO ; sk0 = DINFI ; sk2 = DZERO ; alpha = DZERO ; beta = DZERO ; rnorm_min = DINFI
     !$omp parallel
     !$omp do private(n)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, reg_size
       st_kryl%z(n) = DZERO ; st_kryl%p(n) = DZERO
       st_kryl%d(n) = st_mat%array_var(level)%dmat(n)
     end do
     !$omp end do
     !$omp do private(n)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, d_size
       st_kryl%q(n) = DZERO
     end do
@@ -308,7 +308,7 @@ module linear_solution
       end if
 
       !$omp parallel do private(b, n, sk)
-      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present) private(sk)
+      !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(sk)
       do b = 1, block_num
         sk = DZERO
 #ifdef ACC_ORDERED_SUM
@@ -322,7 +322,7 @@ module linear_solution
         sum_block(b,1) = sk
       end do
       !$omp end parallel do
-      !$acc update self(sum_block) if(gpu_solve)
+      !$acc update self(sum_block) if(gpu_now)
       sk = add_sum_block(block_num, 1)
 
 #ifdef MPI_MSG
@@ -340,7 +340,7 @@ module linear_solution
 
       if (in_iter == 1) then
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, d_size
           st_kryl%p(n) = st_kryl%z(n)
         end do
@@ -351,7 +351,7 @@ module linear_solution
         end if
         beta = sk/sk0
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, d_size
           st_kryl%p(n) = st_kryl%z(n) + beta*st_kryl%p(n)
         end do
@@ -370,7 +370,7 @@ module linear_solution
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%q)
 
       !$omp parallel do private(b, n, sk2, guard_nrm1, guard_nrm2)
-      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
+      !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
       !$acc   private(sk2, guard_nrm1, guard_nrm2)
       do b = 1, block_num
         sk2 = DZERO ; guard_nrm1 = DZERO ; guard_nrm2 = DZERO
@@ -387,7 +387,7 @@ module linear_solution
         sum_block(b,1) = sk2 ; sum_block(b,2) = guard_nrm1 ; sum_block(b,3) = guard_nrm2
       end do
       !$omp end parallel do
-      !$acc update self(sum_block) if(gpu_solve)
+      !$acc update self(sum_block) if(gpu_now)
       sk2 = add_sum_block(block_num, 1)
       guard_nrm1 = add_sum_block(block_num, 2) ; guard_nrm2 = add_sum_block(block_num, 3)
 
@@ -406,7 +406,7 @@ module linear_solution
       end if
       alpha = sk/sk2
       !$omp parallel do private(n)
-      !$acc parallel loop gang vector if(gpu_solve) default(present)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do n = 1, d_size
         inx(n) = inx(n) + alpha*st_kryl%p(n)
         st_kryl%resi(n) = st_kryl%resi(n) - alpha*st_kryl%q(n)
@@ -436,7 +436,7 @@ module linear_solution
       if (.not. st_time%conv_flag .and. rnorm < rnorm_min) then
         rnorm_min = rnorm
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, reg_size
           st_kryl%x_rmin(n) = inx(n)
         end do
@@ -455,7 +455,7 @@ module linear_solution
         rnorm > DIVERGE_RATIO**2*rnorm_min) then
       rnorm = rnorm_min
       !$omp parallel do private(n)
-      !$acc parallel loop gang vector if(gpu_solve) default(present)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do n = 1, reg_size
         inx(n) = st_kryl%x_rmin(n)
       end do
@@ -497,14 +497,14 @@ module linear_solution
 
     !$omp parallel
     !$omp do private(n)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, reg_size
       st_kryl%z(n) = DZERO ; st_kryl%p(n) = DZERO
       st_kryl%d(n) = st_mat%array_var(level)%dmat(n)
     end do
     !$omp end do
     !$omp do private(n)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, d_size
       st_kryl%v(n) = DZERO ; st_kryl%rs(n) = DZERO ; st_kryl%t(n) = DZERO
     end do
@@ -563,7 +563,7 @@ module linear_solution
     end if
 
     !$omp parallel do private(n)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, d_size
       st_kryl%rs(n) = st_kryl%resi(n)
     end do
@@ -571,7 +571,7 @@ module linear_solution
 
     bicg_inter: do in_iter = 1, st_ctrl%maxinn_iter
       !$omp parallel do private(b, n, sk)
-      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present) private(sk)
+      !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(sk)
       do b = 1, block_num
         sk = DZERO
 #ifdef ACC_ORDERED_SUM
@@ -585,7 +585,7 @@ module linear_solution
         sum_block(b,1) = sk
       end do
       !$omp end parallel do
-      !$acc update self(sum_block) if(gpu_solve)
+      !$acc update self(sum_block) if(gpu_now)
       sk = add_sum_block(block_num, 1)
 #ifdef MPI_MSG
       if (st_mpi%totn /= 1) then
@@ -602,7 +602,7 @@ module linear_solution
 
       if (in_iter == 1) then
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, d_size
           st_kryl%p(n) = st_kryl%resi(n)
         end do
@@ -616,7 +616,7 @@ module linear_solution
         end if
         beta = (sk/sk0)*(alpha/bicgs_omega)
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, d_size
           st_kryl%p(n) = st_kryl%resi(n) + beta*(st_kryl%p(n)-bicgs_omega*st_kryl%v(n))
         end do
@@ -680,7 +680,7 @@ module linear_solution
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%v)
 
       !$omp parallel do private(b, n, sk2, guard_nrm1, guard_nrm2)
-      !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
+      !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
       !$acc   private(sk2, guard_nrm1, guard_nrm2)
       do b = 1, block_num
         sk2 = DZERO ; guard_nrm1 = DZERO ; guard_nrm2 = DZERO
@@ -697,7 +697,7 @@ module linear_solution
         sum_block(b,1) = sk2 ; sum_block(b,2) = guard_nrm1 ; sum_block(b,3) = guard_nrm2
       end do
       !$omp end parallel do
-      !$acc update self(sum_block) if(gpu_solve)
+      !$acc update self(sum_block) if(gpu_now)
       sk2 = add_sum_block(block_num, 1)
       guard_nrm1 = add_sum_block(block_num, 2) ; guard_nrm2 = add_sum_block(block_num, 3)
 #ifdef MPI_MSG
@@ -715,7 +715,7 @@ module linear_solution
       alpha = sk/sk2
 
       !$omp parallel do private(n)
-      !$acc parallel loop gang vector if(gpu_solve) default(present)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do n = 1, d_size
         inx(n) = inx(n) + alpha*st_kryl%z(n)
         st_kryl%resi(n) = st_kryl%resi(n) - alpha*st_kryl%v(n)
@@ -745,7 +745,7 @@ module linear_solution
       if (.not. st_time%conv_flag .and. rnorm < rnorm_min) then
         rnorm_min = rnorm
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, reg_size
           st_kryl%x_rmin(n) = inx(n)
         end do
@@ -807,7 +807,7 @@ module linear_solution
                            st_kryl%t)
 
         !$omp parallel do private(b, n, ts, tt, guard_nrm1)
-        !$acc parallel loop gang vector_length(128) if(gpu_solve) default(present)&
+        !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
         !$acc   private(ts, tt, guard_nrm1)
         do b = 1, block_num
           ts = DZERO ; tt = DZERO ; guard_nrm1 = DZERO
@@ -824,7 +824,7 @@ module linear_solution
           sum_block(b,1) = ts ; sum_block(b,2) = tt ; sum_block(b,3) = guard_nrm1
         end do
         !$omp end parallel do
-        !$acc update self(sum_block) if(gpu_solve)
+        !$acc update self(sum_block) if(gpu_now)
         ts = add_sum_block(block_num, 1) ; tt = add_sum_block(block_num, 2)
         guard_nrm1 = add_sum_block(block_num, 3)
 
@@ -844,7 +844,7 @@ module linear_solution
         bicgs_omega = ts/tt
 
         !$omp parallel do private(n)
-        !$acc parallel loop gang vector if(gpu_solve) default(present)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do n = 1, d_size
           inx(n) = inx(n) + bicgs_omega*st_kryl%z(n)
           st_kryl%resi(n) = st_kryl%resi(n) - bicgs_omega*st_kryl%t(n)
@@ -874,7 +874,7 @@ module linear_solution
         if (.not. st_time%conv_flag .and. rnorm < rnorm_min) then
           rnorm_min = rnorm
           !$omp parallel do private(n)
-          !$acc parallel loop gang vector if(gpu_solve) default(present)
+          !$acc parallel loop gang vector if(gpu_now) default(present)
           do n = 1, reg_size
             st_kryl%x_rmin(n) = inx(n)
           end do
@@ -894,7 +894,7 @@ module linear_solution
         rnorm > DIVERGE_RATIO**2*rnorm_min) then
       rnorm = rnorm_min
       !$omp parallel do private(n)
-      !$acc parallel loop gang vector if(gpu_solve) default(present)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do n = 1, reg_size
         inx(n) = st_kryl%x_rmin(n)
       end do
@@ -1640,7 +1640,7 @@ module linear_solution
     real(DP) :: d_invk, d_floor, dilu_shift
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(p, q)
-    !$acc parallel loop gang vector if(gpu_solve) default(present) private(q)
+    !$acc parallel loop gang vector if(gpu_now) default(present) private(q)
     do p = 1, npre
       dmat_color(p) = pre_ind(st_mat%pos_cell(p))
       !$acc loop seq
@@ -1658,7 +1658,7 @@ module linear_solution
     !$omp parallel private(c)
     do c = 1, st_mat%ncolor
       !$omp do private(h, p, q, d_invk, d_floor)
-      !$acc parallel loop gang vector if(gpu_solve) default(present)&
+      !$acc parallel loop gang vector if(gpu_now) default(present)&
       !$acc   private(p, q, d_invk, d_floor)
       do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
         !$acc loop seq
@@ -1700,7 +1700,7 @@ module linear_solution
     !-------------------------------------------------------------------------------------------
     !$omp parallel private(c)
     !$omp do private(p)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do p = 1, npre
       z_color(p) = inrhs(st_mat%pos_cell(p))
     end do
@@ -1709,7 +1709,7 @@ module linear_solution
     ! Forward Substitution
     do c = 1, st_mat%ncolor
       !$omp do private(h, p, q, temp_outx)
-      !$acc parallel loop gang vector if(gpu_solve) default(present) private(p, q, temp_outx)
+      !$acc parallel loop gang vector if(gpu_now) default(present) private(p, q, temp_outx)
       do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
         !$acc loop seq
         do p = st_mat%column_ind(h-1)+1, st_mat%column_ind(h)
@@ -1727,7 +1727,7 @@ module linear_solution
     ! Backward Substitution
     do c = st_mat%ncolor, 1, -1
       !$omp do private(h, p, q, temp_outx)
-      !$acc parallel loop gang vector if(gpu_solve) default(present) private(p, q, temp_outx)
+      !$acc parallel loop gang vector if(gpu_now) default(present) private(p, q, temp_outx)
       do h = st_mat%color_ind(c-1)+1, st_mat%color_ind(c)
         !$acc loop seq
         do p = st_mat%column_ind(h), st_mat%column_ind(h-1)+1, -1
@@ -1743,7 +1743,7 @@ module linear_solution
     end do
 
     !$omp do private(p)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do p = 1, npre
       outx(st_mat%pos_cell(p)) = z_color(p)
     end do
@@ -1769,7 +1769,7 @@ module linear_solution
     real(DP) :: temp_vec
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i, j, k, off_sta, off_end, temp_vec)
-    !$acc parallel loop gang vector if(gpu_solve) default(present)&
+    !$acc parallel loop gang vector if(gpu_now) default(present)&
     !$acc   private(j, off_sta, off_end, temp_vec)
     do i = 1, nmv
       temp_vec = indmat(i)*invec(i)

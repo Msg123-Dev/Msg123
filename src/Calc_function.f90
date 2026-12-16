@@ -169,14 +169,14 @@ module calc_function
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
+    !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
     do i = ncals+1, ncalc
       funcvs(i) = rivf(i) + lakf(i)
     end do
     !$omp end parallel do
     if (st_schm%rech_root_type /= 0) then
       !$omp parallel do private(i)
-      !$acc parallel loop gang vector if(gpu_now) default(present)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         funcvs(i) = funcvs(i) + recf(i)
       end do
@@ -204,14 +204,14 @@ module calc_function
       end do
       !$omp end parallel do
       !$omp parallel do private(i)
-      !$acc parallel loop gang vector if(gpu_now) default(present)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         scal_work(i) = scal_work(i) + abs(rivf(i)) + abs(lakf(i))
       end do
       !$omp end parallel do
       if (st_schm%rech_root_type /= 0) then
         !$omp parallel do private(i)
-        !$acc parallel loop gang vector if(gpu_now) default(present)
+        !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
         do i = ncals+1, ncalc
           scal_work(i) = scal_work(i) + abs(recf(i))
         end do
@@ -388,8 +388,8 @@ module calc_function
     !$omp end do
 
     !$omp do private(i, j, k, sta_ind, end_ind, ind, delhead, relp1, relp2, relat, conn_val)
-    !$acc parallel loop gang vector if(gpu_now) default(present) private(j, k, sta_ind,&
-    !$acc   end_ind, ind, delhead, relp1, relp2, relat, conn_val)
+    !$acc parallel loop gang vector if(gpu_now .and. offind(ncalc) > 0) default(present)&
+    !$acc   private(j, k, sta_ind, end_ind, ind, delhead, relp1, relp2, relat, conn_val)
     do i = 1, ncalc
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
@@ -406,6 +406,12 @@ module calc_function
           scal_work(i) = scal_work(i) + abs(conn_val)
         end if
       end do
+    end do
+    !$omp end do
+
+    !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
+    do i = 1, ncalc
       confunc(i) = conn_flow(i)
     end do
     !$omp end do

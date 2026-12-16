@@ -223,14 +223,14 @@ module make_linearsystem
       !$omp end do
     end if
     !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
+    !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
     do i = ncals+1, ncalc
       st_coef%dmats(i) = st_coef%rivd(i) + st_coef%lakd(i)
     end do
     !$omp end do
     if (st_schm%rech_root_type /= 0 .and. st_schm%rech_dreg_type == 1) then
       !$omp do private(i)
-      !$acc parallel loop gang vector if(gpu_now) default(present)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         st_coef%dmats(i) = st_coef%dmats(i) + st_coef%recd(i)
       end do
@@ -306,15 +306,15 @@ module make_linearsystem
     tot_ind = offind(regn)
     !$omp parallel
     !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
+    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present)
     do i = 1, tot_ind
       deri_dcon(i) = DZERO ; rel_hyd(i) = DZERO ; deri_lucon(i) = DZERO
       deri_con1(i) = DZERO ; deri_con2(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, j, k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
-    !$acc parallel loop gang vector if(gpu_now) default(present) private(j, k, sta_ind,&
-    !$acc   end_ind, ind, relat, delhead, relp1, relp2)
+    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(j,&
+    !$acc   k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
     do i = 1, regn
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
@@ -334,8 +334,8 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i, j, k, sta_ind, end_ind, ind, delhead)
-      !$acc parallel loop gang vector if(gpu_now) default(present) private(j, k, sta_ind,&
-      !$acc   end_ind, ind, delhead)
+      !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(j,&
+      !$acc   k, sta_ind, end_ind, ind, delhead)
       do i = 1, regn
         sta_ind = offind(i-1)
         end_ind = offind(i)
@@ -356,8 +356,8 @@ module make_linearsystem
     end if
 
     !$omp do private(i, k, sta_ind, end_ind, ind)
-    !$acc parallel loop gang vector if(gpu_now) default(present) private(k, sta_ind, end_ind,&
-    !$acc   ind)
+    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(k,&
+    !$acc   sta_ind, end_ind, ind)
     do i = 1, regn
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind

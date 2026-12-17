@@ -129,7 +129,7 @@ module open_file
         if (retn_ftype(i) == in_type(3) .or. retn_ftype(i) == in_type(5)) then
           if (st_mpi%rank == 0) then
             ! -- Open new read text file (new_rtxt)
-              call open_new_rtxt(1, 1, path_retn, mess_retn, retn_num)
+              call open_new_rtxt(1, 1, path_retn, mess_retn, retn_num, reuse_flag=1)
           end if
 
 #ifdef MPI_MSG
@@ -149,7 +149,7 @@ module open_file
           end if
 #else
           ! -- Open new read binary file (new_rbin)
-            call open_new_rbin(1, 1, path_retn, mess_retn, retn_num)
+            call open_new_rbin(1, 1, path_retn, mess_retn, retn_num, reuse_flag=1)
 #endif
         end if
 
@@ -304,7 +304,7 @@ module open_file
         if (parm_ftype(i) == in_type(3) .or. parm_ftype(i) == in_type(5)) then
           if (st_mpi%rank == 0) then
             ! -- Open new read text file (new_rtxt)
-              call open_new_rtxt(1, 1, path_parm, mess_parm, parm_num)
+              call open_new_rtxt(1, 1, path_parm, mess_parm, parm_num, reuse_flag=1)
           end if
 
 #ifdef MPI_MSG
@@ -324,7 +324,7 @@ module open_file
           end if
 #else
           ! -- Open new read binary file (new_rbin)
-            call open_new_rbin(1, 1, path_parm, mess_parm, parm_num)
+            call open_new_rbin(1, 1, path_parm, mess_parm, parm_num, reuse_flag=1)
 #endif
         end if
 

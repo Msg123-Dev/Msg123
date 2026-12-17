@@ -63,6 +63,9 @@ module assign_calc
           ret_val(j) = SNOVAL
         end do
         !$omp end parallel do
+        if (any(ret_fnum(1:i-1) == ret_fnum(i) .and. ret_ftype(1:i-1) == ret_ftype(i))) then
+          if (st_mpi%rank == 0) rewind(ret_fnum(i))
+        end if
         if (ret_ftype(i) == in_type(3) .or. ret_ftype(i) == in_type(4)) then
           call set_2dfile2calc(ret_fnum(i), ret_ftype(i), 0, ncals, SNOVAL, ret_val)
         else if (ret_ftype(i) == in_type(5) .or. ret_ftype(i) == in_type(6)) then
@@ -215,6 +218,9 @@ module assign_calc
           par_val(j) = SNOVAL
         end do
         !$omp end parallel do
+        if (any(par_fnum(1:i-1) == par_fnum(i) .and. par_ftype(1:i-1) == par_ftype(i))) then
+          if (st_mpi%rank == 0) rewind(par_fnum(i))
+        end if
         if (par_ftype(i) == in_type(3) .or. par_ftype(i) == in_type(4)) then
           call set_2dfile2calc(par_fnum(i), par_ftype(i), 0, ncals, SNOVAL, par_val)
         else if (par_ftype(i) == in_type(5) .or. par_ftype(i) == in_type(6)) then

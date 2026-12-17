@@ -2,7 +2,7 @@ module check_simulation
   ! -- modules
   use kind_module, only: I4, DP
   use constval_module, only: DZERO, UROUND
-  use utility_module, only: st_mpi
+  use utility_module, only: st_mpi, gpu_now
   use initial_module, only: st_sim, st_ctrl
   use read_input, only: len_scal
   use set_cell, only: ncalc
@@ -50,32 +50,51 @@ module check_simulation
     integer(I4), intent(out) :: nunmax
     real(DP), intent(out) :: chmax, xmax
     ! -- local
-    integer(I4) :: i, nun
+    integer(I4) :: i, nun, nun_val
     integer(I4) :: nan_flag
-    real(DP) :: ach, aval, bch, bval, xdif, xdif_abs, x_abs
+    real(DP) :: ach, aval, bch, bval, xdif_abs, x_abs
     real(DP) :: change, absolute
     !-------------------------------------------------------------------------------------------
-    nan_flag = 0 ; nun = 0
+    nan_flag = 0 ; nun = 0 ; nun_val = 0
     aval = DZERO ; bval = DZERO ; bch = DZERO ; ach = DZERO ; change = DZERO ; absolute = DZERO
+    !$omp parallel do private(i, xdif_abs, x_abs) reduction(max:nan_flag, ach, aval)
+    !$acc parallel loop gang vector if(gpu_now) default(present) private(xdif_abs, x_abs)&
+    !$acc   reduction(max:nan_flag, ach, aval)
     do i = 1, ncalc
       if (x_new(i) /= x_new(i)) then
         nan_flag = 1
       end if
       x_abs = abs(x_new(i))
-      xdif = x_new(i) - x_pre(i)
-      xdif_abs = abs(xdif)
-      if (xdif_abs >= ach) then
-        bch = xdif
+      xdif_abs = abs(x_new(i) - x_pre(i))
+      if (xdif_abs > ach) then
         ach = xdif_abs
-        nun = i
       end if
-      if (x_abs >= aval) then
+      if (x_abs > aval) then
         aval = x_abs
-        bval = x_new(i)
       end if
     end do
+    !$omp end parallel do
+    !$omp parallel do private(i) reduction(max:nun, nun_val)
+    !$acc parallel loop gang vector if(gpu_now) default(present) reduction(max:nun, nun_val)
+    do i = 1, ncalc
+      if (abs(x_new(i) - x_pre(i)) == ach) then
+        nun = max(nun, i)
+      end if
+      if (abs(x_new(i)) == aval) then
+        nun_val = max(nun_val, i)
+      end if
+    end do
+    !$omp end parallel do
 
     if (nan_flag == 0) then
+      if (nun > 0) then
+        !$acc update self(x_new(nun:nun), x_pre(nun:nun)) if(gpu_now)
+        bch = x_new(nun) - x_pre(nun)
+      end if
+      if (nun_val > 0) then
+        !$acc update self(x_new(nun_val:nun_val)) if(gpu_now)
+        bval = x_new(nun_val)
+      end if
       if (ach >= change) then
         chmax = bch
         nunmax = nun
@@ -136,8 +155,16 @@ module check_simulation
     block_num = (ncalc-1)/BLOCKLEN + 1
     !$omp parallel do private(b, i, k, res_val, scal_val, round_val, pass_flag, floor_sum) &
     !$omp             reduction(+:viol_num)
+    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(k,&
+    !$acc   res_val, scal_val, round_val, pass_flag, floor_sum) reduction(+:viol_num)
     do b = 1, block_num
       floor_sum = DZERO
+#ifdef ACC_ORDERED_SUM
+      !$acc loop seq
+#else
+      !$acc loop vector private(k, res_val, scal_val, round_val, pass_flag)&
+      !$acc   reduction(+:floor_sum, viol_num)
+#endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
         res_val = abs(funcv(i))*vol_scal
         scal_val = fscal(i)*vol_scal
@@ -148,6 +175,7 @@ module check_simulation
             round_val = max(abs(stnew(i)), abs(stold(i)))*st_geom%cell_vol(i)*st_time%delt_inv&
                         + round_val
           end if
+          !$acc loop seq
           do k = offind(i-1)+1, offind(i)
             round_val = round_val + abs(lumat(k))*abs(hnew(offrow(k)))
           end do
@@ -172,6 +200,7 @@ module check_simulation
       sum_block(b,1) = floor_sum
     end do
     !$omp end parallel do
+    !$acc update self(sum_block) if(gpu_now)
     floor_sum = add_sum_block(block_num, 1)
 
 #ifdef MPI_MSG
@@ -215,6 +244,8 @@ module check_simulation
     vol_scal = len_scal**3 ; acc_val = calc_acc_floor(fscal)
     abs_tol = st_ctrl%res_abs_tol ; rel_tol = st_ctrl%res_rel_tol
     !$omp parallel do private(i, k, scal_val, round_val, allow_val)
+    !$acc parallel loop gang vector if(gpu_now) default(present) private(k, scal_val,&
+    !$acc   round_val, allow_val)
     do i = 1, ncalc
       scal_val = fscal(i)*vol_scal
       round_val = max(abs(stnew(i)), abs(stold(i)))*st_geom%cell_vol(i)*st_time%delt_inv&
@@ -393,6 +424,7 @@ module check_simulation
     !-------------------------------------------------------------------------------------------
     smax = DZERO
     !$omp parallel do private(i) reduction(max:smax)
+    !$acc parallel loop gang vector if(gpu_now) default(present) reduction(max:smax)
     do i = 1, ncalc
       smax = max(smax, fscal(i))
     end do

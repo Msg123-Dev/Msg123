@@ -3,7 +3,7 @@ module make_linearsystem
   use kind_module, only: I4, DP
   use constval_module, only: DZERO, DONE
   use types_module, only: coef_set, sol_set, matrix_set
-  use utility_module, only: gpu_now, gpu_run
+  use utility_module, only: gpu_now
   use initial_module, only: st_ctrl, st_schm
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
@@ -75,6 +75,7 @@ module make_linearsystem
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, st_mat%nreg_num
       st_coef%temp_rhs(i) = DZERO
     end do
@@ -85,7 +86,12 @@ module make_linearsystem
                      st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
                      st_coef%temp_rhs, fscal, qext)
 
-    st_mat%array_var(1)%rhs(:) = -st_coef%temp_rhs(:)
+    !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
+    do i = 1, st_mat%nreg_num
+      st_mat%array_var(1)%rhs(i) = -st_coef%temp_rhs(i)
+    end do
+    !$omp end parallel do
 
     ! -- Make matrix (matrix)
       call make_matrix(st_mat%nreg_num, st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
@@ -122,23 +128,7 @@ module make_linearsystem
     ! -- local
     integer(I4) :: i, s
     !-------------------------------------------------------------------------------------------
-#ifdef _OPENACC
-    gpu_now = gpu_run
     !$acc update device(st_time%form_switch) if(gpu_now)
-    !$acc enter data copyin(st_sol, st_coef) if(gpu_now)
-    !$acc enter data copyin(st_sol%head_new, st_sol%rel_perm, st_sol%surf_head,&
-    !$acc   st_sol%surf_rati) if(gpu_now)
-    !$acc enter data create(st_coef%dstor_dpsi, st_coef%rivd, st_coef%lakd, st_coef%stod,&
-    !$acc   st_coef%sead, st_coef%dmats, st_coef%recd, st_coef%dkr_dpsi, st_coef%cond,&
-    !$acc   st_coef%surd, st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon,&
-    !$acc   st_coef%deri_con1, st_coef%deri_con2, st_coef%over_riv, st_coef%deri_r,&
-    !$acc   st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv,&
-    !$acc   st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak,&
-    !$acc   st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak,&
-    !$acc   st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
-    !$acc   st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea,&
-    !$acc   st_coef%rel_sea, st_coef%tran_sea) if(gpu_now)
-#endif
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
@@ -244,22 +234,6 @@ module make_linearsystem
     end do
     !$omp end do
     !$omp end parallel
-#ifdef _OPENACC
-    !$acc update self(diamat, lumat) if(gpu_now)
-    !$acc exit data copyout(st_coef%stod) delete(st_coef%dstor_dpsi, st_coef%rivd,&
-    !$acc   st_coef%lakd, st_coef%sead, st_coef%dmats, st_coef%recd, st_coef%dkr_dpsi,&
-    !$acc   st_coef%cond, st_coef%surd, st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon,&
-    !$acc   st_coef%deri_con1, st_coef%deri_con2, st_coef%over_riv, st_coef%deri_r,&
-    !$acc   st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv,&
-    !$acc   st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak,&
-    !$acc   st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak,&
-    !$acc   st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
-    !$acc   st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea,&
-    !$acc   st_coef%rel_sea, st_coef%tran_sea, st_sol%head_new, st_sol%rel_perm,&
-    !$acc   st_sol%surf_head, st_sol%surf_rati) if(gpu_now)
-    !$acc exit data delete(st_sol, st_coef) if(gpu_now)
-    gpu_now = .false.
-#endif
 
   end subroutine make_matrix
 

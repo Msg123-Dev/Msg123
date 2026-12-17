@@ -3,7 +3,7 @@ module linear_solution
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE, DINFI, UROUND
   use types_module, only: kryl_set, amgt_set, matrix_set
-  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_now, gpu_run
+  use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_now
   use initial_module, only: st_ctrl
   use prep_calculation, only: st_time
   use check_simulation, only: check_insol
@@ -137,12 +137,6 @@ module linear_solution
     ! -- local
     integer(I4) :: n
     !-------------------------------------------------------------------------------------------
-#ifdef _OPENACC
-    gpu_now = gpu_run
-    !$acc update device(st_mat%array_var(1)%dmat, st_mat%array_var(1)%lumat,&
-    !$acc   st_mat%array_var(1)%rhs) if(gpu_now)
-    !$acc enter data copyin(inx) if(gpu_now)
-#endif
     !$omp parallel do private(n)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do n = 1, st_mat%nreg_num
@@ -158,10 +152,6 @@ module linear_solution
     ! -- Solve Preconditioned Bi-Conjugate Gradient Stabilized method (bicgs)
       call solve_bicgs(1, inx, st_kryl, st_amgt, st_mat)
     end if
-#ifdef _OPENACC
-    !$acc exit data copyout(inx) if(gpu_now)
-    gpu_now = .false.
-#endif
 
     last_norm = rnorm
 

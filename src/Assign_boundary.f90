@@ -18,6 +18,7 @@ module assign_boundary
   private
   public :: assign_sealv, assign_surfbv, assign_wellv, assign_rilav, assign_rfrav
   type(forc_set), public :: st_forc
+  !$acc declare create(st_forc)
 
   ! -- local
 

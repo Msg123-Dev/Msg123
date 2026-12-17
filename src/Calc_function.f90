@@ -3,7 +3,7 @@ module calc_function
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE
   use types_module, only: matrix_set
-  use utility_module, only: sum_block, add_sum_block
+  use utility_module, only: sum_block, add_sum_block, gpu_now, gpu_run
   use initial_module, only: st_sim, st_schm
   use make_cell, only: st_geom
   use set_cell, only: ncalc, ncals
@@ -18,8 +18,8 @@ module calc_function
 
   implicit none
   private
-  public :: allocate_calfun, calc_func, calc_mass, calc_vecjacf, set_surfw_head
-  public :: func_rechterm, func_wellterm, func_surfterm, func_riveterm
+  public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass, calc_vecjacf
+  public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
   ! -- local
   real(DP), allocatable :: stof(:), conf(:), welf(:), seaf(:)
@@ -61,6 +61,23 @@ module calc_function
 
   end subroutine allocate_calfun
 
+  subroutine enter_gpu_calfun()
+  !*********************************************************************************************
+  ! enter_gpu_calfun -- Enter work arrays for calculate function on the GPU
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+
+    ! -- local
+
+    !-------------------------------------------------------------------------------------------
+    !$acc enter data create(stof, conf, welf, seaf, funcvs, recf, surf, rivf, lakf, conn_flow,&
+    !$acc   scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow, jcvec, tempf2,&
+    !$acc   pert_stor, pert_srat, pert_rperm, pert_surfr) if(gpu_run)
+
+  end subroutine enter_gpu_calfun
+
   subroutine calc_func(stold, surfh, stmat, stnew, infx, snew, rperm, surfr, funcv, fscal, qext)
   !*********************************************************************************************
   ! calc_func -- Calculate function value
@@ -79,12 +96,14 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       stof(i) = DZERO ; conf(i) = DZERO ; welf(i) = DZERO ; seaf(i) = DZERO
       funcvs(i) = DZERO ; funcv(i) = DZERO ; rivf(i) = DZERO ; lakf(i) = DZERO ; recf(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
       surf(i) = DZERO
     end do
@@ -138,17 +157,20 @@ module calc_function
       call func_sealterm(infx, rperm, seaf)
 
     !$omp parallel do private(s)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do s = 1, ncals
       funcvs(s) = recf(s) + surf(s) + rivf(s) + lakf(s)
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
     do i = ncals+1, ncalc
       funcvs(i) = rivf(i) + lakf(i)
     end do
     !$omp end parallel do
     if (st_schm%rech_root_type /= 0) then
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         funcvs(i) = funcvs(i) + recf(i)
       end do
@@ -156,6 +178,7 @@ module calc_function
     end if
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       funcv(i) = funcvs(i) + stof(i) + conf(i) + welf(i) + seaf(i)
     end do
@@ -163,28 +186,33 @@ module calc_function
 
     if (present(fscal)) then
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, ncalc
         scal_work(i) = scal_work(i) + abs(stof(i)) + abs(welf(i)) + abs(seaf(i))
       end do
       !$omp end parallel do
       !$omp parallel do private(s)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do s = 1, ncals
         scal_work(s) = scal_work(s) + abs(recf(s)) + abs(surf(s)) + abs(rivf(s)) + abs(lakf(s))
       end do
       !$omp end parallel do
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         scal_work(i) = scal_work(i) + abs(rivf(i)) + abs(lakf(i))
       end do
       !$omp end parallel do
       if (st_schm%rech_root_type /= 0) then
         !$omp parallel do private(i)
+        !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
         do i = ncals+1, ncalc
           scal_work(i) = scal_work(i) + abs(recf(i))
         end do
         !$omp end parallel do
       end if
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, ncalc
         fscal(i) = scal_work(i)
       end do
@@ -194,14 +222,21 @@ module calc_function
     if (present(qext)) then
       block_num = (ncalc-1)/BLOCKLEN + 1
       !$omp parallel do private(b, i, qext_sum)
+      !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(qext_sum)
       do b = 1, block_num
         qext_sum = DZERO
+#ifdef ACC_ORDERED_SUM
+        !$acc loop seq
+#else
+        !$acc loop vector reduction(+:qext_sum)
+#endif
         do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
           qext_sum = qext_sum + abs(funcvs(i)) + abs(welf(i)) + abs(seaf(i))
         end do
         sum_block(b,1) = qext_sum
       end do
       !$omp end parallel do
+      !$acc update self(sum_block) if(gpu_now)
       qext = add_sum_block(block_num, 1)
     end if
 
@@ -303,6 +338,7 @@ module calc_function
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       stofunc(i) = -(stnew(i)-stold(i))*st_time%delt_inv*st_geom%cell_vol(i)
     end do
@@ -328,6 +364,7 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       conn_flow(i) = DZERO
       if (wscal) then
@@ -337,6 +374,8 @@ module calc_function
     !$omp end do
 
     !$omp do private(i, j, k, sta_ind, end_ind, ind, delhead, relp1, relp2, relat, conn_val)
+    !$acc parallel loop gang vector if(gpu_now .and. offind(ncalc) > 0) default(present)&
+    !$acc   private(j, k, sta_ind, end_ind, ind, delhead, relp1, relp2, relat, conn_val)
     do i = 1, ncalc
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
@@ -353,6 +392,12 @@ module calc_function
           scal_work(i) = scal_work(i) + abs(conn_val)
         end if
       end do
+    end do
+    !$omp end do
+
+    !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
+    do i = 1, ncalc
       confunc(i) = conn_flow(i)
     end do
     !$omp end do
@@ -374,24 +419,28 @@ module calc_function
     select case (st_schm%surfw_type)
     case (0)
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
         outs(i) = inh(i)
       end do
       !$omp end parallel do
     case (1)
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
         outs(i) = min(inh(i), st_geom%surf_elev(i))
       end do
       !$omp end parallel do
     case (2)
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
         outs(i) = st_geom%surf_elev(i)
       end do
       !$omp end parallel do
     case (3)
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
         outs(i) = st_hydr%surf_bott(i)
       end do
@@ -415,6 +464,8 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     rej_flag = st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0
     !$omp parallel do private(i, s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+    !$acc   private(s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_root_type /= 0 .and. st_forc%calc_rech(i) < DZERO) then
@@ -459,6 +510,7 @@ module calc_function
   ! calc_rech_fact -- Calculate recharge downregulation factor
   !*********************************************************************************************
     ! -- modules
+    !$acc routine seq
     ! -- inout
     real(DP), intent(in) :: phead, hmin, hwid
     real(DP), intent(out) :: rfact
@@ -479,6 +531,7 @@ module calc_function
   ! calc_rech_rej -- Calculate positive recharge left after horton and dunne rejection
   !*********************************************************************************************
     ! -- modules
+    !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: rnum, snum
     real(DP), intent(in) :: head
@@ -523,6 +576,7 @@ module calc_function
   ! calc_rech_smin -- Calculate smoothed minimum of recharge and infiltration capacity
   !*********************************************************************************************
     ! -- modules
+    !$acc routine seq
     ! -- inout
     real(DP), intent(in) :: rval, fval
     real(DP), intent(out) :: sval
@@ -550,6 +604,7 @@ module calc_function
   ! calc_hort_fcap -- Calculate horton infiltration capacity
   !*********************************************************************************************
     ! -- modules
+    !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: snum
     real(DP), intent(in) :: head
@@ -589,6 +644,8 @@ module calc_function
     integer(I4) :: i, j, k
     integer(I4) :: sta_wind, end_wind, wind
     !-------------------------------------------------------------------------------------------
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
+    !$acc   private(j, k, sta_wind, end_wind, wind)
     do i = 1, st_bcnd%well_num
       sta_wind = st_bcnd%well_index(i-1) ; end_wind = st_bcnd%well_index(i)
       do k = 1, end_wind-sta_wind
@@ -613,12 +670,14 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       delh_s(i) = DZERO ; elev_rati(i) = DZERO ; surfr(i) = DONE
     end do
     !$omp end do
 
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       if (infsurf(i) >= st_hydr%surf_top(i)) then
         if (inshead(i) > st_hydr%surf_top(i)) then
@@ -678,12 +737,15 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)
     do i = 1, st_bcnd%rive_num
       delh_r(i) = DZERO
     end do
     !$omp end do
 
     !$omp do private(i, c, head_eff, bott_eff)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)&
+    !$acc   private(c, head_eff, bott_eff)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
       head_eff = max(st_forc%rive_head(i), st_forc%rive_bott(i))
@@ -719,12 +781,15 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)
     do i = 1, st_bcnd%lake_num
       delh_l(i) = DZERO
     end do
     !$omp end do
 
     !$omp do private(i, c, head_eff, bott_eff)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)&
+    !$acc   private(c, head_eff, bott_eff)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
       head_eff = max(st_forc%lake_head(i), st_forc%lake_bott(i))
@@ -761,12 +826,15 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)
     do i = 1, st_bcnd%seal_num
       seal_flow(i) = DZERO
     end do
     !$omp end do
 
     !$omp do private(i, c, s, delhead, relat)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)&
+    !$acc   private(c, s, delhead, relat)
     do i = 1, st_bcnd%seal_num
       c = st_bcnd%seal2calc(i) ; s = st_bcnd%seal2seal(i)
       delhead = st_forc%read_seal(s) - infseal(c)
@@ -781,6 +849,8 @@ module calc_function
     !$omp end do
 
     !$omp do private(i, j, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)&
+    !$acc   private(j, c)
     do i = 1, st_bcnd%seal_num
       c = st_bcnd%seal2calc(i)
       if (i > 1) then
@@ -829,11 +899,13 @@ module calc_function
 
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, vj_regnum
       jcvec(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, vj_num
       tempf2(i) = DZERO
     end do
@@ -843,8 +915,15 @@ module calc_function
     ! Brown and Saad version
     block_num = (vj_num-1)/BLOCKLEN + 1
     !$omp parallel do private(b, i, l2_v, l2_x, l1_v)
+    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(l2_v,&
+    !$acc   l2_x, l1_v)
     do b = 1, block_num
       l2_v = DZERO ; l2_x = DZERO ; l1_v = DZERO
+#ifdef ACC_ORDERED_SUM
+      !$acc loop seq
+#else
+      !$acc loop vector reduction(+:l2_v, l2_x, l1_v)
+#endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, vj_num)
         l2_v = l2_v + injv(i)*injv(i)
         l2_x = l2_x + injx(i)*injv(i)
@@ -853,6 +932,7 @@ module calc_function
       sum_block(b,1) = l2_v ; sum_block(b,2) = l2_x ; sum_block(b,3) = l1_v
     end do
     !$omp end parallel do
+    !$acc update self(sum_block) if(gpu_now)
     l2_v = add_sum_block(block_num, 1) ; l2_x = add_sum_block(block_num, 2)
     l1_v = add_sum_block(block_num, 3)
 
@@ -872,6 +952,7 @@ module calc_function
 
     if (l2_v <= DZERO) then
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, vj_num
         outjv(i) = DZERO
       end do
@@ -889,6 +970,7 @@ module calc_function
     eps_inv = DONE/eps
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, vj_num
       jcvec(i) = injx(i) + eps*injv(i)
     end do
@@ -896,11 +978,13 @@ module calc_function
 
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, vj_regnum
       pert_stor(i) = stnew(i) ; pert_srat(i) = snew(i) ; pert_rperm(i) = rperm(i)
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       pert_surfr(i) = surfr(i)
     end do
@@ -912,6 +996,7 @@ module calc_function
                      tempf2)
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, vj_num
       outjv(i) = -(tempf2(i)-injf(i))*eps_inv
     end do

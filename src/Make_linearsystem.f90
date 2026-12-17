@@ -3,6 +3,7 @@ module make_linearsystem
   use kind_module, only: I4, DP
   use constval_module, only: DZERO, DONE
   use types_module, only: coef_set, sol_set, matrix_set
+  use utility_module, only: gpu_now
   use initial_module, only: st_ctrl, st_schm
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
@@ -74,6 +75,7 @@ module make_linearsystem
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, st_mat%nreg_num
       st_coef%temp_rhs(i) = DZERO
     end do
@@ -84,7 +86,12 @@ module make_linearsystem
                      st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
                      st_coef%temp_rhs, fscal, qext)
 
-    st_mat%array_var(1)%rhs(:) = -st_coef%temp_rhs(:)
+    !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
+    do i = 1, st_mat%nreg_num
+      st_mat%array_var(1)%rhs(i) = -st_coef%temp_rhs(i)
+    end do
+    !$omp end parallel do
 
     ! -- Make matrix (matrix)
       call make_matrix(st_mat%nreg_num, st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
@@ -121,7 +128,9 @@ module make_linearsystem
     ! -- local
     integer(I4) :: i, s
     !-------------------------------------------------------------------------------------------
+    !$acc update device(st_time%form_switch) if(gpu_now)
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       st_coef%dstor_dpsi(i) = DZERO ; st_coef%rivd(i) = DZERO ; st_coef%lakd(i) = DZERO
       st_coef%stod(i) = DZERO ; st_coef%sead(i) = DZERO ; st_coef%dmats(i) = DZERO
@@ -129,11 +138,13 @@ module make_linearsystem
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, regn
       st_coef%dkr_dpsi(i) = DZERO ; st_coef%cond(i) = DZERO
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       st_coef%surd(i) = DZERO
     end do
@@ -187,6 +198,7 @@ module make_linearsystem
 
     !$omp parallel
     !$omp do private(s)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do s = 1, ncals
       st_coef%dmats(s) = st_coef%surd(s) + st_coef%rivd(s) + st_coef%lakd(s)
     end do
@@ -194,18 +206,21 @@ module make_linearsystem
     if (st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
         st_schm%rech_dunn_type == 2) then
       !$omp do private(s)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do s = 1, ncals
         st_coef%dmats(s) = st_coef%dmats(s) + st_coef%recd(s)
       end do
       !$omp end do
     end if
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
     do i = ncals+1, ncalc
       st_coef%dmats(i) = st_coef%rivd(i) + st_coef%lakd(i)
     end do
     !$omp end do
     if (st_schm%rech_root_type /= 0 .and. st_schm%rech_dreg_type == 1) then
       !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         st_coef%dmats(i) = st_coef%dmats(i) + st_coef%recd(i)
       end do
@@ -213,6 +228,7 @@ module make_linearsystem
     end if
 
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       diamat(i) = st_coef%dmats(i) + st_coef%stod(i) + st_coef%cond(i) + st_coef%sead(i)
     end do
@@ -233,6 +249,7 @@ module make_linearsystem
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       dmat_sto(i) = -dstor_dpsi(i)*st_time%delt_inv*st_geom%cell_vol(i)
     end do
@@ -263,12 +280,15 @@ module make_linearsystem
     tot_ind = offind(regn)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present)
     do i = 1, tot_ind
       deri_dcon(i) = DZERO ; rel_hyd(i) = DZERO ; deri_lucon(i) = DZERO
       deri_con1(i) = DZERO ; deri_con2(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, j, k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
+    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(j,&
+    !$acc   k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
     do i = 1, regn
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
@@ -288,6 +308,8 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i, j, k, sta_ind, end_ind, ind, delhead)
+      !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(j,&
+      !$acc   k, sta_ind, end_ind, ind, delhead)
       do i = 1, regn
         sta_ind = offind(i-1)
         end_ind = offind(i)
@@ -308,6 +330,8 @@ module make_linearsystem
     end if
 
     !$omp do private(i, k, sta_ind, end_ind, ind)
+    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(k,&
+    !$acc   sta_ind, end_ind, ind)
     do i = 1, regn
       sta_ind = offind(i-1) ; end_ind = offind(i)
       do k = 1, end_ind-sta_ind
@@ -341,12 +365,15 @@ module make_linearsystem
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)
     do i = 1, st_bcnd%rive_num
       over_riv(i) = DZERO ; deri_r(i) = DZERO ; deri_ks_riv(i) = DZERO
       delh_r(i) = DZERO ; rel_riv(i) = DZERO ; tran_riv(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, head_eff, bott_eff)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)&
+    !$acc   private(c, head_eff, bott_eff)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
       rel_riv(i) = st_sol%rel_perm(c)
@@ -375,6 +402,7 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)
       do i = 1, st_bcnd%rive_num
         deri_ks_riv(i) = dkr_riv(i)*delh_r(i)*tran_riv(i)
       end do
@@ -382,6 +410,8 @@ module make_linearsystem
     end if
 
     !$omp do private(i, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)&
+    !$acc   private(c)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
       dmat_riv(c) = deri_r(i) + deri_ks_riv(i)
@@ -411,12 +441,15 @@ module make_linearsystem
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)
     do i = 1, st_bcnd%lake_num
       over_lak(i) = DZERO ; deri_l(i) = DZERO ; deri_ks_lak(i) = DZERO
       delh_l(i) = DZERO ; rel_lak(i) = DZERO ; tran_lak(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, head_eff, bott_eff)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)&
+    !$acc   private(c, head_eff, bott_eff)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
       rel_lak(i) = st_sol%rel_perm(c)
@@ -445,6 +478,7 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)
       do i = 1, st_bcnd%lake_num
         deri_ks_lak(i) = dkr_lak(i)*delh_l(i)*tran_lak(i)
       end do
@@ -452,6 +486,8 @@ module make_linearsystem
     end if
 
     !$omp do private(i, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)&
+    !$acc   private(c)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
       dmat_lak(c) = deri_l(i) + deri_ks_lak(i)
@@ -477,12 +513,14 @@ module make_linearsystem
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       over_sur(i) = DZERO ; deri_s(i) = DZERO ; deri_ks_sur(i) = DZERO
       delh_s(i) = DZERO ; tran_sur(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       tran_sur(i) = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
       if (st_sol%head_new(i) >= st_hydr%surf_top(i)) then
@@ -515,6 +553,7 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
         deri_ks_sur(i) = dkr_dpsi(i)*delh_s(i)*tran_sur(i)*st_sol%surf_rati(i)
       end do
@@ -522,6 +561,7 @@ module make_linearsystem
     end if
 
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       dmat_sur(i) = deri_s(i) + deri_ks_sur(i)
     end do
@@ -549,12 +589,15 @@ module make_linearsystem
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)
     do i = 1, st_bcnd%seal_num
       deri_sea(i) = DZERO ; deri_ks_sea(i) = DZERO ; delh_sea(i) = DZERO
       rel_sea(i) = DZERO ; tran_sea(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, s, relat)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)&
+    !$acc   private(c, s, relat)
     do i = 1, st_bcnd%seal_num
       c = st_bcnd%seal2calc(i) ; s = st_bcnd%seal2seal(i)
       delh_sea(i) = st_forc%read_seal(s) - st_sol%head_new(c)
@@ -571,6 +614,8 @@ module make_linearsystem
 
     if (st_time%form_switch == 1) then
       !$omp do private(i, c)
+      !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)&
+      !$acc   private(c)
       do i = 1, st_bcnd%seal_num
         c = st_bcnd%seal2calc(i)
         if (delh_sea(i) <= DZERO) then
@@ -581,6 +626,8 @@ module make_linearsystem
     end if
 
     !$omp do private(i, j, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)&
+    !$acc   private(j, c)
     do i = 1, st_bcnd%seal_num
       c = st_bcnd%seal2calc(i)
       if (i > 1) then
@@ -619,6 +666,9 @@ module make_linearsystem
     rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2
     !$omp parallel do private(i, s, c, k, j, up_cell, rech_fact, drech_fact, rech_val)&
     !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+    !$acc   private(s, c, k, j, up_cell, rech_fact, drech_fact, rech_val, sum_rfra, dist_rech,&
+    !$acc   rest_rech, up_dist, up_drech)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_root_type /= 0 .and. st_schm%rech_dreg_type == 1 .and.&

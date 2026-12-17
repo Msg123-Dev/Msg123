@@ -2,6 +2,7 @@ module calc_parameter
   ! -- modules
   use kind_module, only: I4, I8, SP, DP
   use constval_module, only: DZERO, DONE, DHALF
+  use utility_module, only: gpu_now, gpu_run
   use initial_module, only: st_schm
   use set_condition, only: st_hydr
 
@@ -13,6 +14,7 @@ module calc_parameter
   ! -- local
   integer(I8), allocatable :: stor_bits(:)
   real(DP), allocatable :: stor_keep(:)
+  !$acc declare create(stor_bits, stor_keep)
 
   contains
 
@@ -40,11 +42,15 @@ module calc_parameter
     if (st_schm%stor_avg_type == 1 .and. .not. allocated(stor_keep)) then
       allocate(stor_bits(num), stor_keep(num))
       stor_bits(:) = -1_I8 ; stor_keep(:) = DZERO
+      !$acc update device(stor_bits, stor_keep) if(gpu_run)
     end if
     !$omp parallel do schedule(dynamic, 1024) &
     !$omp             private(i, pors_val, resi_val, retm, phead, dkr, dstor_val) &
     !$omp             private(beta, se, theta, srat_val, stor_val, dtheta_dpsi, kr_phead, kr) &
     !$omp             private(stor_hit, stor_need)
+    !$acc parallel loop gang vector if(gpu_now) default(present) private(pors_val, resi_val,&
+    !$acc   retm, phead, dkr, dstor_val, beta, se, theta, srat_val, stor_val, dtheta_dpsi,&
+    !$acc   kr_phead, kr, stor_hit, stor_need)
     do i = 1, num
       pors_val = st_hydr%read_pors(i) ; resi_val = st_hydr%read_resi(i)
       retm = DONE - DONE/st_hydr%read_vann(i)
@@ -126,6 +132,7 @@ module calc_parameter
   !*********************************************************************************************
     ! -- modules
 
+    !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: i
     real(DP), intent(in) :: ptop, thick
@@ -221,6 +228,7 @@ module calc_parameter
   !*********************************************************************************************
     ! -- modules
 
+    !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: i
     real(DP), intent(in) :: phead
@@ -255,6 +263,7 @@ module calc_parameter
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: DTWO
+    !$acc routine seq
     ! -- inout
     real(DP), intent(in) :: phead
     real(SP), intent(in) :: vana, vann
@@ -288,6 +297,7 @@ module calc_parameter
   !*********************************************************************************************
     ! -- modules
 
+    !$acc routine seq
     ! -- inout
     real(DP), intent(in) :: x_val
     ! -- local
@@ -308,6 +318,7 @@ module calc_parameter
   !*********************************************************************************************
     ! -- modules
 
+    !$acc routine seq
     ! -- inout
     real(DP), intent(in) :: x_val
     ! -- local
@@ -358,6 +369,7 @@ module calc_parameter
   !*********************************************************************************************
     ! -- modules
 
+    !$acc routine seq
     ! -- inout
     real(DP), intent(in) :: head_dif, hyd_c1, hyd_c2
     real(DP), intent(out) :: hyd_upwind

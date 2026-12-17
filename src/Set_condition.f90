@@ -52,6 +52,7 @@ module set_condition
   integer(I4), allocatable, public :: left_off(:), right_off(:)
   type(hydr_set), public :: st_hydr
   type(bcnd_set), public :: st_bcnd
+  !$acc declare create(st_hydr, st_bcnd)
 
   ! -- local
   integer(I4), allocatable :: well_nflag(:)

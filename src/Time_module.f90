@@ -3,7 +3,7 @@ module time_module
   use kind_module, only: I4, SP, DP
   use types_module, only: sol_set
   use constval_module, only: SZERO, DZERO, DONE, DSMAL
-  use utility_module, only: st_mpi, conv_unit
+  use utility_module, only: st_mpi, conv_unit, gpu_run
   use initial_module, only: st_sim, st_ctrl, st_in_type, st_rivf_type, st_lakf_type, st_seal
   use initial_module, only: st_rech, st_prec, st_evap, st_well, st_riwl, st_riwd, st_ribl
   use initial_module, only: st_ride, st_riwi, st_rile, st_ribk, st_ribt, st_lawl, st_lawd
@@ -12,6 +12,7 @@ module time_module
   use open_file, only: st_intre, st_intpr, st_intev
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
+  use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
@@ -20,7 +21,7 @@ module time_module
 
   implicit none
   private
-  public :: update_tstep, check_outstep, get_rest_delt
+  public :: enter_gpu_data, update_tstep, check_outstep, get_rest_delt
 
   ! -- local
   integer(I4) :: timestep_num, boundstep
@@ -29,6 +30,34 @@ module time_module
   real(DP), allocatable :: whead_new(:)
 
   contains
+
+  subroutine enter_gpu_data()
+  !*********************************************************************************************
+  ! enter_gpu_data -- Enter arrays on the GPU
+  !*********************************************************************************************
+    ! -- modules
+    use calc_function, only: enter_gpu_calfun
+    ! -- inout
+
+    ! -- local
+
+    !-------------------------------------------------------------------------------------------
+#ifdef _OPENACC
+    gpu_run = st_ctrl%precon_type == 0 .and. st_ctrl%dilu_type == 1 .and. st_mpi%totn == 1
+    !$acc update device(st_geom, st_hydr, st_bcnd, st_forc, st_schm) if(gpu_run)
+    !$acc enter data copyin(st_time, st_sim, st_ctrl) if(gpu_run)
+    !$acc enter data copyin(st_geom%cell_vol, st_geom%surf_elev, st_geom%cell_top,&
+    !$acc   st_geom%cell_cent, st_geom%cell_bot, st_geom%cell_down, st_hydr%read_vana,&
+    !$acc   st_hydr%read_vann, st_hydr%read_resi, st_hydr%read_spst, st_hydr%read_pors,&
+    !$acc   st_hydr%surf_bott, st_hydr%surf_reli, st_hydr%surf_parm, st_hydr%surf_top,&
+    !$acc   st_hydr%hydf_surf, st_hydr%abyd_conn, st_hydr%hydf_conn, st_hydr%abyd_seal,&
+    !$acc   st_hydr%hydf_seal, st_hydr%krpos_seal, st_bcnd%seal2calc, st_bcnd%seal2seal)&
+    !$acc   if(gpu_run)
+#endif
+    ! -- Enter work arrays for calculate function on the GPU (gpu_calfun)
+      call enter_gpu_calfun()
+
+  end subroutine enter_gpu_data
 
   subroutine update_tstep(st_sol)
   !*********************************************************************************************
@@ -46,6 +75,13 @@ module time_module
     ! -- local
     integer(I4) :: i, s
     !-------------------------------------------------------------------------------------------
+    !$acc exit data delete(st_forc%calc_rech, st_forc%dunn_rati, st_forc%hort_fcap,&
+    !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
+    !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
+    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
+    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
+    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
+    !$acc   st_hydr%rech_area) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -108,6 +144,15 @@ module time_module
         end if
       end if
     end if
+    !$acc enter data copyin(st_forc%calc_rech, st_forc%dunn_rati, st_forc%hort_fcap,&
+    !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
+    !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
+    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
+    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
+    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
+    !$acc   st_hydr%rech_area) if(gpu_run)
+    !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
+    !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
   end subroutine update_tstep
 
@@ -1654,7 +1699,6 @@ module time_module
   ! set_rech_step -- Set recharge rejection at the step start
   !*********************************************************************************************
     ! -- modules
-    use make_cell, only: st_geom
     use calc_function, only: calc_rech_fact, calc_hort_fcap
     ! -- inout
     type(sol_set), intent(in) :: st_sol

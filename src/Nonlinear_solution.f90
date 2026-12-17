@@ -3,7 +3,7 @@ module nonlinear_solution
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE, DHALF, DTWO, DSMAL
   use types_module, only: sol_set, matrix_set
-  use utility_module, only: log_fnum, sum_block, st_mpi, add_sum_block
+  use utility_module, only: log_fnum, sum_block, st_mpi, add_sum_block, gpu_now, gpu_run
   use initial_module, only: st_sim, st_ctrl
   use read_input, only: len_scal, len_scal_inv, z_base
   use check_condition, only: st_out_fnum
@@ -115,6 +115,23 @@ module nonlinear_solution
     21 format(1X,"Stop due to maximum number of beta condition failures")
     22 format(1X,"Stop due to repeated full rollback in backtracking")
     !-------------------------------------------------------------------------------------------
+#ifdef _OPENACC
+    gpu_now = gpu_run
+    !$acc enter data copyin(st_sol, st_coef) if(gpu_now)
+    !$acc enter data copyin(st_sol%head_new, st_sol%stor_old, st_sol%stor_new, st_sol%srat_new,&
+    !$acc   st_sol%rel_perm, st_sol%surf_head, st_sol%surf_rati) if(gpu_now)
+    !$acc enter data create(st_sol%head_pre, st_sol%head_change, st_coef%temp_rhs,&
+    !$acc   st_coef%dstor_dpsi, st_coef%rivd, st_coef%lakd, st_coef%stod, st_coef%sead,&
+    !$acc   st_coef%dmats, st_coef%recd, st_coef%dkr_dpsi, st_coef%cond, st_coef%surd,&
+    !$acc   st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon, st_coef%deri_con1,&
+    !$acc   st_coef%deri_con2, st_coef%over_riv, st_coef%deri_r, st_coef%deri_ks_riv,&
+    !$acc   st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv, st_coef%dkr_riv,&
+    !$acc   st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak, st_coef%delh_l,&
+    !$acc   st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur,&
+    !$acc   st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur,&
+    !$acc   st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea,&
+    !$acc   st_coef%tran_sea, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
+#endif
     conv_fnum = st_out_fnum%conv ; eater = DHALF ; maxstep_run = 0
     head_change_flag = .false. ; floor_step_flag = .false.
     stagn_run = 0 ; mass_error_pre = DZERO ; stagn_flag = .false.
@@ -132,6 +149,7 @@ module nonlinear_solution
           write(conv_fnum,10) st_time%now_time, trim(st_sim%cal_unit), st_time%delt
         end if
         !$omp parallel do private(i)
+        !$acc parallel loop gang vector if(gpu_now) default(present)
         do i = 1, ncalc
           new_func(i) = DZERO
         end do
@@ -208,6 +226,7 @@ module nonlinear_solution
       end if
 
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, st_mat%nreg_num
         st_sol%head_pre(i) = st_sol%head_new(i)
         st_sol%head_change(i) = DZERO
@@ -250,6 +269,7 @@ module nonlinear_solution
         call limit_step(roll_run, max_step, st_coef%stod, st_mat, st_sol, step_pnorm, step_lmax)
 
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, st_mat%nreg_num
         st_sol%head_new(i) = st_sol%head_pre(i) + st_sol%head_change(i)
       end do
@@ -400,6 +420,9 @@ module nonlinear_solution
 #else
       if (max_num > 0) then
 #endif
+        !$acc update self(st_mat%array_var(1)%dmat(max_num:max_num),&
+        !$acc   st_mat%array_var(1)%rhs(max_num:max_num), st_sol%head_new(max_num:max_num))&
+        !$acc   if(gpu_now)
         cxyzn = get_cnum(max_num)
         conv_dmat = st_mat%array_var(1)%dmat(max_num)*len_scal**2
         conv_rhs = st_mat%array_var(1)%rhs(max_num)*len_scal**3
@@ -412,14 +435,21 @@ module nonlinear_solution
       conv_var = max_var*len_scal
       block_num = (ncalc-1)/BLOCKLEN + 1
       !$omp parallel do private(b, i, res_l1)
+      !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(res_l1)
       do b = 1, block_num
         res_l1 = DZERO
+#ifdef ACC_ORDERED_SUM
+        !$acc loop seq
+#else
+        !$acc loop vector reduction(+:res_l1)
+#endif
         do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
           res_l1 = res_l1 + abs(new_func(i))
         end do
         sum_block(b,1) = res_l1
       end do
       !$omp end parallel do
+      !$acc update self(sum_block) if(gpu_now)
       res_l1 = add_sum_block(block_num, 1)
       qext_l1 = qext_sum
 #ifdef MPI_MSG
@@ -562,6 +592,23 @@ module nonlinear_solution
         st_time%delt*st_sim%dec_fact < st_sim%min_step) then
       call write_err_stop("Time Step is too small.")
     end if
+#ifdef _OPENACC
+    !$acc exit data copyout(st_sol%head_new, st_sol%stor_new, st_sol%srat_new, st_sol%rel_perm,&
+    !$acc   st_sol%surf_head, st_sol%surf_rati) delete(st_sol%stor_old, st_sol%head_pre,&
+    !$acc   st_sol%head_change, st_coef%temp_rhs, st_coef%dstor_dpsi, st_coef%rivd,&
+    !$acc   st_coef%lakd, st_coef%stod, st_coef%sead, st_coef%dmats, st_coef%recd,&
+    !$acc   st_coef%dkr_dpsi, st_coef%cond, st_coef%surd, st_coef%deri_dcon, st_coef%rel_hyd,&
+    !$acc   st_coef%deri_lucon, st_coef%deri_con1, st_coef%deri_con2, st_coef%over_riv,&
+    !$acc   st_coef%deri_r, st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv,&
+    !$acc   st_coef%tran_riv, st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l,&
+    !$acc   st_coef%deri_ks_lak, st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak,&
+    !$acc   st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur,&
+    !$acc   st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea,&
+    !$acc   st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal,&
+    !$acc   res_wgt) if(gpu_now)
+    !$acc exit data delete(st_sol, st_coef) if(gpu_now)
+    gpu_now = .false.
+#endif
 
 
   end subroutine calc_numsol
@@ -577,9 +624,19 @@ module nonlinear_solution
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
-    st_mat%array_var(1)%lumat(:) = DZERO
-    st_mat%array_var(1)%dmat(:) = DZERO
-    st_mat%array_var(1)%rhs(:) = DZERO
+    !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. size(st_mat%array_var(1)%lumat) > 0)&
+    !$acc   default(present)
+    do i = 1, size(st_mat%array_var(1)%lumat)
+      st_mat%array_var(1)%lumat(i) = DZERO
+    end do
+    !$omp end parallel do
+    !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
+    do i = 1, st_mat%nreg_num
+      st_mat%array_var(1)%dmat(i) = DZERO ; st_mat%array_var(1)%rhs(i) = DZERO
+    end do
+    !$omp end parallel do
 
     if (st_ctrl%precon_type == 1 .and. amg_setflag == 1) then
       do i = 2, st_ctrl%nlevel
@@ -634,6 +691,7 @@ module nonlinear_solution
     maxpnorm = DONE ; head_low = -(XMAX + z_base)*len_scal_inv
     if (roll_num == 0) then
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, ncalc
         if (st_sol%head_pre(i) + st_sol%head_change(i) < head_low) then
           st_sol%head_change(i) = head_low - st_sol%head_pre(i)
@@ -666,6 +724,8 @@ module nonlinear_solution
     if (st_ctrl%dsat_max > DZERO) then
       dsat_scale = DONE
       !$omp parallel do private(i, dsat_cell) reduction(min:dsat_scale)
+      !$acc parallel loop gang vector if(gpu_now) default(present) private(dsat_cell)&
+      !$acc   reduction(min:dsat_scale)
       do i = 1, ncalc
         dsat_cell = abs(stod(i))*st_time%delt/st_geom%cell_vol(i)*abs(st_sol%head_change(i))
         if (dsat_cell > st_ctrl%dsat_max) then
@@ -687,6 +747,7 @@ module nonlinear_solution
 
     if (maxpnorm < DONE) then
       !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, ncalc
         st_sol%head_change(i) = st_sol%head_change(i)*maxpnorm
       end do
@@ -854,6 +915,7 @@ module nonlinear_solution
     l2_new2 = l2_new ; lam = DONE ; lam2 = DZERO ; lam_length = DZERO
     maxsf = .false. ; wpass_flag = .false. ; wmode = .false.
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       jacvec(i) = DZERO
     end do
@@ -868,8 +930,15 @@ module nonlinear_solution
     block_num = (ncalc-1)/BLOCKLEN + 1
     !$omp parallel
     !$omp do private(b, i, slope, l2_jac)
+    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(slope,&
+    !$acc   l2_jac)
     do b = 1, block_num
       slope = DZERO ; l2_jac = DZERO
+#ifdef ACC_ORDERED_SUM
+      !$acc loop seq
+#else
+      !$acc loop vector reduction(+:slope, l2_jac)
+#endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
         slope = slope + st_mat%array_var(1)%rhs(i)*jacvec(i)
         l2_jac = l2_jac + jacvec(i)*jacvec(i)
@@ -879,6 +948,8 @@ module nonlinear_solution
     !$omp end do
 
     !$omp do private(i, temp_lam) reduction(max:lam_length)
+    !$acc parallel loop gang vector if(gpu_now) default(present) private(temp_lam)&
+    !$acc   reduction(max:lam_length)
     do i = 1, ncalc
       temp_lam = abs(st_sol%head_change(i))/(len_scal_inv + abs(st_sol%head_pre(i)))
       if (temp_lam > lam_length) then
@@ -887,6 +958,7 @@ module nonlinear_solution
     end do
     !$omp end do
     !$omp end parallel
+    !$acc update self(sum_block) if(gpu_now)
     slope = add_sum_block(block_num, 1) ; l2_jac = add_sum_block(block_num, 2)
 
 #ifdef MPI_MSG
@@ -945,14 +1017,22 @@ module nonlinear_solution
                                  res_wgt)
           wmode = .true.
           !$omp parallel do private(b, i, slope)
+          !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
+          !$acc   private(slope)
           do b = 1, block_num
             slope = DZERO
+#ifdef ACC_ORDERED_SUM
+            !$acc loop seq
+#else
+            !$acc loop vector reduction(+:slope)
+#endif
             do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
               slope = slope + res_wgt(i)*res_wgt(i)*st_mat%array_var(1)%rhs(i)*jacvec(i)
             end do
             sum_block(b,1) = slope
           end do
           !$omp end parallel do
+          !$acc update self(sum_block) if(gpu_now)
           slope = add_sum_block(block_num, 1)
 #ifdef MPI_MSG
           if (st_mpi%totn /= 1) then
@@ -1084,6 +1164,7 @@ module nonlinear_solution
     backi = backi + 1
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, st_mat%nreg_num
       st_sol%head_new(i) = st_sol%head_pre(i) + in_lam*st_sol%head_change(i)
     end do
@@ -1121,6 +1202,7 @@ module nonlinear_solution
     integer(I4) :: i, rest_fnum
     real(DP) :: rest_delt
     !-------------------------------------------------------------------------------------------
+    !$acc update self(st_sol%head_new, st_sol%stor_new) if(gpu_now)
     rest_fnum = st_out_fnum%rest
     rest_delt = get_rest_delt(st_sol%stor_new, st_sol%stor_old)
 #ifdef MPI_MSG
@@ -1159,14 +1241,21 @@ module nonlinear_solution
 
     block_num = (ncalc-1)/BLOCKLEN + 1
     !$omp parallel do private(b, i, merit)
+    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(merit)
     do b = 1, block_num
       merit = DZERO
+#ifdef ACC_ORDERED_SUM
+      !$acc loop seq
+#else
+      !$acc loop vector reduction(+:merit)
+#endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
         merit = merit + (res_wgt(i)*func_val(i))**2
       end do
       sum_block(b,1) = merit
     end do
     !$omp end parallel do
+    !$acc update self(sum_block) if(gpu_now)
     merit = add_sum_block(block_num, 1)
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then

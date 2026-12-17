@@ -8,7 +8,7 @@ module utility_module
   private
   integer(I4), public :: log_fnum = error_unit
   real(DP), allocatable, public :: sum_block(:,:)
-  logical, public :: gpu_solve = .false.
+  logical, public :: gpu_now = .false., gpu_run = .false.
   type(mpi_set), public :: st_mpi
   public :: get_file_stat, get_days
   public :: open_new_rtxt, open_new_rbin, open_new_wtxt, open_new_wbin
@@ -42,7 +42,8 @@ module utility_module
 
   end subroutine get_file_stat
 
-  subroutine open_new_rtxt(stop_flag, write_flag, file_name, err_mes, file_num, file_ierr)
+  subroutine open_new_rtxt(stop_flag, write_flag, file_name, err_mes, file_num, file_ierr,&
+                           reuse_flag)
   !*********************************************************************************************
   ! open_new_rtxt -- Open new read text file
   !*********************************************************************************************
@@ -53,12 +54,21 @@ module utility_module
     character(*), intent(in) :: file_name, err_mes
     integer(I4), intent(out) :: file_num
     integer(I4), intent(out), optional :: file_ierr
+    integer(I4), intent(in), optional :: reuse_flag
     ! -- local
     integer(I4) :: ierr
     logical :: is_opened
     !-------------------------------------------------------------------------------------------
     ! -- Get file state (file_stat)
       call get_file_stat(file_name, file_num, is_opened)
+
+    if (present(reuse_flag)) then
+      if (reuse_flag == 1 .and. is_opened) then
+        if (write_flag == 1) call write_success("Open "//err_mes//" file", file_num)
+        if (present(file_ierr)) file_ierr = 0
+        return
+      end if
+    end if
 
     ierr = 0
     open(newunit=file_num, file=file_name, form='formatted',&
@@ -76,7 +86,8 @@ module utility_module
 
   end subroutine open_new_rtxt
 
-  subroutine open_new_rbin(stop_flag, write_flag, file_name, err_mes, file_num, file_ierr)
+  subroutine open_new_rbin(stop_flag, write_flag, file_name, err_mes, file_num, file_ierr,&
+                           reuse_flag)
   !*********************************************************************************************
   ! open_new_rbin -- Open new read binary file
   !*********************************************************************************************
@@ -87,12 +98,21 @@ module utility_module
     character(*), intent(in) :: file_name, err_mes
     integer(I4), intent(out) :: file_num
     integer(I4), intent(out), optional :: file_ierr
+    integer(I4), intent(in), optional :: reuse_flag
     ! -- local
     integer(I4) :: ierr
     logical :: is_opened
     !-------------------------------------------------------------------------------------------
     ! -- Get file state (file_stat)
       call get_file_stat(file_name, file_num, is_opened)
+
+    if (present(reuse_flag)) then
+      if (reuse_flag == 1 .and. is_opened) then
+        if (write_flag == 1) call write_success("Open "//err_mes//" file", file_num)
+        if (present(file_ierr)) file_ierr = 0
+        return
+      end if
+    end if
 
     ierr = 0
     open(newunit=file_num, file=file_name, form='unformatted',&

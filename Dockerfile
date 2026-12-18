@@ -29,32 +29,10 @@ COPY src/ ./src/
 COPY make/ ./make/
 
 # Build
-# For MPI and Hybrid, FC must be mpif90 and FFLAGS must be set explicitly,
-# because makefile's ifeq($(FC),gfortran) block is skipped when FC=mpif90.
-# The makefile outputs the executable to ../msg123 relative to the make directory,
-# which resolves to /work/msg123.
+# The makefile uses mpif90 for MPI and Hybrid and outputs the executable to ../msg123
+# relative to the make directory, which resolves to /work/msg123.
 WORKDIR /work/make
-RUN if [ "${PARA}" = "MPI" ]; then \
-        if [ "${MODE}" = "debug" ]; then \
-            FFLAGS="-cpp -Wall -g -fbacktrace -fbounds-check -Wuninitialized -pedantic -ffpe-trap=invalid,zero,overflow"; \
-        else \
-            FFLAGS="-cpp -Wall -O3 -fmax-stack-var-size=65535"; \
-        fi; \
-        make FC=mpif90 PARA=${PARA} MODE=${MODE} \
-             FFLAGS="${FFLAGS}" \
-             CPPFLAGS="-DMPI_MSG"; \
-    elif [ "${PARA}" = "Hybrid" ]; then \
-        if [ "${MODE}" = "debug" ]; then \
-            FFLAGS="-cpp -Wall -g -fbacktrace -fbounds-check -Wuninitialized -pedantic -ffpe-trap=invalid,zero,overflow -fopenmp"; \
-        else \
-            FFLAGS="-cpp -Wall -O3 -fmax-stack-var-size=65535 -fopenmp"; \
-        fi; \
-        make FC=mpif90 PARA=${PARA} MODE=${MODE} \
-             FFLAGS="${FFLAGS}" \
-             CPPFLAGS="-DMPI_MSG"; \
-    else \
-        make FC=gfortran PARA=${PARA} MODE=${MODE}; \
-    fi
+RUN make COMPILER=gfortran PARA=${PARA} MODE=${MODE}
 
 # Install the executable to PATH so it can be called from any working directory
 RUN ls -la /work/msg123 && mv /work/msg123 /usr/local/bin/msg123 && chmod +x /usr/local/bin/msg123

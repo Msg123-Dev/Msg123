@@ -3,7 +3,7 @@ module time_module
   use kind_module, only: I4, SP, DP
   use types_module, only: sol_set
   use constval_module, only: SZERO, DZERO, DONE, DSMAL
-  use utility_module, only: st_mpi, conv_unit, gpu_run
+  use utility_module, only: st_mpi, conv_unit, gpu_run, write_logf
   use initial_module, only: st_sim, st_ctrl, st_in_type, st_rivf_type, st_lakf_type, st_seal
   use initial_module, only: st_rech, st_prec, st_evap, st_well, st_riwl, st_riwd, st_ribl
   use initial_module, only: st_ride, st_riwi, st_rile, st_ribk, st_ribt, st_lawl, st_lawd
@@ -44,6 +44,12 @@ module time_module
     !-------------------------------------------------------------------------------------------
 #ifdef _OPENACC
     gpu_run = st_ctrl%precon_type == 0 .and. st_ctrl%dilu_type == 1 .and. st_mpi%totn == 1
+    if (gpu_run) then
+      call write_logf("The Newton iteration runs on the GPU (OpenACC).")
+    else
+      call write_logf("The Newton iteration runs on the CPU. The GPU needs precon_type = 0 "//&
+                      "and dilu_type = 1.")
+    end if
     !$acc update device(st_geom, st_hydr, st_bcnd, st_forc, st_schm) if(gpu_run)
     !$acc enter data copyin(st_time, st_sim, st_ctrl) if(gpu_run)
     !$acc enter data copyin(st_geom%cell_vol, st_geom%surf_elev, st_geom%cell_top,&
@@ -306,7 +312,6 @@ module time_module
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: DINFI
-    use utility_module, only: write_logf
     use initial_module, only: in_type
     use read_module, only: read_next, read_intn
     use open_file, only: st_intse, st_intwe

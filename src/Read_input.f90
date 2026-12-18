@@ -1736,17 +1736,19 @@ module read_input
     character(*), intent(inout) :: vari_name(:)
     ! -- local
     integer(I4) :: i
-    integer(I4) :: first_pos, sta_pos, end_pos
+    integer(I4) :: sta_pos, end_pos
     !-------------------------------------------------------------------------------------------
     vari_name(1:3) = ['conv', 'head', 'rest']
-    first_pos = index(out_vari, ",")
-    sta_pos = 1 ; end_pos = first_pos
+    sta_pos = 1
 
-    do i = 1, outv_num-1
-      vari_name(i+3) = out_vari(sta_pos:end_pos-1) ; sta_pos = end_pos + 1
-      end_pos = index(out_vari(sta_pos:), ",") + sta_pos - 1
+    do i = 1, outv_num
+      end_pos = index(out_vari(sta_pos:)//",", ",") + sta_pos - 1
+      if (len_trim(adjustl(out_vari(sta_pos:end_pos-1))) /= 4) then
+        call write_err_stop("Specified wrong output variable in out_list: '"//&
+                            trim(adjustl(out_vari(sta_pos:end_pos-1)))//"'.")
+      end if
+      vari_name(i+3) = adjustl(out_vari(sta_pos:end_pos-1)) ; sta_pos = end_pos + 1
     end do
-    vari_name(outv_num+3) = out_vari(sta_pos:)
 
     outv_num = outv_num + 3
 
@@ -1893,6 +1895,9 @@ module read_input
       case ('calg')
         st_out_type%calg = out_type(1)
         st_out_path%calg = "calg_"//str_sim_name//".csv"
+      case default
+        call write_err_stop("Specified wrong output variable in out_list: '"//&
+                            vari_name(i)//"'.")
       end select
     end do
 

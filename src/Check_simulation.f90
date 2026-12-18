@@ -394,6 +394,13 @@ module check_simulation
           end if
         end do
       end if
+      if (st_sim%sim_type == 1 .and. st_ctrl%outstep_type == 0 .and.&
+          any(outuse_list .and. outstep_list > DZERO)) then
+        write(log_fnum,'(a,*(a,:,", "))',advance='no') "Written at the input changes and "//&
+          "the end, as outstep_type = 0 does not use a positive *_time: ",&
+          pack(outname_list, outuse_list .and. outstep_list > DZERO)
+        write(log_fnum,'(a)') "."
+      end if
       if (any(outuse_list .and. outstep_list < DZERO)) then
         write(log_fnum,'(a,*(a,:,", "))',advance='no') "Written only at the end (the time "//&
           "step is not cut): ", pack(outname_list, outuse_list .and. outstep_list < DZERO)

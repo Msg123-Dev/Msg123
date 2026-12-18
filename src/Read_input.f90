@@ -393,6 +393,12 @@ module read_input
     if (ierr /= 0) then
       call write_err_stop("While reading calculation region section in main file.")
     end if
+    if (all(calc_type /= [in_type(0:1), in_type(3:6)])) then
+      call write_err_stop("Input 0, 1, 3, 4, 5 or 6 for calc_type.")
+    end if
+    if (calcreg_neib /= 0 .and. calcreg_neib /= 1) then
+      call write_err_stop("Input 0 or 1 for calcreg_neib.")
+    end if
 
     if (len_trim(adjustl(clas_file)) /= 0) then
       ! -- Open new read text file (new_rtxt)

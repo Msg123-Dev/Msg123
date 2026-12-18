@@ -634,7 +634,7 @@ module set_cell
     end if
     deallocate(type_2d, type_3d)
 
-    if (reg_type /= in_type(0)) then
+    if (reg_type == in_type(1) .and. len_trim(st_sim%inact_name) > 0) then
       mism_loc(1) = 0
       do i = 1, read_num
         if (read_reg(i) == -1) then
@@ -1053,7 +1053,7 @@ module set_cell
         glob_ncalc = glob_ncalc + temp_num
       end do
       deallocate(mask, cflag, reg_name)
-      if (.not.(any(glob_reg_flag(:) == -1))) then
+      if (len_trim(st_sim%inact_name) > 0 .and. .not.(any(glob_reg_flag(:) == -1))) then
         call write_err_stop("check the no calculation region name.")
       end if
 
@@ -1076,9 +1076,6 @@ module set_cell
             call read_3d_calcreg(calreg_fnum, reg_type, glob_reg_flag, glob_ncalc)
           end if
           totnreg = maxval(glob_reg_flag(:))
-      end if
-      if (.not.(any(glob_reg_flag(:) == -1))) then
-        call write_err_stop("check the no calculation region name.")
       end if
     end if
 

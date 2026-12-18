@@ -1774,8 +1774,9 @@ module open_file
     rivet(4) = ride_type ; rivet(5) = riwi_type ; rivet(6) = rile_type
     rivet(7) = ribk_type ; rivet(8) = ribt_type
     do i = 1, 8
-      if (all(rivet(i) /= [in_type(0:4), in_type(7)]) .and. st_mpi%rank == 0) then
-        call write_err_stop("Input 0, 1, 2, 3, 4 or 7 for "//rivet_name(i)//" in river file.")
+      if (all(rivet(i) /= [-1, in_type(0:4), in_type(7)]) .and. st_mpi%rank == 0) then
+        call write_err_stop("Input -1, 0, 1, 2, 3, 4 or 7 for "//rivet_name(i)//&
+                            " in river file.")
       end if
     end do
     riven(1) = 0 ; riven(2) = 0 ; riven(3) = 0
@@ -2172,8 +2173,9 @@ module open_file
     laket(1) = lawl_type ; laket(2) = lawd_type ; laket(3) = labl_type ; laket(4) = laar_type
     laket(5) = labk_type ; laket(6) = labt_type
     do i = 1, 6
-      if (all(laket(i) /= [in_type(0:4), in_type(7)]) .and. st_mpi%rank == 0) then
-        call write_err_stop("Input 0, 1, 2, 3, 4 or 7 for "//laket_name(i)//" in lake file.")
+      if (all(laket(i) /= [-1, in_type(0:4), in_type(7)]) .and. st_mpi%rank == 0) then
+        call write_err_stop("Input -1, 0, 1, 2, 3, 4 or 7 for "//laket_name(i)//&
+                            " in lake file.")
       end if
     end do
     laken(1) = 0 ; laken(2) = 0 ; laken(3) = 0 ; laken(4) = 0 ; laken(5) = 0 ; laken(6) = 0

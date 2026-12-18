@@ -1789,13 +1789,13 @@ module read_input
     outstep_type = st_ctrl%outstep_type
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_out_unit,iostat=ierr)
-    if (ierr /= 0) then
+    if (ierr /= 0 .and. find_nml_name("set_out_unit", main_name(1:main_namen))) then
       call write_err_stop("While reading output unit section in main file.")
     end if
 
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_out_time,iostat=ierr)
-    if (ierr /= 0) then
+    if (ierr /= 0 .and. find_nml_name("set_out_time", main_name(1:main_namen))) then
       call write_err_stop("While reading output interval time section in main file.")
     end if
 

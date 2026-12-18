@@ -6,6 +6,7 @@
 *.lo
 *.o
 *.obj
+obj_temp_*/
 
 # Precompiled Headers
 *.gch

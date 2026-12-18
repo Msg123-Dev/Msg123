@@ -1699,6 +1699,9 @@ module open_file
     character(CHALEN) :: riwi_path, rile_path, ribk_path, ribt_path, intri_path
     character(TIMELEN) :: riwl_unit, riwd_unit, ribl_unit, ride_unit
     character(TIMELEN) :: riwi_unit, rile_unit, ribk_unit, ribt_unit
+    character(9), parameter :: rivet_name(8) = ["riwl_type", "riwd_type", "ribl_type",&
+                                                "ride_type", "riwi_type", "rile_type",&
+                                                "ribk_type", "ribt_type"]
     character(:), allocatable :: mess_wl, mess_wd, mess_bl, mess_de, mess_wi, mess_le
     character(:), allocatable :: mess_bk, mess_bt
     character(:), allocatable :: path_rive, mess_rive, err_mes, unit_rive
@@ -1770,6 +1773,11 @@ module open_file
     rivet(1) = riwl_type ; rivet(2) = riwd_type ; rivet(3) = ribl_type
     rivet(4) = ride_type ; rivet(5) = riwi_type ; rivet(6) = rile_type
     rivet(7) = ribk_type ; rivet(8) = ribt_type
+    do i = 1, 8
+      if (all(rivet(i) /= [in_type(0:4), in_type(7)]) .and. st_mpi%rank == 0) then
+        call write_err_stop("Input 0, 1, 2, 3, 4 or 7 for "//rivet_name(i)//" in river file.")
+      end if
+    end do
     riven(1) = 0 ; riven(2) = 0 ; riven(3) = 0
     riven(4) = 0 ; riven(5) = 0 ; riven(6) = 0 ; riven(7) = 0 ; riven(8) = 0
 
@@ -2099,6 +2107,8 @@ module open_file
     character(CHALEN) :: lawl_path, lawd_path, labl_path, laar_path, labk_path, labt_path
     character(CHALEN) :: intla_path
     character(TIMELEN) :: lawl_unit, lawd_unit, labl_unit, laar_unit, labk_unit, labt_unit
+    character(9), parameter :: laket_name(6) = ["lawl_type", "lawd_type", "labl_type",&
+                                                "laar_type", "labk_type", "labt_type"]
     character(:), allocatable :: mess_wl, mess_wd, mess_bl, mess_ar, mess_bk, mess_bt
     character(:), allocatable :: path_lake, mess_lake, err_mes, unit_lake
     integer(I4) :: lawl_type, lawd_type, labl_type, laar_type, labk_type, labt_type
@@ -2161,6 +2171,11 @@ module open_file
 
     laket(1) = lawl_type ; laket(2) = lawd_type ; laket(3) = labl_type ; laket(4) = laar_type
     laket(5) = labk_type ; laket(6) = labt_type
+    do i = 1, 6
+      if (all(laket(i) /= [in_type(0:4), in_type(7)]) .and. st_mpi%rank == 0) then
+        call write_err_stop("Input 0, 1, 2, 3, 4 or 7 for "//laket_name(i)//" in lake file.")
+      end if
+    end do
     laken(1) = 0 ; laken(2) = 0 ; laken(3) = 0 ; laken(4) = 0 ; laken(5) = 0 ; laken(6) = 0
 
     allocate(character(0) :: err_mes, path_lake, mess_lake, unit_lake)

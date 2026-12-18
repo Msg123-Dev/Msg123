@@ -31,6 +31,26 @@ GPU_CC := native
 # Sums on the GPU for ACC=on: fast (128 threads share each block sum) or ordered (the CPU order)
 ACC_SUM := fast
 
+# ---- Check the values ----
+ifneq ($(filter-out gfortran ifort ifx nvfortran,$(COMPILER)),)
+    $(error COMPILER must be gfortran, ifort, ifx or nvfortran)
+endif
+ifneq ($(filter-out release debug,$(MODE)),)
+    $(error MODE must be release or debug)
+endif
+ifneq ($(filter-out Serial OpenMP MPI Hybrid,$(PARA)),)
+    $(error PARA must be Serial, OpenMP, MPI or Hybrid)
+endif
+ifneq ($(filter-out fast off,$(CONTRACT)),)
+    $(error CONTRACT must be fast or off)
+endif
+ifneq ($(filter-out on off,$(ACC)),)
+    $(error ACC must be on or off)
+endif
+ifneq ($(filter-out fast ordered,$(ACC_SUM)),)
+    $(error ACC_SUM must be fast or ordered)
+endif
+
 # ---- MPI flag ----
 ifneq ($(filter MPI Hybrid,$(PARA)),)
     override FC := mpif90
@@ -99,12 +119,6 @@ ifeq ($(CONTRACT),off)
 endif
 
 # ---- OpenACC ----
-ifneq ($(filter-out on off,$(ACC)),)
-    $(error ACC must be on or off)
-endif
-ifneq ($(filter-out fast ordered,$(ACC_SUM)),)
-    $(error ACC_SUM must be fast or ordered)
-endif
 ifeq ($(ACC),on)
 	ifneq ($(COMPILER),nvfortran)
         $(error ACC=on needs COMPILER=nvfortran)
@@ -197,7 +211,14 @@ $(PROGRAM) : $(OBJECTS) FORCE
 	@echo "$(FC) $(FFLAGS) -o $@ $(OBJECTS)"
 	@$(FC) $(FFLAGS) -o $@ $(OBJECTS) $(REMARK_FILTER)
 
-$(OBJDIR)/%.o : %.f90
+# Rebuild the objects when the compiler or the flags change (OBJDIR does not name them all)
+BUILD_FLAGS = $(OBJDIR)/build_flags
+BUILD_LINE = $(COMPILER) $(FC) $(FFLAGS) $(CPPFLAGS)
+$(BUILD_FLAGS) : FORCE
+	@mkdir -p $(@D)
+	@echo "$(BUILD_LINE)" | cmp -s - $@ || echo "$(BUILD_LINE)" > $@
+
+$(OBJDIR)/%.o : %.f90 $(BUILD_FLAGS)
 	@mkdir -p $(@D)
 	@echo "$(FC) $(FFLAGS) $(CPPFLAGS) -c $< -o $@"
 	@$(FC) $(FFLAGS) $(CPPFLAGS) -c $< -o $@ $(REMARK_FILTER)

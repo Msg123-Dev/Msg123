@@ -32,22 +32,23 @@ GPU_CC := native
 ACC_SUM := fast
 
 # ---- Check the values ----
-ifneq ($(filter-out gfortran ifort ifx nvfortran,$(COMPILER)),)
+one_of = $(and $(filter 1,$(words $(1))),$(filter $(1),$(2)))
+ifeq ($(call one_of,$(COMPILER),gfortran ifort ifx nvfortran),)
     $(error COMPILER must be gfortran, ifort, ifx or nvfortran)
 endif
-ifneq ($(filter-out release debug,$(MODE)),)
+ifeq ($(call one_of,$(MODE),release debug),)
     $(error MODE must be release or debug)
 endif
-ifneq ($(filter-out Serial OpenMP MPI Hybrid,$(PARA)),)
+ifeq ($(call one_of,$(or $(PARA),Serial),Serial OpenMP MPI Hybrid),)
     $(error PARA must be Serial, OpenMP, MPI or Hybrid)
 endif
-ifneq ($(filter-out fast off,$(CONTRACT)),)
+ifeq ($(call one_of,$(CONTRACT),fast off),)
     $(error CONTRACT must be fast or off)
 endif
-ifneq ($(filter-out on off,$(ACC)),)
+ifeq ($(call one_of,$(ACC),on off),)
     $(error ACC must be on or off)
 endif
-ifneq ($(filter-out fast ordered,$(ACC_SUM)),)
+ifeq ($(call one_of,$(ACC_SUM),fast ordered),)
     $(error ACC_SUM must be fast or ordered)
 endif
 

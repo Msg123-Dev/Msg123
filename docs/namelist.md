@@ -632,7 +632,7 @@ written. The optional outputs are:
 - `horr`: recharge rejected by Horton rejection
 - `seal`: exchange with the sea
 - `well`: well rates
-- `rech`: recharge of each column
+- `rech`: given recharge minus applied recharge, for each column
 - `calg`: the list of calculated cells (written once)
 
 For `wtab`: the group `&set_wtab` is not needed since v1.1.0. It is accepted so that older

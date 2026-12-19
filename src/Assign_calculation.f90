@@ -481,6 +481,7 @@ module assign_calc
   ! assign_initv -- Assign initial value
   !*********************************************************************************************
     ! -- modules
+    use kind_module, only: I8
     use initial_module, only: conv_unit_sec
 #ifdef MPI_MSG
     use mpi_read, only: read_mpi_restf, read_mpi_head
@@ -492,6 +493,9 @@ module assign_calc
     ! -- local
     integer(I4) :: i, ierr
     integer(I4) :: init_fnum, init_inttype
+#ifndef MPI_MSG
+    integer(I8) :: file_size
+#endif
     real(DP) :: temp_end, temp_delt
     !-------------------------------------------------------------------------------------------
     allocate(st_hydr%read_init(ncalc))
@@ -508,6 +512,10 @@ module assign_calc
       call read_mpi_restf(st_init%fnum, ncalc, temp_end, temp_delt, st_hydr%read_init)
       call close_mpi_file(st_init%fnum)
 #else
+      inquire(unit=st_init%fnum, size=file_size)
+      if (all(file_size /= [ncalc+1, ncalc+2]*8_I8)) then
+        call write_err_stop("Initial file size does not match calculation cells.")
+      end if
       read(unit=st_init%fnum,iostat=ierr) temp_end
       if (ierr /= 0) then
         call write_err_stop("While reading header time in initial file.")

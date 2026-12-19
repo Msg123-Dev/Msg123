@@ -72,9 +72,9 @@ module calc_function
     ! -- local
 
     !-------------------------------------------------------------------------------------------
-    !$acc enter data create(stof, conf, welf, seaf, funcvs, recf, surf, rivf, lakf, conn_flow,&
-    !$acc   scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow, jcvec, tempf2,&
-    !$acc   pert_stor, pert_srat, pert_rperm, pert_surfr) if(gpu_run)
+    !$acc enter data create(stof, conf, welf, seaf, funcvs, recf, surf, rivf, lakf, stor_work,&
+    !$acc   conn_flow, scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow,&
+    !$acc   jcvec, tempf2, pert_stor, pert_srat, pert_rperm, pert_surfr) if(gpu_run)
 
   end subroutine enter_gpu_calfun
 
@@ -301,6 +301,7 @@ module calc_function
     if (st_sim%sim_type >= 0) then
       !$omp parallel
       !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, ncalc
         stom(i) = stom(i)*st_time%delt ; conm(i) = conm(i)*st_time%delt
         seam(i) = seam(i)*st_time%delt ; welm(i) = welm(i)*st_time%delt
@@ -308,12 +309,14 @@ module calc_function
       end do
       !$omp end do
       !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
       do i = 1, ncals
         recm(i) = recm(i)*st_time%delt ; surm(i) = surm(i)*st_time%delt
       end do
       !$omp end do
       if (st_schm%rech_root_type /= 0) then
         !$omp do private(i)
+        !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
         do i = ncals+1, ncalc
           recm(i) = recm(i)*st_time%delt
         end do

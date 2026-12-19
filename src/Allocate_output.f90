@@ -3,13 +3,14 @@ module allocate_output
   use kind_module, only: I4, DP
   use constval_module, only: DZERO
   use types_module, only: msout_set
+  use utility_module, only: gpu_run
   use set_cell, only: ncalc, ncals
   use set_condition, only: st_bcnd
   use assign_calc, only: msout_tnum
 
   implicit none
   private
-  public :: allocate_outvar
+  public :: allocate_outvar, enter_gpu_outvar
   public :: allocate_wtab, allocate_mass, allocate_velc, allocate_rivr, allocate_lakr
   public :: allocate_sufr, allocate_dunr, allocate_horr, allocate_sear, allocate_recr
   public :: allocate_welr
@@ -131,6 +132,32 @@ module allocate_output
     end if
 
   end subroutine allocate_outvar
+
+  subroutine enter_gpu_outvar()
+  !*********************************************************************************************
+  ! enter_gpu_outvar -- Enter output variable on the GPU
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+
+    ! -- local
+
+    !-------------------------------------------------------------------------------------------
+    !$acc enter data copyin(st_msloc) if(gpu_run .and. allocated(st_msloc%sto))
+    !$acc enter data copyin(st_msloc%sto, st_msloc%con, st_msloc%sea, st_msloc%wel,&
+    !$acc   st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak)&
+    !$acc   if(gpu_run .and. allocated(st_msloc%sto))
+    !$acc enter data copyin(roff_rive) if(gpu_run .and. allocated(roff_rive))
+    !$acc enter data copyin(roff_lake) if(gpu_run .and. allocated(roff_lake))
+    !$acc enter data copyin(roff_surf) if(gpu_run .and. allocated(roff_surf))
+    !$acc enter data copyin(roff_dunn) if(gpu_run .and. allocated(roff_dunn))
+    !$acc enter data copyin(roff_hort) if(gpu_run .and. allocated(roff_hort))
+    !$acc enter data copyin(res_seal, res_snum) if(gpu_run .and. allocated(res_seal))
+    !$acc enter data copyin(res_rech, res_rnum) if(gpu_run .and. allocated(res_rech))
+    !$acc enter data copyin(res_well, res_wnum) if(gpu_run .and. allocated(res_well))
+
+  end subroutine enter_gpu_outvar
 
   subroutine allocate_wtab()
   !*********************************************************************************************

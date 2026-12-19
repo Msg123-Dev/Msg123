@@ -3,13 +3,14 @@ module write_output
   use kind_module, only: I4, SP, DP
   use types_module, only: sol_set, matrix_set
   use constval_module, only: DZERO
-  use utility_module, only: st_mpi, close_file
+  use utility_module, only: st_mpi, close_file, gpu_now, gpu_run
   use read_input, only: len_scal, z_base
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
   use assign_calc, only: msout_tnum
+  use assign_boundary, only: st_forc
   use check_simulation, only: lasttime_flag
   use write_module, only: write_2dbin, write_3dbin, write_header_bin
 #ifdef MPI_MSG
@@ -35,7 +36,7 @@ module write_output
     use initial_module, only: out_type, st_out_type, st_out_step, st_out_unit
     use prep_calculation, only: st_time
     use check_simulation, only: check_outtiming, write_flag
-    use allocate_output, only: allocate_outvar
+    use allocate_output, only: allocate_outvar, enter_gpu_outvar
     use calc_output, only: calc_cell_mas, calc_rivr_off, calc_lakr_off, calc_sufr_off
     use calc_output, only: calc_dunr_off, calc_horr_off, calc_seal_res, calc_rech_res
     use calc_output, only: calc_well_res
@@ -59,6 +60,8 @@ module write_output
       allocate_flag = 1
       ! -- Allocate output variable (outvar)
         call allocate_outvar()
+      ! -- Enter output variable on the GPU (gpu_outvar)
+        call enter_gpu_outvar()
     end if
 
     if (header_flag == 0 .and. write_flag == 1) then
@@ -75,6 +78,13 @@ module write_output
 #endif
     end if
 
+#ifdef _OPENACC
+    gpu_now = gpu_run
+    !$acc enter data copyin(st_sol) if(gpu_now)
+    !$acc enter data copyin(st_sol%head_new, st_sol%stor_old, st_sol%surf_old, st_sol%srat_new,&
+    !$acc   st_sol%rel_perm, st_sol%surf_rati, st_forc%read_rech, st_bcnd%rive2cals,&
+    !$acc   st_bcnd%lake2cals) if(gpu_now)
+#endif
     if (st_out_type%mass == out_type(1)) then
       ! -- Calculate cell massbalance (cell_mas)
         call calc_cell_mas(st_mat, st_sol)
@@ -119,6 +129,13 @@ module write_output
       ! -- Calculate well results (well_res)
         call calc_well_res()
     end if
+#ifdef _OPENACC
+    !$acc exit data copyout(st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati)&
+    !$acc   delete(st_sol%head_new, st_sol%stor_old, st_sol%surf_old, st_forc%read_rech,&
+    !$acc   st_bcnd%rive2cals, st_bcnd%lake2cals) if(gpu_now)
+    !$acc exit data delete(st_sol) if(gpu_now)
+    gpu_now = .false.
+#endif
 
     if (write_flag == 1) then
 
@@ -525,6 +542,9 @@ module write_output
     integer(I4) :: i, mass_fnum
     real(SP) :: cubic
     !-------------------------------------------------------------------------------------------
+    !$acc update self(st_msloc%sto, st_msloc%con, st_msloc%sea, st_msloc%wel) if(gpu_run)
+    !$acc update self(st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak)&
+    !$acc   if(gpu_run .and. ncals > 0)
     cubic = len_scal**3
     !$omp parallel
     !$omp do private(i)
@@ -547,6 +567,9 @@ module write_output
 
     ! -- Calculate output massbalance (out_mass)
       call calc_out_mass()
+    !$acc update device(st_msloc%sto, st_msloc%con, st_msloc%sea, st_msloc%wel) if(gpu_run)
+    !$acc update device(st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak)&
+    !$acc   if(gpu_run .and. ncals > 0)
 
 #ifdef MPI_MSG
     ! -- Reduce output massbalance for MPI (mpi_mass)
@@ -641,6 +664,7 @@ module write_output
     integer(I4) :: i, s, rivr_fnum
     real(DP), allocatable :: rive_flux(:)
     !-------------------------------------------------------------------------------------------
+    !$acc update self(roff_rive) if(gpu_run)
     allocate(rive_flux(st_bcnd%rive_num))
     !$omp parallel do private(i, s)
     do i = 1, st_bcnd%rive_num
@@ -673,6 +697,7 @@ module write_output
       roff_rive(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(roff_rive) if(gpu_run)
     rive_sumtime = DZERO
 
     deallocate(rive_flux)
@@ -691,6 +716,7 @@ module write_output
     integer(I4) :: i, s, lakr_fnum
     real(DP), allocatable :: lake_flux(:)
     !-------------------------------------------------------------------------------------------
+    !$acc update self(roff_lake) if(gpu_run)
     allocate(lake_flux(st_bcnd%lake_num))
     !$omp parallel do private(i, s)
     do i = 1, st_bcnd%lake_num
@@ -723,6 +749,7 @@ module write_output
       roff_lake(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(roff_lake) if(gpu_run)
     lake_sumtime = DZERO
 
     deallocate(lake_flux)
@@ -742,6 +769,7 @@ module write_output
     integer(I4), allocatable :: cals2cals(:)
     real(DP), allocatable :: surf_flux(:)
     !-------------------------------------------------------------------------------------------
+    !$acc update self(roff_surf) if(gpu_run)
     allocate(cals2cals(ncals))
     allocate(surf_flux(ncals))
     !$omp parallel do private(i)
@@ -774,6 +802,7 @@ module write_output
       roff_surf(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(roff_surf) if(gpu_run)
     surf_sumtime = DZERO
 
     deallocate(cals2cals)
@@ -793,6 +822,7 @@ module write_output
     integer(I4) :: i, dunr_file
     real(DP), allocatable :: dunn_flux(:)
     !-------------------------------------------------------------------------------------------
+    !$acc update self(roff_dunn) if(gpu_run)
     allocate(dunn_flux(st_bcnd%rech_num))
     !$omp parallel do private(i)
     do i = 1, st_bcnd%rech_num
@@ -824,6 +854,7 @@ module write_output
       roff_dunn(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(roff_dunn) if(gpu_run)
     dunn_sumtime = DZERO
 
     deallocate(dunn_flux)
@@ -842,6 +873,7 @@ module write_output
     integer(I4) :: i, horr_file
     real(DP), allocatable :: hort_flux(:)
     !-------------------------------------------------------------------------------------------
+    !$acc update self(roff_hort) if(gpu_run)
     allocate(hort_flux(st_bcnd%rech_num))
     !$omp parallel do private(i)
     do i = 1, st_bcnd%rech_num
@@ -873,6 +905,7 @@ module write_output
       roff_hort(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(roff_hort) if(gpu_run)
     hort_sumtime = DZERO
 
     deallocate(hort_flux)
@@ -892,6 +925,7 @@ module write_output
     real(SP) :: cubic
     !-------------------------------------------------------------------------------------------
     seal_fnum = st_out_fnum%seal ; cubic = len_scal**3
+    !$acc update self(res_snum, res_seal) if(gpu_run)
 #ifdef MPI_MSG
     ! -- Write MPI 3D binary file (mpi_3dbin)
       call write_mpi_3dbin(seal_fnum, ncalc, res_snum, cubic, res_seal, time_out)
@@ -914,6 +948,7 @@ module write_output
       res_seal(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(res_snum, res_seal) if(gpu_run)
 
   end subroutine write_out_sealf
 
@@ -931,6 +966,7 @@ module write_output
     real(SP) :: cubic
     !-------------------------------------------------------------------------------------------
     rech_fnum = st_out_fnum%rech ; cubic = len_scal**3
+    !$acc update self(res_rnum, res_rech) if(gpu_run)
 #ifdef MPI_MSG
     ! -- Write MPI 2D binary file (mpi_2dbin)
       call write_mpi_2dbin(rech_fnum, ncals, res_rnum, cubic, res_rech, time_out)
@@ -953,6 +989,7 @@ module write_output
       res_rech(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(res_rnum, res_rech) if(gpu_run)
 
   end subroutine write_out_rechf
 
@@ -969,6 +1006,7 @@ module write_output
     real(SP) :: cubic
     !-------------------------------------------------------------------------------------------
     well_fnum = st_out_fnum%well ; cubic = len_scal**3
+    !$acc update self(res_wnum, res_well) if(gpu_run)
 #ifdef MPI_MSG
     ! -- Write MPI 3D binary file (mpi_3dbin)
       call write_mpi_3dbin(well_fnum, ncalc, res_wnum, cubic, res_well, time_out)
@@ -991,6 +1029,7 @@ module write_output
       res_well(i) = DZERO
     end do
     !$omp end parallel do
+    !$acc update device(res_wnum, res_well) if(gpu_run)
 
   end subroutine write_out_wellf
 

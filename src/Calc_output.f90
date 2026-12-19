@@ -3,6 +3,7 @@ module calc_output
   use kind_module, only: I4, DP
   use constval_module, only: DZERO, DONE
   use types_module, only: sol_set, matrix_set
+  use utility_module, only: gpu_now
   use initial_module, only: st_schm
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
@@ -86,14 +87,17 @@ module calc_output
     !-------------------------------------------------------------------------------------------
     allocate(ms_st(ncalc), ms_co(ncalc), ms_se(ncalc), ms_we(ncalc))
     allocate(ms_re(ncalc), ms_su(ncals), ms_ri(ncalc), ms_la(ncalc))
+    !$acc enter data create(ms_st, ms_co, ms_se, ms_we, ms_re, ms_su, ms_ri, ms_la) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       ms_st(i) = DZERO ; ms_co(i) = DZERO ; ms_se(i) = DZERO ; ms_we(i) = DZERO
       ms_ri(i) = DZERO ; ms_la(i) = DZERO ; ms_re(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
       ms_su(i) = DZERO
     end do
@@ -106,6 +110,7 @@ module calc_output
                      st_sol%rel_perm, st_sol%surf_rati)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       st_msloc%sto(i) = st_msloc%sto(i) + ms_st(i)
       st_msloc%con(i) = st_msloc%con(i) + ms_co(i)
@@ -114,6 +119,7 @@ module calc_output
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       st_msloc%rec(i) = st_msloc%rec(i) + ms_re(i)
       st_msloc%sur(i) = st_msloc%sur(i) + ms_su(i)
@@ -122,6 +128,8 @@ module calc_output
     end do
     !$omp end do
     !$omp do private(i, s, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)&
+    !$acc   private(s, c)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
       if (c > ncals) then
@@ -131,6 +139,8 @@ module calc_output
     end do
     !$omp end do
     !$omp do private(i, s, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)&
+    !$acc   private(s, c)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
       if (c > ncals) then
@@ -141,6 +151,8 @@ module calc_output
     !$omp end do
     if (st_schm%rech_root_type /= 0) then
       !$omp do private(i, s, c, k)
+      !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+      !$acc   private(s, c, k)
       do i = 1, st_bcnd%rech_num
         s = st_bcnd%rech2cals(i) ; c = s
         do k = 2, st_bcnd%root_num(s)
@@ -151,6 +163,7 @@ module calc_output
     end if
     !$omp end parallel
 
+    !$acc exit data delete(ms_st, ms_co, ms_se, ms_we, ms_re, ms_su, ms_ri, ms_la) if(gpu_now)
     deallocate(ms_re, ms_we, ms_st, ms_co, ms_su, ms_ri, ms_la)
 
   end subroutine calc_cell_mas
@@ -324,13 +337,16 @@ module calc_output
     real(DP), allocatable :: rives(:), temp_rive(:)
     !-------------------------------------------------------------------------------------------
     allocate(rives(ncalc), temp_rive(st_bcnd%rive_num))
+    !$acc enter data create(rives, temp_rive) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       rives(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)
     do i = 1, st_bcnd%rive_num
       temp_rive(i) = roff_rive(i)
     end do
@@ -341,12 +357,15 @@ module calc_output
       call func_riveterm(st_sol%head_new, st_sol%rel_perm, rives)
 
     !$omp parallel do private(i, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)&
+    !$acc   private(c)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
       roff_rive(i) = temp_rive(i) - rives(c)*st_time%delt
     end do
     !$omp end parallel do
 
+    !$acc exit data delete(rives, temp_rive) if(gpu_now)
     deallocate(rives, temp_rive)
 
     rive_sumtime = rive_sumtime + st_time%delt
@@ -368,13 +387,16 @@ module calc_output
     real(DP), allocatable :: lakes(:), temp_lake(:)
     !-------------------------------------------------------------------------------------------
     allocate(lakes(ncalc), temp_lake(st_bcnd%lake_num))
+    !$acc enter data create(lakes, temp_lake) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       lakes(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)
     do i = 1, st_bcnd%lake_num
       temp_lake(i) = roff_lake(i)
     end do
@@ -385,12 +407,15 @@ module calc_output
       call func_laketerm(st_sol%head_new, st_sol%rel_perm, lakes)
 
     !$omp parallel do private(i, c)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)&
+    !$acc   private(c)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
       roff_lake(i) = temp_lake(i) - lakes(c)*st_time%delt
     end do
     !$omp end parallel do
 
+    !$acc exit data delete(lakes, temp_lake) if(gpu_now)
     deallocate(lakes, temp_lake)
 
     lake_sumtime = lake_sumtime + st_time%delt
@@ -412,7 +437,9 @@ module calc_output
     real(DP), allocatable :: surfs(:), temp_surf(:)
     !-------------------------------------------------------------------------------------------
     allocate(surfs(ncals), temp_surf(ncals))
+    !$acc enter data create(surfs, temp_surf) if(gpu_now)
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
       surfs(i) = DZERO
       temp_surf(i) = roff_surf(i)
@@ -424,11 +451,13 @@ module calc_output
                          st_sol%surf_rati)
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
       roff_surf(i) = temp_surf(i) - surfs(i)*st_time%delt
     end do
     !$omp end parallel do
 
+    !$acc exit data delete(surfs, temp_surf) if(gpu_now)
     deallocate(surfs, temp_surf)
 
     surf_sumtime = surf_sumtime + st_time%delt
@@ -450,8 +479,10 @@ module calc_output
     real(DP), allocatable :: dunns(:), temp_dunn(:)
     !-------------------------------------------------------------------------------------------
     allocate(dunns(st_bcnd%rech_num), temp_dunn(st_bcnd%rech_num))
+    !$acc enter data create(dunns, temp_dunn) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)
     do i = 1, st_bcnd%rech_num
       dunns(i) = DZERO
       temp_dunn(i) = roff_dunn(i)
@@ -459,6 +490,8 @@ module calc_output
     !$omp end do
 
     !$omp do private(i, s, rech_val, dunn_fact)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+    !$acc   private(s, rech_val, dunn_fact)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_dunn_type /= 0) then
@@ -477,12 +510,14 @@ module calc_output
     !$omp end do
 
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)
     do i = 1, st_bcnd%rech_num
       roff_dunn(i) = temp_dunn(i) + dunns(i)*st_time%delt
     end do
     !$omp end do
     !$omp end parallel
 
+    !$acc exit data delete(dunns, temp_dunn) if(gpu_now)
     deallocate(dunns, temp_dunn)
 
     dunn_sumtime = dunn_sumtime + st_time%delt
@@ -503,8 +538,10 @@ module calc_output
     real(DP), allocatable :: horts(:), temp_hort(:)
     !-------------------------------------------------------------------------------------------
     allocate(horts(st_bcnd%rech_num), temp_hort(st_bcnd%rech_num))
+    !$acc enter data create(horts, temp_hort) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)
     do i = 1, st_bcnd%rech_num
       horts(i) = DZERO
       temp_hort(i) = roff_hort(i)
@@ -512,6 +549,8 @@ module calc_output
     !$omp end do
 
     !$omp do private(i, s, rech_val, dunn_fact, smin_val)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+    !$acc   private(s, rech_val, dunn_fact, smin_val)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_hort_type /= 0 .and. st_forc%calc_rech(i) > DZERO .and.&
@@ -523,12 +562,14 @@ module calc_output
     !$omp end do
 
     !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)
     do i = 1, st_bcnd%rech_num
       roff_hort(i) = temp_hort(i) + horts(i)*st_time%delt
     end do
     !$omp end do
     !$omp end parallel
 
+    !$acc exit data delete(horts, temp_hort) if(gpu_now)
     deallocate(horts, temp_hort)
 
     hort_sumtime = hort_sumtime + st_time%delt
@@ -550,7 +591,9 @@ module calc_output
     real(DP), allocatable :: sealr(:), temp_seal(:)
     !-------------------------------------------------------------------------------------------
     allocate(sealr(ncalc), temp_seal(ncalc))
+    !$acc enter data create(sealr, temp_seal) if(gpu_now)
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       sealr(i) = DZERO
       temp_seal(i) = res_seal(i)
@@ -561,12 +604,14 @@ module calc_output
       call func_sealterm(st_sol%head_new, st_sol%rel_perm, sealr)
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       res_seal(i) = temp_seal(i) + sealr(i)*st_time%delt
       res_snum(i) = i
     end do
     !$omp end parallel do
 
+    !$acc exit data delete(sealr, temp_seal) if(gpu_now)
     deallocate(sealr, temp_seal)
 
   end subroutine calc_seal_res
@@ -585,12 +630,15 @@ module calc_output
     real(DP), allocatable :: rechr(:), temp_rech(:)
     !-------------------------------------------------------------------------------------------
     allocate(rechr(ncalc), temp_rech(ncals))
+    !$acc enter data create(rechr, temp_rech) if(gpu_now)
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       rechr(i) = DZERO
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
       temp_rech(i) = res_rech(i)
     end do
@@ -600,6 +648,8 @@ module calc_output
       call func_rechterm(st_sol%head_new, rechr)
 
     !$omp parallel do private(i, s, c, k)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+    !$acc   private(s, c, k)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_root_type /= 0) then
@@ -613,12 +663,14 @@ module calc_output
     !$omp end parallel do
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
       res_rech(i) = temp_rech(i) + rechr(i)*st_time%delt
       res_rnum(i) = i
     end do
     !$omp end parallel do
 
+    !$acc exit data delete(rechr, temp_rech) if(gpu_now)
     deallocate(rechr, temp_rech)
 
   end subroutine calc_rech_res
@@ -637,7 +689,9 @@ module calc_output
     real(DP), allocatable :: wellr(:), temp_well(:)
     !-------------------------------------------------------------------------------------------
     allocate(wellr(ncalc), temp_well(ncalc))
+    !$acc enter data create(wellr, temp_well) if(gpu_now)
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       wellr(i) = DZERO
       temp_well(i) = res_well(i)
@@ -648,12 +702,14 @@ module calc_output
       call func_wellterm(wellr)
 
     !$omp parallel do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       res_well(i) = temp_well(i) + wellr(i)*st_time%delt
       res_wnum(i) = i
     end do
     !$omp end parallel do
 
+    !$acc exit data delete(wellr, temp_well) if(gpu_now)
     deallocate(wellr, temp_well)
 
   end subroutine calc_well_res

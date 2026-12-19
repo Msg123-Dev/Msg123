@@ -6,10 +6,12 @@ This quickstart shows how to build and run the model with a minimal example.
 
 ### Requirements
 - Linux or macOS
+- GNU make
 - Fortran compiler (one of the following)
   - gfortran 11.4.0
-  - ifort 2021.11.1 (Intel Fortran Compiler Classic)
-  - ifx 2025.3.1 (Intel Fortran Compiler)
+  - ifx 2025.3.2 (Intel Fortran Compiler)
+  - ifort 2021.11.1 (Intel Fortran Compiler Classic, not checked recently)
+  - nvfortran 26.1 (NVIDIA HPC SDK, for GPU runs)
 
 ### Clone
 ```bash
@@ -20,22 +22,26 @@ cd Msg123
 ## Build
 ```bash
 cd make
-vim makefile
-```
-
-Define the Fortran compile flags (gfortran or ifort)  
-Define the mode (release or debug)  
-Define the parallel (MPI, OpenMP, Hybrid)
-
-```bash
 make
 ```
 
+This builds a serial executable `msg123` with gfortran in the top directory. Choose the
+compiler, the mode and the parallelism with make arguments, for example:
+
+```bash
+make PARA=OpenMP
+make COMPILER=ifx PARA=MPI
+make COMPILER=nvfortran ACC=on
+make MODE=debug
+```
+
+See [docs/building.md](docs/building.md).
+
 ## Usage
-Run a minimal example (Coming soon)
+See [docs/getting_started.md](docs/getting_started.md).
 
 ## Documentation
-Coming soon
+See [docs/README.md](docs/README.md).
 
 ## Citation
 If you use this model, please cite:  

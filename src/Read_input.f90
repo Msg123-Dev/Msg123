@@ -1848,6 +1848,10 @@ module read_input
       case ('rest')
         st_out_path%rest = "rest_"//str_sim_name//".bin"
         st_out_unit%rest = rest_unit ; st_out_time%rest = rest_time
+        if (st_in_type%init == in_type(0) .and. (st_in_path%init == st_out_path%rest .or.&
+            st_in_path%init == "./"//st_out_path%rest)) then
+          call write_err_stop("Initial file is the same as output restart file.")
+        end if
       case ('srat')
         st_out_type%srat = out_type(3)
         st_out_path%srat = "srat_"//str_sim_name//".bin"

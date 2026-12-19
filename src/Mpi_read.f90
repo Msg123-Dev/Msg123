@@ -203,9 +203,9 @@ module mpi_read
     real(DP), intent(out) :: rest_time, rest_delt
     real(DP), intent(out) :: calc_init(:)
     ! -- local
-    integer(I4) :: i, ierr, end_flag
+    integer(I4) :: i, ierr
     integer(I4), allocatable :: istat(:)
-    integer(KIND=MPI_OFFSET_KIND) :: read_pos
+    integer(KIND=MPI_OFFSET_KIND) :: read_pos, delt_offset, file_size
     real(DP), allocatable :: read_rest(:)
     !-------------------------------------------------------------------------------------------
     ierr = 0
@@ -227,17 +227,20 @@ module mpi_read
     if (ierr /= MPI_SUCCESS) then
       call write_err_stop("Read restart file in MPI program.")
     end if
-    ! -- Get end flag (end_flag)
-      call get_end_flag(fileh, read_pos+calc_num+1, 8, end_flag)
-    if (end_flag == 0) then
+    call MPI_FILE_GET_BYTE_OFFSET(fileh, read_pos+calc_num+1, delt_offset, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(fileh)
+    end if
+    call MPI_FILE_GET_SIZE(fileh, file_size, ierr)
+    if (ierr /= MPI_SUCCESS) then
+      call write_err_read(fileh)
+    end if
+    if (file_size == delt_offset+8) then
       call MPI_FILE_READ_ALL(fileh, read_rest, calc_num+2, MPI_REAL8, istat, ierr)
-    else
-      ! -- Get end flag (end_flag)
-        call get_end_flag(fileh, read_pos+calc_num, 8, end_flag)
-      if (end_flag == 1) then
-        call write_err_stop("Read restart file in MPI program.")
-      end if
+    else if (file_size == delt_offset) then
       call MPI_FILE_READ_ALL(fileh, read_rest, calc_num+1, MPI_REAL8, istat, ierr)
+    else
+      call write_err_stop("Initial file size does not match calculation cells.")
     end if
     if (ierr /= MPI_SUCCESS) then
       call write_err_stop("Read restart file in MPI program.")

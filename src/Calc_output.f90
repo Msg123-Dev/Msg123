@@ -4,7 +4,7 @@ module calc_output
   use constval_module, only: DZERO, DONE
   use types_module, only: sol_set, matrix_set
   use utility_module, only: gpu_now
-  use initial_module, only: st_schm
+  use initial_module, only: st_sim, st_schm
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
@@ -588,8 +588,10 @@ module calc_output
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i
+    real(DP) :: tstep_span
     real(DP), allocatable :: sealr(:), temp_seal(:)
     !-------------------------------------------------------------------------------------------
+    tstep_span = merge(st_time%delt, DONE, st_sim%sim_type >= 0)
     allocate(sealr(ncalc), temp_seal(ncalc))
     !$acc enter data create(sealr, temp_seal) if(gpu_now)
     !$omp parallel do private(i)
@@ -606,7 +608,7 @@ module calc_output
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
-      res_seal(i) = temp_seal(i) + sealr(i)*st_time%delt
+      res_seal(i) = temp_seal(i) + sealr(i)*tstep_span
       res_snum(i) = i
     end do
     !$omp end parallel do
@@ -627,8 +629,10 @@ module calc_output
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, s, c, k
+    real(DP) :: tstep_span
     real(DP), allocatable :: rechr(:), temp_rech(:)
     !-------------------------------------------------------------------------------------------
+    tstep_span = merge(st_time%delt, DONE, st_sim%sim_type >= 0)
     allocate(rechr(ncalc), temp_rech(ncals))
     !$acc enter data create(rechr, temp_rech) if(gpu_now)
     !$omp parallel do private(i)
@@ -665,7 +669,7 @@ module calc_output
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncals
-      res_rech(i) = temp_rech(i) + rechr(i)*st_time%delt
+      res_rech(i) = temp_rech(i) + rechr(i)*tstep_span
       res_rnum(i) = i
     end do
     !$omp end parallel do
@@ -686,8 +690,10 @@ module calc_output
 
     ! -- local
     integer(I4) :: i
+    real(DP) :: tstep_span
     real(DP), allocatable :: wellr(:), temp_well(:)
     !-------------------------------------------------------------------------------------------
+    tstep_span = merge(st_time%delt, DONE, st_sim%sim_type >= 0)
     allocate(wellr(ncalc), temp_well(ncalc))
     !$acc enter data create(wellr, temp_well) if(gpu_now)
     !$omp parallel do private(i)
@@ -704,7 +710,7 @@ module calc_output
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
-      res_well(i) = temp_well(i) + wellr(i)*st_time%delt
+      res_well(i) = temp_well(i) + wellr(i)*tstep_span
       res_wnum(i) = i
     end do
     !$omp end parallel do

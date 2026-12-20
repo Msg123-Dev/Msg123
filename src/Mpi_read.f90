@@ -835,7 +835,14 @@ module mpi_read
     do while (time_flag == 0)
       ! -- Get end flag (end_flag)
         call get_end_flag(fnum, head_dis, 4, end_flag)
-      if (end_flag == 1) then
+      if (end_flag == 1 .and. head_dis > 0) then
+        read_head = (head_dis-1)*read_count*I4
+        call MPI_FILE_SET_VIEW(fnum, read_head, MPI_REAL4, fview, "native", MPI_INFO_NULL, ierr)
+        if (ierr /= MPI_SUCCESS) then
+          call write_err_stop("Set view "//err_mes//" in MPI program.")
+        end if
+        exit
+      else if (end_flag == 1) then
         call write_err_read(fnum)
       end if
       call MPI_FILE_READ_ALL(fnum, read_etime, 1, MPI_REAL4, istat, ierr)
@@ -878,6 +885,7 @@ module mpi_read
   !*********************************************************************************************
     ! -- module
     use constval_module, only: CHALEN
+    use mpi_utility, only: bcast_val
     ! -- inout
     integer(I4), intent(in) :: bnum, fview
     real(DP), intent(in) :: fmulti, fstep, finend
@@ -894,13 +902,20 @@ module mpi_read
       fetime = conv_unit_sec(finend + fstep*count_num, fmulti)
       if (fetime <= st_init%rest_time .and. st_sim%res_type >= 1 .and.&
           st_sim%sim_type == 1) then
-        call close_mpi_file(fnum)
         if (st_mpi%rank == 0) then
           read(unit=bnum,fmt='(a)',iostat=ierr) intpath
-          if (ierr /= 0) then
+          if (is_iostat_end(ierr)) then
+            backspace(bnum)
+          else if (ierr /= 0) then
             call write_err_read(bnum)
           end if
         end if
+        ! -- Bcast scalar value (val)
+          call bcast_val(ierr, err_mes//" error value")
+        if (ierr /= 0) then
+          exit
+        end if
+        call close_mpi_file(fnum)
         file_len = len(intpath)
         call MPI_BCAST(intpath, file_len, MPI_CHARACTER, 0, st_mpi%comm, ierr)
         if (ierr /= MPI_SUCCESS) then

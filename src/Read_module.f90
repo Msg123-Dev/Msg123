@@ -608,7 +608,7 @@ module read_module
     integer(I4), intent(out) :: file_totn
     ! -- local
     integer(I4) :: ierr
-    integer(I4) :: time_flag
+    integer(I4) :: time_flag, step_num, last_step
     integer(I4), allocatable :: type_txt(:), type_bin(:)
     real(SP) :: temp_etime
     character(:), allocatable :: err_mes
@@ -617,36 +617,36 @@ module read_module
     allocate(type_txt(2), type_bin(2))
     type_txt(:) = [in_type(3), in_type(5)] ; type_bin(:) = [in_type(4), in_type(6)]
 
-    time_flag = 0
+    time_flag = 0 ; step_num = 0 ; last_step = 0
     do while (time_flag == 0)
       if (ftype == in_type(1) .or. ftype == in_type(2)) then
         call read_totn_line(fnum, fname, file_totn, ierr, fetime)
-        if (ierr /= 0) then
-          call write_err_read(fnum)
-        end if
+      else if (any(ftype == type_txt(:))) then
+        read(unit=fnum,fmt=*,iostat=ierr) fetime
+      else if (any(ftype == type_bin(:))) then
+        read(unit=fnum,iostat=ierr) temp_etime
+        fetime = temp_etime
+      end if
+      if (is_iostat_end(ierr) .and. step_num > 0 .and. last_step == 0) then
+        rewind(fnum)
+        last_step = step_num ; step_num = 0
+        cycle
+      else if (ierr /= 0) then
+        call write_err_read(fnum)
+      end if
+      if (ftype == in_type(1) .or. ftype == in_type(2)) then
         if (file_totn < 0) then
           allocate(character(0) :: err_mes)
           err_mes = trim(adjustl(fname))//" number is wrong."
           call write_err_stop(err_mes)
           deallocate(err_mes)
         end if
-      else if (any(ftype == type_txt(:))) then
-        read(unit=fnum,fmt=*,iostat=ierr) fetime
-        if (ierr /= 0) then
-          call write_err_read(fnum)
-        end if
-      else if (any(ftype == type_bin(:))) then
-        read(unit=fnum,iostat=ierr) temp_etime
-        if (ierr /= 0) then
-          call write_err_read(fnum)
-        end if
-        fetime = temp_etime
       end if
 
-      fetime = conv_unit_sec(fetime, fmulti)
+      fetime = conv_unit_sec(fetime, fmulti) ; step_num = step_num + 1
 
       if (fetime <= st_init%rest_time .and. st_sim%res_type >= 1 .and.&
-          st_sim%sim_type == 1) then
+          st_sim%sim_type == 1 .and. step_num /= last_step) then
         if (ftype == in_type(1) .or. ftype == in_type(2)) then
           call skip_clas_point(fnum, file_totn)
         else if (ftype == in_type(3)) then
@@ -697,20 +697,18 @@ module read_module
       fetime = conv_unit_sec(finend + fstep*count_num, fmulti)
       if (fetime <= st_init%rest_time .and. st_sim%res_type >= 1 .and.&
           st_sim%sim_type == 1) then
+        read(unit=bunit,fmt='(a)',iostat=ierr) intpath
+        if (is_iostat_end(ierr)) then
+          backspace(bunit)
+          exit
+        else if (ierr /= 0) then
+          call write_err_read(bunit)
+        end if
+        call close_file(fnum)
         if (any(ftype == type_txt(:))) then
-          call close_file(fnum)
-          read(unit=bunit,fmt='(a)',iostat=ierr) intpath
-          if (ierr /= 0) then
-            call write_err_read(bunit)
-          end if
           ! -- Open new read text file (new_rtxt)
             call open_new_rtxt(1, 0, trim(adjustl(intpath)), err_mes, fnum)
         else if (any(ftype == type_bin(:))) then
-          call close_file(fnum)
-          read(unit=bunit,fmt='(a)',iostat=ierr) intpath
-          if (ierr /= 0) then
-            call write_err_read(bunit)
-          end if
           ! -- Open new read binary file (new_rbin)
             call open_new_rbin(1, 0, trim(adjustl(intpath)), err_mes, fnum)
         end if

@@ -8,7 +8,7 @@ module time_module
   use initial_module, only: st_rech, st_prec, st_evap, st_well, st_riwl, st_riwd, st_ribl
   use initial_module, only: st_ride, st_riwi, st_rile, st_ribk, st_ribt, st_lawl, st_lawd
   use initial_module, only: st_labl, st_laar, st_step_flag, st_schm, st_out_step, st_out_unit
-  use initial_module, only: st_labk, st_labt, st_rfra, conv_unit_sec, conv_sec_unit
+  use initial_module, only: st_labk, st_labt, st_rfra, st_init, conv_unit_sec, conv_sec_unit
   use open_file, only: st_intre, st_intpr, st_intev
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
@@ -168,7 +168,6 @@ module time_module
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: DNOVAL
-    use initial_module, only: st_init
     use read_input, only: len_scal, z_base
     use calc_parameter, only: calc_srat_rperm
 #ifdef MPI_MSG
@@ -241,6 +240,13 @@ module time_module
 
       st_time%now_time = conv_sec_unit(st_time%current_t, st_sim%cal_fact)
 
+      if (st_sim%res_type >= 1 .and. st_sim%sim_type == 1) then
+        ! -- Set step flag of ended input (rest_flag)
+          call set_rest_flag()
+        ! -- Set next end time (nextet)
+          call set_nextet()
+      end if
+
 #ifdef MPI_MSG
       ! -- Write MPI 3D binary file (mpi_3dbin)
         call write_mpi_3dbin(st_out_fnum%head, ncalc, calc2calc, len_scal, st_sol%head_new,&
@@ -305,6 +311,40 @@ module time_module
     next_time = st_time%current_t + st_time%delt
 
   end subroutine calc_nextst
+
+  subroutine set_rest_flag()
+  !*********************************************************************************************
+  ! set_rest_flag -- Set step flag of input ended by restart time
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+
+    ! -- local
+
+    !-------------------------------------------------------------------------------------------
+    st_step_flag%seal = merge(1, 0, st_seal%etime <= st_init%rest_time)
+    st_step_flag%rech = merge(1, 0, st_rech%etime <= st_init%rest_time)
+    st_step_flag%well = merge(1, 0, st_well%etime <= st_init%rest_time)
+    st_step_flag%prec = merge(1, 0, st_prec%etime <= st_init%rest_time)
+    st_step_flag%evap = merge(1, 0, st_evap%etime <= st_init%rest_time)
+    st_step_flag%riwl = merge(1, 0, st_riwl%etime <= st_init%rest_time)
+    st_step_flag%riwd = merge(1, 0, st_riwd%etime <= st_init%rest_time)
+    st_step_flag%ribl = merge(1, 0, st_ribl%etime <= st_init%rest_time)
+    st_step_flag%ride = merge(1, 0, st_ride%etime <= st_init%rest_time)
+    st_step_flag%riwi = merge(1, 0, st_riwi%etime <= st_init%rest_time)
+    st_step_flag%rile = merge(1, 0, st_rile%etime <= st_init%rest_time)
+    st_step_flag%ribk = merge(1, 0, st_ribk%etime <= st_init%rest_time)
+    st_step_flag%ribt = merge(1, 0, st_ribt%etime <= st_init%rest_time)
+    st_step_flag%lawl = merge(1, 0, st_lawl%etime <= st_init%rest_time)
+    st_step_flag%lawd = merge(1, 0, st_lawd%etime <= st_init%rest_time)
+    st_step_flag%labl = merge(1, 0, st_labl%etime <= st_init%rest_time)
+    st_step_flag%laar = merge(1, 0, st_laar%etime <= st_init%rest_time)
+    st_step_flag%labk = merge(1, 0, st_labk%etime <= st_init%rest_time)
+    st_step_flag%labt = merge(1, 0, st_labt%etime <= st_init%rest_time)
+    st_step_flag%rfra = merge(1, 0, st_rfra%etime <= st_init%rest_time)
+
+  end subroutine set_rest_flag
 
   subroutine set_nextet()
   !*********************************************************************************************

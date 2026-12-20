@@ -433,8 +433,6 @@ module time_module
         end if
         st_step_flag%rech = 0
         st_rech%etime = DINFI
-        ! -- Reset cell value (value)
-          call reset_value(st_bcnd%rech_num, st_forc%read_rech)
       else
         deallocate(st_forc%read_rech, st_bcnd%rech2cals, st_forc%calc_rech)
       end if
@@ -467,8 +465,6 @@ module time_module
         end if
         st_step_flag%well = 0
         st_well%etime = DINFI
-        ! -- Reset cell value (value)
-          call reset_value(st_bcnd%well_num, st_forc%read_well)
       else
         deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
                    st_bcnd%well_index, st_bcnd%well_conn)
@@ -505,8 +501,6 @@ module time_module
         end if
         st_step_flag%prec = 0
         st_prec%etime = DINFI
-        ! -- Reset cell value (value)
-          call reset_value(st_bcnd%prec_num, st_forc%read_prec)
       else
         if (allocated(st_forc%read_prec)) then
           deallocate(st_forc%read_prec)
@@ -541,8 +535,6 @@ module time_module
         end if
         st_step_flag%evap = 0
         st_evap%etime = DINFI
-        ! -- Reset cell value (value)
-          call reset_value(st_bcnd%evap_num, st_forc%read_evap)
       else
         if (allocated(st_forc%read_evap)) then
           deallocate(st_forc%read_evap)
@@ -2054,26 +2046,6 @@ module time_module
     !$omp end parallel sections
 
   end subroutine reset_stepf
-
-  subroutine reset_value(targn, targ_value)
-  !*********************************************************************************************
-  ! reset_value -- Reset cell value
-  !*********************************************************************************************
-    ! -- modules
-
-    ! -- inout
-    integer(I4), intent(in) :: targn
-    real(SP), intent(out) :: targ_value(:)
-    ! -- local
-    integer(I4) :: i
-    !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i)
-    do i = 1, targn
-      targ_value(i) = SZERO
-    end do
-    !$omp end parallel do
-
-  end subroutine reset_value
 
   subroutine set_date(inttime, ndate, restime)
   !*********************************************************************************************

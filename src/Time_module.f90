@@ -170,6 +170,7 @@ module time_module
     use constval_module, only: DNOVAL
     use read_input, only: len_scal, z_base
     use calc_parameter, only: calc_srat_rperm
+    use calc_function, only: set_surfw_head
 #ifdef MPI_MSG
     use mpi_utility, only: bcast_val
     use mpi_write, only: write_mpi_3dbin
@@ -221,6 +222,11 @@ module time_module
       end do
       !$omp end do
       !$omp end parallel
+
+      if (st_sim%res_type >= 1) then
+        ! -- Set surface water level from the restart head (surfw_head)
+          call set_surfw_head(st_forc%read_head, st_sol%surf_head)
+      end if
 
       deallocate(cell_srat)
 

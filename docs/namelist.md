@@ -400,7 +400,10 @@ it off.
 
 `surfw_type` (integer, default 2): the water level used at the ground surface.
 
-- `0`: the head of the top cell. There is no surface boundary
+- `0`: the head of the top cell. In a steady-state run there is no exchange with the
+  surface. In a run with time steps the level is the head at the start of the step. Water
+  is then exchanged when the head changes during the step, if the head or that level is
+  above the ground surface; see [model.md](model.md#surface-water)
 - `1`: the lower of the head of the top cell and the surface elevation
 - `2`: the surface elevation. The top of the model acts as a seepage face
 - `3`: the lowest surface elevation in the column, `geoz` of `&set_geog`. Without

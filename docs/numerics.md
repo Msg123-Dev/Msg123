@@ -82,7 +82,10 @@ An outer iteration is either a Picard iteration or a Newton iteration.
   taken from the heads of the last iteration. The matrix is symmetric
 - Newton: the matrix also has the derivatives of the relative permeability with respect to
   head. It is the Jacobian of the equations, computed analytically. The matrix is not
-  symmetric
+  symmetric. Where the ground has relief inside a cell and the head is within the relief
+  ($z_b < h < z_t$), the matrix also has the derivative of the fraction $r$ of the surface
+  exchange, but only while water flows out to the surface; see
+  [model.md](model.md#surface-water)
 
 In both, the change of storage over the step enters with its derivative with respect to
 head.
@@ -200,8 +203,9 @@ the start, is at most a tolerance $\eta$, or after `maxinn_iter` iterations.
   predicted the new residual, between 1e-4 and 0.9. Picard iterations use the value it has
   at that time
 
-When the inner iterations stop at `maxinn_iter` and the residual at the end is more than 1000
-times the smallest residual seen, the solution with the smallest residual is used.
+The inner iterations also stop when the residual is not a number (NaN). When they end without
+reaching $\eta$, and the residual at the end is NaN or more than 1000 times the smallest
+residual seen, the solution with the smallest residual is used.
 
 The `INNER` column of the convergence file shows the number of inner iterations. If it often
 reaches `maxinn_iter`, raise `maxinn_iter`, or try another preconditioner.
@@ -227,7 +231,9 @@ original.
 - The coarse levels are built again for each new matrix. Two cells are strongly connected when
   the off-diagonal entry between them is larger than `amg_theta` times the geometric mean
   of their diagonals, in absolute value. Groups of strongly connected cells become the
-  unknowns of the next coarser level
+  unknowns of the next coarser level. When the levels are built for the first time, the log
+  file says how many unknowns, summed over the levels, are in no group:
+  `AMG: <n> points are in no aggregate at the first setup.`
 - The operator that carries a correction from a coarse level to the finer one is smoothed by
   one Jacobi step with the weight `jac_omega`
 - There are at most `amg_nlevel` levels. The levels stop early when a level has 9 unknowns

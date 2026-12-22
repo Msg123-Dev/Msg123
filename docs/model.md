@@ -1,0 +1,376 @@
+# Model description
+
+Msg123 is a multi-scale groundwater model: one phase, two resolutions, three dimensions. It
+solves variably saturated flow on a coarse grid, and represents some processes smaller than
+a cell inside each cell. This page gives the equations. The settings that change them are in
+`&set_scheme`; see [namelist.md](namelist.md#set_scheme). How the equations are solved is in
+[numerics.md](numerics.md).
+
+## Assumptions
+
+- Water is the only phase that moves. The air in the unsaturated zone stays at atmospheric
+  pressure
+- The density and the viscosity of water are constant. Temperature and solutes are not
+  modelled. The sea is a fixed head, without a density difference between sea water and
+  fresh water
+- Flow follows Darcy's law. Each cell has three saturated hydraulic conductivities, $K_x$,
+  $K_y$ and $K_z$, along the $i$, $j$ and $k$ directions of the grid
+- Retention and relative permeability follow van Genuchten and Mualem. The saturated water
+  content is the porosity
+- The heads are solved on a coarse grid, one head per cell. Some features smaller than a
+  cell are represented inside the cell, without more unknowns:
+  - the relief of the land surface in a cell (geography; see [Surface water](#surface-water))
+  - the spread of the depth of the water table in a cell (`rech_dunn_hwid`)
+  - rivers and lakes that cover part of a cell
+  - the change of pressure head over the thickness of a cell, for the storage
+    (`stor_avg_type = 1`)
+- There is no surface water flow, and no volume of surface water is kept. Rivers and lakes
+  have given water levels. The water level on the ground surface is set from the heads
+- Wells have given rates
+
+## Governing equation
+
+Msg123 solves the Richards equation for the total head $h$ (m):
+
+$$
+\frac{\partial S}{\partial t} = \nabla \cdot \left( k_r \, \mathbf{K} \, \nabla h \right) + q
+$$
+
+- $h = \psi + z$, with the pressure head $\psi$ (m) and the elevation $z$ (m)
+- $S$: the water storage per unit volume of ground (−), a function of $\psi$
+- $\mathbf{K}$: the saturated hydraulic conductivity, $\mathrm{diag}(K_x, K_y, K_z)$ (m/s)
+- $k_r$: the relative permeability (−), a function of $\psi$
+- $q$: sources and sinks per unit volume (1/s)
+
+The storage $S$ is set by `stor_type`. With the porosity $\phi$, the water content
+$\theta(\psi)$ and the specific storage $S_s$ (1/m):
+
+- saturated ($\psi \ge 0$): $S = \phi + S_s \psi$
+- unsaturated ($\psi < 0$), `stor_type = 1`: $S = \theta(\psi) + S_s \psi \, \theta(\psi)/\phi$
+- unsaturated ($\psi < 0$), `stor_type = 0`: $S = \theta(\psi)$
+
+Both forms are continuous at $\psi = 0$, where $\theta = \phi$.
+
+In a steady-state run (`sim_type = -1`), the storage term is left out.
+
+## Retention and relative permeability
+
+For $\psi < 0$, the water content follows van Genuchten:
+
+$$
+\theta = \theta_r + (\phi - \theta_r)\, S_e, \qquad
+S_e = \left[ 1 + |\alpha \psi|^{n} \right]^{-m}, \qquad m = 1 - \frac{1}{n}
+$$
+
+and the relative permeability follows Mualem, with the exponent 0.5:
+
+$$
+k_r = S_e^{1/2} \left[ 1 - \left( 1 - S_e^{1/m} \right)^{m} \right]^{2}
+$$
+
+For $\psi \ge 0$, $\theta = \phi$ and $k_r = 1$.
+
+Just below saturation, $k_r$ is bridged linearly to 1. With the width $\psi_l$ =
+`krlin_head` (m), for $-\psi_l < \psi < 0$:
+
+$$
+k_r(\psi) = k_r(-\psi_l) + \left( \psi + \psi_l \right) \frac{1 - k_r(-\psi_l)}{\psi_l}
+$$
+
+`krlin_head = 0` switches the bridge off.
+
+The parameters are $\alpha$ (1/m), $n$ (−) and $\theta_r$ (−) from the retention file, and
+$\phi$, $S_s$, $K_x$, $K_y$ and $K_z$ from the hydraulic parameter file; see
+[input_files.md](input_files.md#retention-and-parameter-files).
+
+A cell has one head, so the pressure head of a cell depends on where in the cell it is
+taken:
+
+- Storage, `stor_avg_type = 0`: at the top of the cell, $\psi = h - z_{top}$
+- Storage, `stor_avg_type = 1`: $S$ is averaged over the thickness of the cell. The pressure
+  head grows hydrostatically from $h - z_{top}$ at the top to $h - z_{bot}$ at the bottom.
+  The saturated part and the $\theta_r$ part are integrated exactly. The $S_e$ part is
+  integrated with 16-point Gauss–Legendre quadrature in the variable $\ln(1 - \alpha\psi)$
+- Relative permeability, `krpos_type = 0`: at the top of the cell
+- Relative permeability, `krpos_type = 1`: at the centre of the cell
+
+## Spatial discretization
+
+The grid has $n_x \times n_y \times n_z$ cells. Layer $k = 1$ is at the top. The corner
+points of the cells have $x$ and $y$ for each column, the same in all layers, and $z$ for
+each layer, so the layers can follow the terrain. Each cell is a hexahedron with vertical
+edges. From its corners Msg123 computes:
+
+- the volume $V_i$
+- the area of each face, from two triangles
+- the centre of the cell and of each face
+- the distance $d_i$ from the centre of the cell to the centre of each face
+
+The equations are written for each cell by finite volumes. The flow from cell $j$ into the
+neighbouring cell $i$, through their common face, is
+
+$$
+Q_{ij} = K_{ij} \, k_{r,ij} \, \frac{A_{ij}}{d_i + d_j} \left( h_j - h_i \right)
+$$
+
+- $A_{ij}$: the area of the face
+- $K_{ij}$: the distance-weighted harmonic mean of the conductivities of the two cells in
+  the direction of the face ($K_x$ for faces between $i$ neighbours, $K_y$ for $j$, $K_z$
+  for $k$):
+  $K_{ij} = \dfrac{(d_i + d_j) K_i K_j}{d_i K_j + d_j K_i}$
+- $k_{r,ij}$: the relative permeability of the upstream cell, the one with the higher head.
+  When the heads are equal, the mean of the two
+
+Cells in different regions are connected only when `calcreg_neib = 1`. Inactive cells are
+not connected. Sea cells are boundaries; see [Sea boundary](#sea-boundary).
+
+## Time discretization and simulation types
+
+Time is discretized with the backward Euler method. For each calculated cell $i$, the
+equation of a time step from $t^n$ to $t^{n+1} = t^n + \Delta t$ is
+
+$$
+-\,V_i \frac{S_i^{n+1} - S_i^{n}}{\Delta t}
++ \sum_j Q_{ij} + Q_i^{rech} + Q_i^{surf} + Q_i^{riv} + Q_i^{lake} + Q_i^{well}
++ Q_i^{sea} = 0
+$$
+
+All terms are taken at $t^{n+1}$, except where this page says otherwise. Each flow $Q$
+(m³/s) is positive into the cell. The left-hand side is the residual of the cell; see
+[numerics.md](numerics.md).
+
+`sim_type` chooses the kind of run:
+
+- `-1`: steady state. The storage term is left out, and the equation is solved once. Each
+  forcing has the values of its first block
+- `0`: long-term steady. Time steps from 0 to `end_time`, with storage, and with each
+  forcing held at the values of its first block
+- `1`: transient. Time steps from `sdate` to `edate`, with forcing that changes in time
+
+In a run with time steps, a forcing is constant over each block of its time series, and the
+time steps end at the ends of the blocks. Some values are fixed for a whole step, from the
+heads at the start of the step: the water level on the ground surface, the split of each
+well rate between its cells, and the recharge rejection with `rech_hort_type = 1` or
+`rech_dunn_type = 1`.
+
+## Surface water
+
+The top calculated cell of each column exchanges water with the ground surface:
+
+$$
+Q^{surf} = K_z \, \frac{A_s}{d_{top}} \, k_r \, r \, \Delta h_s
+$$
+
+- $K_z$, $k_r$: of the top cell
+- $A_s$: the area of the top face of the cell, less the areas of the rivers and lakes in
+  the column
+- $d_{top}$: the distance from the centre of the cell to its top face
+- $r$: the fraction of the cell where the ground is below a level: the head, or $H_s$
+  (below)
+- $\Delta h_s$: the head difference (below)
+
+The water level on the ground surface, $H_s$, is set by `surfw_type`:
+
+- `0`: the head $h$ of the top cell
+- `1`: $\min(h, z_s)$
+- `2`: $z_s$
+- `3`: $z_b$, the lowest ground elevation in the cell (`geoz` of the geography). Without
+  geography this is $z_s$
+
+$z_s$ is the elevation of the top face of the top cell. In a steady-state run, $H_s$ comes
+from the current heads, so with `surfw_type = 0` there is no exchange in any iteration. In
+a run with time steps, $H_s$ comes from the heads at the start of the step. It is updated
+when a step converges, and goes back to its value at the start of the step when a step is
+tried again. In the first step of a run that does not start from a restart file, $H_s$ is the
+initial head itself, whatever `surfw_type` is.
+
+Without geography, the ground is flat in the cell. Then $r = 1$, and
+
+- $h \ge z_s$: $\Delta h_s = \max(H_s, z_s) - h$
+- $h < z_s$: $\Delta h_s = \max(H_s - z_s, 0)$
+
+With `surfw_type = 2`, this is a seepage face: water leaves where the head is above the
+ground, and nothing enters.
+
+With geography (`&set_geog`), the ground in a cell spans from $z_b$ (`geoz`) to
+$z_t = z_b + R$, where $R$ is the relief (`geor`). The part of the cell where the ground is
+below a level $y$ is
+
+$$
+r(y) = \min\left( \left( \frac{y - z_b}{R} \right)^{a}, 1 \right)
+$$
+
+with the parameter $a$ (`geoa`). Then:
+
+- $h \ge z_t$: $r = 1$ and $\Delta h_s = \max(H_s, z_b) - h$
+- $z_b \le h < z_t$: $r = r(h)$ and $\Delta h_s = \max(H_s, z_b) - h$
+- $h < z_b$ and $H_s > z_b$: $r = r(H_s)$ and $\Delta h_s = H_s - z_b$
+- otherwise: no exchange
+
+With geography, `surfw_type` must not be `2`.
+
+## Recharge, precipitation and evapotranspiration
+
+Recharge is a rate $R$ (m/s) for each column. It is given, or computed as precipitation
+minus evapotranspiration; see [input_files.md](input_files.md#recharge-precipitation-and-evapotranspiration).
+The flow is $R \, A_r$, where $A_r$ is the plan area of the column less the areas of its
+rivers and lakes.
+
+Positive recharge enters the top cell. It can be reduced:
+
+$$
+Q^{rech} = g_D \cdot \mathrm{smin}\left( R \, A_r,\ F \right)
+$$
+
+- Horton (`rech_hort_type`): $F$ is the infiltration capacity. With `rech_hort_form = 0`,
+  $F = K_z A_r \max\left( 1, (z_s - h)/d_{top} \right)$, where the maximum is smoothed over
+  ±10 % of $d_{top}$. With `rech_hort_form = 1`, $F = K_z A_r$. Without Horton,
+  $\mathrm{smin}$ returns $R \, A_r$
+- $\mathrm{smin}(a, F)$ is a smoothed minimum. It is $F$ when $F/a \le 1 - w$, $a$ when
+  $F/a \ge 1 + w$, and a quadratic blend between, with $w$ = `rech_hort_rwid`
+- Dunne (`rech_dunn_type`): $g_D = 1 - (1 - x^2)^2$, with
+  $x = \min(\max((z_{top} - h)/w_D, 0), 1)$ and $w_D$ = `rech_dunn_hwid`. No recharge is
+  rejected when the water table is $w_D$ or more below the top of the cell, and all of it
+  is rejected when it reaches the top. Without Dunne, $g_D = 1$
+
+With `rech_hort_type = 1` or `rech_dunn_type = 1`, $F$ or $g_D$ comes from the heads at the
+start of the step. With `2`, it comes from the current heads.
+
+Negative recharge (evapotranspiration) is taken out:
+
+- `rech_root_type = 0`: from the top cell
+- `1`: from the root cells, each in proportion to its root fraction
+- `2`: from the top cell; what it cannot take passes to the next root cell down
+- `3`: from the root cells in proportion to the root fraction; what a cell cannot take
+  passes to the next root cell down
+
+The root cells are the cells of the column from the top down to the deepest cell with a
+positive root fraction. Their root fractions add up to 1; see
+[input_files.md](input_files.md#root-fraction).
+
+With `rech_dreg_type = 1`, each cell takes only a part $f$ of its share:
+
+$$
+f = 1 - (1 - x^2)^2, \qquad
+x = \min\left( \max\left( \frac{\psi_{top} - \psi_{min}}{\psi_w}, 0 \right), 1 \right)
+$$
+
+where $\psi_{top}$ is the pressure head at the top of the cell, $\psi_{min}$ =
+`rech_dreg_hmin` and $\psi_w$ = `rech_dreg_hwid`. Nothing is taken at or below
+$\psi_{min}$, and the full share at or above $\psi_{min} + \psi_w$. With
+`rech_root_type` `0` and `1`, the part a cell does not take is not taken from any other
+cell.
+
+The `rech` output is the given recharge minus the recharge applied; see
+[outputs.md](outputs.md).
+
+## Rivers
+
+A river in a column has a water level $H$, a bottom level $z_b$ and an area
+$A = w \, l$ (width × length in the cell); see [input_files.md](input_files.md#rivers). Its
+area is taken out of the surface and recharge areas of the column. The river exchanges
+water with one cell $c$:
+
+$$
+Q^{riv} = C \left[ \max(H, z_b) - \max(h_c, z_c) \right]
+$$
+
+- $z_c$: the level below which the exchange no longer depends on $h_c$. It is $z_b - b$
+  when the river has water ($H > z_b$), and $z_b$ when it is dry ($H \le z_b$)
+- $b$: the river bed thickness `ribt`, or 0 when it is not given
+
+With river bed values (`ribk` = $K_b$, `ribt` = $b$):
+
+- $C = K_b A / b$, and the flow is not multiplied by $k_r$
+- $c$ is the cell that holds the bottom of the bed, $z_b - b$
+
+Without river bed values:
+
+- $C = K_z A / L$, and the flow is multiplied by the $k_r$ of the cell. $K_z$ is that of
+  the top cell. $L$ is set by `abyd_type`: from the river bottom to the centre of the top
+  cell, by default
+- $c$ is the top cell of the column
+
+So a river with water feeds the groundwater when $h_c < H$, and drains it when $h_c > H$.
+Below $z_c$ the head difference no longer changes. A dry river acts as a drain at $z_b$.
+
+With river bed values and water in the river, this is the form of the river package of
+MODFLOW 6 (Langevin et al., 2017), with the bottom of the bed as its bottom elevation.
+
+## Lakes
+
+A lake in a column has a water level $H$, a bottom level $z_b$ and an area $A$ (`laar`).
+The equations are those of [Rivers](#rivers), with the lake bed values `labk` and `labt` in
+place of `ribk` and `ribt`, and `lbed_type` in place of `rbed_type`. The lake area is taken
+out of the surface and recharge areas of the column.
+
+## Wells
+
+A well has a rate $Q_w$ (positive into the ground) and a screen from a top layer to a
+bottom layer. Each screen cell $j$ has the conductance
+
+$$
+T_j = \sqrt{K_{x,j} K_{y,j}} \; \Delta z_j
+$$
+
+where $\Delta z_j$ is the thickness of the cell. At the start of each step, Msg123 finds a
+common head $H_w$ in the well:
+
+$$
+H_w = \frac{\sum_j k_{r,j} T_j h_j}{\sum_j k_{r,j} T_j} + \frac{Q_w}{\sum_j k_{r,j} T_j}
+$$
+
+and gives each screen cell the flow
+
+$$
+Q_j^{well} = k_{r,j} T_j \left( H_w - h_j \right)
+$$
+
+These flows add up to $Q_w$. A cell gets no flow when both $H_w$ and $h_j$ are at or below
+the bottom of the well, so a well that runs dry takes less than its rate. The flows are
+fixed for the whole step.
+
+## Sea boundary
+
+Sea cells have a fixed head, the sea level $H_{sea}$; see
+[input_files.md](input_files.md#sea-level). A calculated cell next to a sea cell, on any of
+its six faces, exchanges
+
+$$
+Q^{sea} = K_i \, k_r \, \frac{A}{d_i} \left( H_{sea} - h_i \right)
+$$
+
+- $K_i$: the conductivity of the cell in the direction of the face
+- $A$: the area of the face, and $d_i$ the distance from the centre of the cell to the face
+- $k_r$: the relative permeability of the cell when water flows out to the sea. When it
+  flows in, $k_r$ is taken at the sea level: at the top of the cell for a sea cell above,
+  at the bottom for one below, and at the position of `krpos_type` for one at the side
+
+## Mass balance
+
+The terms of the equation of each cell are summed over the cells of each mass-balance
+region and over time. Flows between cells of the same region cancel, so the `FLOW` column
+keeps only the flow across the border of the region. The sum of all columns, `ALL`, is the
+sum of the residuals; it is small when the steps converge. See
+[outputs.md](outputs.md#mass-balance-file).
+
+The `MASS ERROR` column of the convergence file is the sum of the absolute residuals over
+all cells, divided by the sum of the absolute external flows. See
+[numerics.md](numerics.md#convergence-tests).
+
+## References
+
+- Dunne, T., and Black, R. D. (1970). Partial area contributions to storm runoff in a small
+  New England watershed. *Water Resources Research*, 6(5), 1296–1311.
+- Horton, R. E. (1933). The rôle of infiltration in the hydrologic cycle. *Eos,
+  Transactions American Geophysical Union*, 14(1), 446–460.
+- Langevin, C. D., Hughes, J. D., Banta, E. R., Niswonger, R. G., Panday, S., and Provost,
+  A. M. (2017). Documentation for the MODFLOW 6 Groundwater Flow Model. *U.S. Geological
+  Survey Techniques and Methods*, book 6, chap. A55.
+- Mualem, Y. (1976). A new model for predicting the hydraulic conductivity of unsaturated
+  porous media. *Water Resources Research*, 12(3), 513–522.
+- Richards, L. A. (1931). Capillary conduction of liquids through porous mediums.
+  *Physics*, 1(5), 318–333.
+- van Genuchten, M. Th. (1980). A closed-form equation for predicting the hydraulic
+  conductivity of unsaturated soils. *Soil Science Society of America Journal*, 44(5),
+  892–898.

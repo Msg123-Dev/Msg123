@@ -1221,8 +1221,8 @@ module linear_solution
       end do
       if (st_ctrl%dilu_shift > DZERO) then
         d_floor = st_ctrl%dilu_shift*abs(pre_ind(i))
-        if (abs(pre_d(i)) < d_floor) then
-          pre_d(i) = sign(d_floor, pre_ind(i))
+        if (abs(pre_d(i)) < d_floor .or. pre_d(i)*pre_ind(i) < DZERO) then
+          pre_d(i) = sign(max(abs(pre_d(i)), d_floor), pre_ind(i))
         end if
       end if
     end do
@@ -1662,8 +1662,8 @@ module linear_solution
           end do
           if (dilu_shift > DZERO) then
             d_floor = dilu_shift*abs(dmat_color(p))
-            if (abs(d_color(p)) < d_floor) then
-              d_color(p) = sign(d_floor, dmat_color(p))
+            if (abs(d_color(p)) < d_floor .or. d_color(p)*dmat_color(p) < DZERO) then
+              d_color(p) = sign(max(abs(d_color(p)), d_floor), dmat_color(p))
             end if
           end if
         end do

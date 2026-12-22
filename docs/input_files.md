@@ -365,8 +365,9 @@ is given a sea level.
   log says `Caution!! Specified only precipitation in input file.` or
   `Caution!! Specified only evapotranspiration in input file.`
 
-A period with no values (no rows in a class or point file, or −9999 in every cell) has no
-recharge.
+In each period, a cell with no value (not in a class or point file, or −9999) has no
+recharge. When recharge is computed from precipitation and evapotranspiration, a cell needs
+both values; a cell with only one of them has no recharge.
 
 How recharge is limited at the surface is set in `&set_scheme`; see
 [namelist.md](namelist.md).
@@ -391,8 +392,16 @@ in two more files, `weks` and `weke` (types 3 or 4). Only the columns where thes
 set have wells. With 3D well files, the layers are not needed; if you give them, they are
 ignored and the log says so.
 
-The positions and screens of the wells are fixed for the whole run. Later blocks change only
-the rates. A well that first appears in a later block starts to pump from that block.
+With point files and 2D files, a well is known by its number (in a 2D file, by its column).
+It keeps the position and the screen of the block where it first appears for the whole run.
+A different position given in a later block is ignored, and only the rate changes. A well
+that first appears in a later block starts to pump from that block. A well that is not in a
+block has the rate 0 in that block.
+
+With 3D well files (types 5 and 6, or type 7 with 3D files inside), the wells are made again
+in each block from the cells with a value other than 0, so they can move from block to
+block. Every value other than 0, including −9999, makes a well. Use 0 for a cell without a
+well.
 
 ### Rivers
 
@@ -442,7 +451,15 @@ Give two of the four height quantities. Msg123 derives the rest:
 | water depth and bottom | level = bottom + water depth |
 | water depth and depth below surface | bottom = surface − depth, level = bottom + water depth |
 
-If you give both the bottom and the depth below the surface, the bottom is used.
+If you give both the bottom and the depth below the surface, the bottom is used, and the
+depth below the surface is not read. So the bottom and the depth below the surface alone
+stop the run with `Not calculated river water level from only river bottom level.`
+
+If you give the level, the water depth and the depth below the surface, the bottom is the
+surface minus the depth below the surface, and the water depth is not used.
+
+Other combinations that are not in the table stop the run, for example the bottom, the
+water depth or the depth below the surface alone.
 
 A column has a river only where the level, the bottom and the area (width × length) all have
 values. To make a river dry, set the water depth to 0 or the level equal to the bottom. To
@@ -479,6 +496,9 @@ Give two of the three height quantities:
 | water depth and bottom | level = bottom + water depth |
 | bottom only | level = surface |
 
+The level alone stops the run with `Not calculated lake bottom level.`, and the water depth
+alone with `Only specified lake water depth.` The values are derived again in each block.
+
 `labk` and `labt` must be given together or not at all. Cells without bed values are
 treated as set by `lbed_type` in `&set_scheme`.
 
@@ -488,6 +508,11 @@ The share of the root water uptake taken from each cell, used with `rech_root_ty
 `&set_scheme`. Types `5` and `6` (3D), or `7` with 3D files inside. See
 [Retention and parameter files](#retention-and-parameter-files) for the constant
 alternative.
+
+The root cells of a column are the cells from the top down to the deepest cell with a
+positive root fraction. In each column with recharge, their root fractions must add up to 1,
+within 1e-5. Otherwise the run stops with `Root fraction does not sum to one at ...`. A
+negative root fraction stops the run with `Input a non-negative root fraction`.
 
 ## Data file layouts
 
@@ -580,7 +605,11 @@ sea_level_1.bin
 
 ### Missing values and NaN
 
-- `−9999` means "no value" for a cell
+- `−9999` means "no value" for a cell, with this exception:
+  - 3D well files (types 5 and 6, or type 7 with 3D files inside): every cell with a value
+    other than 0 is a well, so −9999 is a rate of −9999 m³/day. Use 0 for a cell without a
+    well. The wells are made again in each block from these cells, so they can move from
+    block to block; see [Wells](#wells)
 - A NaN in any input stops the run with `Error!! NaN in the <name> input.` Do not use NaN
   for missing values
 
@@ -615,8 +644,12 @@ not be `2`. See [model.md](model.md).
 - `mass_type = 7`: the whole calculation region. No file
 - `mass_type = 1`: a file with the number of regions, then one class name per line. Each
   class of the classification file is one region
-- `mass_type = 3` to `6`: a region number for each column (2D) or cell (3D). Cells with 0
-  belong to no region
+- `mass_type = 3` to `6`: a region number for each column (2D) or cell (3D). The number of
+  regions is the largest number. Only cells with a positive number belong to a region.
+  Cells with 0 or a negative number (for example −9999) belong to no region: they are
+  calculated, but not counted in the mass-balance output. When there are cells with a
+  negative number, the log file says
+  `Warning!! <n> cells with a negative massbalance number are not in any massbalance region.`
 
 ## Time units and calendar
 

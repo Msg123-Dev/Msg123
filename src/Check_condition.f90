@@ -2,7 +2,7 @@ module check_condition
   ! -- modules
   use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
   use kind_module, only: I4, SP, DP
-  use constval_module, only: CHALEN, VARLEN, SONE, SNOVAL
+  use constval_module, only: CHALEN, VARLEN, SZERO, SONE, SNOVAL
   use utility_module, only: st_mpi, write_err_stop, get_ilen, conv_i2s, close_file
   use utility_module, only: open_new_rtxt
   use initial_module, only: in_type, out_type, st_grid, st_in_type, st_seal, st_out_type
@@ -185,9 +185,17 @@ module check_condition
       deallocate(err_mes)
     end if
 
+    ! -- Check input range (input_range)
+      call check_input_range(count(calc_reta(1:calcn) <= SZERO),&
+                             "van genuchten parameter alpha", "positive")
+      call check_input_range(count(calc_retn(1:calcn) <= SONE), "van genuchten parameter n",&
+                             "greater than 1")
+      call check_input_range(count(calc_resi(1:calcn) < SZERO), "residual water content",&
+                             "0 or more")
+
   end subroutine check_calc_retn
 
-  subroutine check_calc_parm(calcn, calc_ksx, calc_ksy, calc_ksz, calc_ss, calc_por)
+  subroutine check_calc_parm(calcn, calc_ksx, calc_ksy, calc_ksz, calc_ss, calc_por, calc_resi)
   !*********************************************************************************************
   ! check_calc_parm -- Check calculation parameter value
   !*********************************************************************************************
@@ -196,6 +204,7 @@ module check_condition
     ! -- inout
     integer(I4), intent(in) :: calcn
     real(SP), intent(in) :: calc_ksx(:), calc_ksy(:), calc_ksz(:), calc_ss(:), calc_por(:)
+    real(SP), intent(in) :: calc_resi(:)
     ! -- local
     integer(I4) :: check_flag, sum_checkf
     character(:), allocatable :: str_num, err_mes
@@ -221,6 +230,12 @@ module check_condition
       call write_err_stop(err_mes)
       deallocate(str_num, err_mes)
     end if
+
+    ! -- Check input range (input_range)
+      call check_input_range(count(calc_por(1:calcn) <= SZERO), "porosity", "positive")
+      call check_input_range(count(calc_por(1:calcn) > SONE), "porosity", "at most 1")
+      call check_input_range(count(calc_resi(1:calcn) >= calc_por(1:calcn)),&
+                             "residual water content", "less than the porosity")
 
   end subroutine check_calc_parm
 
@@ -1195,5 +1210,34 @@ module check_condition
     end if
 
   end subroutine check_input_nan_r8
+
+  subroutine check_input_range(bad_num, in_name, in_cond)
+  !*********************************************************************************************
+  ! check_input_range -- Check input range
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: bad_num
+    character(*), intent(in) :: in_name, in_cond
+    ! -- local
+    integer(I4) :: sum_bad
+    character(:), allocatable :: str_num
+    !-------------------------------------------------------------------------------------------
+    sum_bad = bad_num
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Sum value for MPI (val)
+        call mpisum_val(bad_num, "input range", sum_bad)
+    end if
+#endif
+    if (sum_bad > 0 .and. st_mpi%rank == 0) then
+      allocate(character(get_ilen(sum_bad)) :: str_num)
+      call conv_i2s(sum_bad, str_num)
+      call write_err_stop("There are "//str_num//" cells where the "//in_name//" is not "//&
+                          in_cond//".")
+    end if
+
+  end subroutine check_input_range
 
 end module check_condition

@@ -137,7 +137,7 @@ module prep_calculation
 
     ! -- Check calculation parameter value (calc_para)
       call check_calc_parm(ncalc, st_hydr%read_hydx, st_hydr%read_hydy, st_hydr%read_hydz,&
-                           st_hydr%read_spst, st_hydr%read_pors)
+                           st_hydr%read_spst, st_hydr%read_pors, st_hydr%read_resi)
 
   end subroutine set_parm_info
 

@@ -1,5 +1,6 @@
 module linear_solution
   ! -- modules
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE, DINFI, UROUND
   use types_module, only: kryl_set, amgt_set, matrix_set
@@ -433,7 +434,7 @@ module linear_solution
         !$omp end parallel do
       end if
 
-      if (st_time%conv_flag .or. in_iter == st_ctrl%maxinn_iter) then
+      if (st_time%conv_flag .or. in_iter == st_ctrl%maxinn_iter .or. ieee_is_nan(rnorm)) then
         exit pcg_inter
       else
         sk0 = sk
@@ -442,7 +443,7 @@ module linear_solution
     end do pcg_inter
 
     if (.not. st_time%conv_flag .and. rnorm_min < DINFI .and.&
-        rnorm > DIVERGE_RATIO**2*rnorm_min) then
+        (rnorm > DIVERGE_RATIO**2*rnorm_min .or. ieee_is_nan(rnorm))) then
       rnorm = rnorm_min
       !$omp parallel do private(n)
       !$acc parallel loop gang vector if(gpu_now) default(present)
@@ -742,7 +743,7 @@ module linear_solution
         !$omp end parallel do
       end if
 
-      if (st_time%conv_flag) then
+      if (st_time%conv_flag .or. ieee_is_nan(rnorm)) then
         exit bicg_inter
       else
         if (st_ctrl%precon_type == 0) then
@@ -871,7 +872,7 @@ module linear_solution
           !$omp end parallel do
         end if
 
-        if (st_time%conv_flag .or. in_iter == st_ctrl%maxinn_iter) then
+        if (st_time%conv_flag .or. in_iter == st_ctrl%maxinn_iter .or. ieee_is_nan(rnorm)) then
           exit bicg_inter
         else
           sk0 = sk
@@ -881,7 +882,7 @@ module linear_solution
     end do bicg_inter
 
     if (.not. st_time%conv_flag .and. rnorm_min < DINFI .and.&
-        rnorm > DIVERGE_RATIO**2*rnorm_min) then
+        (rnorm > DIVERGE_RATIO**2*rnorm_min .or. ieee_is_nan(rnorm))) then
       rnorm = rnorm_min
       !$omp parallel do private(n)
       !$acc parallel loop gang vector if(gpu_now) default(present)

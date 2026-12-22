@@ -619,17 +619,21 @@ module assign_calc
   ! assign_massv -- Assign massbalance value
   !*********************************************************************************************
     ! -- modules
+    use utility_module, only: log_fnum
     use open_file, only: inmas_fnum
     use set_condition, only: set_mass2calc
 #ifdef MPI_MSG
-    use mpi_utility, only: mpimax_val
+    use mpi_utility, only: mpimax_val, mpisum_val
     use mpi_set, only: bcast_clas_val
 #endif
     ! -- inout
     integer(I4), intent(in) :: mass_ftype
     ! -- local
     integer(I4) :: i, ierr
-    integer(I4) :: massun
+    integer(I4) :: massun, neg_num
+#ifdef MPI_MSG
+    integer(I4) :: neg_sum
+#endif
     integer(I4), allocatable :: mass_cflag(:)
     integer(I4), allocatable :: all_mass_type(:)
     integer(I4), allocatable :: mass_val(:), calc_mass(:)
@@ -715,6 +719,27 @@ module assign_calc
 #else
         call close_file(massun)
 #endif
+      end if
+
+      neg_num = 0
+      !$omp parallel do private(i) reduction(+:neg_num)
+      do i = 1, ncalc
+        if (mass_cflag(i) == 1 .and. mass_val(i) < 0) then
+          mass_cflag(i) = 0 ; neg_num = neg_num + 1
+        end if
+      end do
+      !$omp end parallel do
+      mass_num = mass_num - neg_num
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Sum value for MPI (val)
+          call mpisum_val(neg_num, "negative massbalance number", neg_sum)
+        neg_num = neg_sum
+      end if
+#endif
+      if (neg_num > 0 .and. st_mpi%rank == 0) then
+        write(log_fnum,'(a,i0,a)') "Warning!! ", neg_num, " cells with a negative "//&
+                                   "massbalance number are not in any massbalance region."
       end if
     else
       mass_num = ncalc

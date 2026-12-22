@@ -3,7 +3,11 @@ module make_amg_matrix
   use kind_module, only: I4, DP
   use constval_module, only: DZERO, DONE
   use types_module, only: matrix_set
+  use utility_module, only: st_mpi, log_fnum
   use initial_module, only: st_ctrl
+#ifdef MPI_MSG
+  use mpi_utility, only: mpisum_val
+#endif
 
   implicit none
   private
@@ -11,11 +15,12 @@ module make_amg_matrix
 
   ! -- local
   integer(I4), parameter :: AMG_MIN_COARSE = 9
-  integer(I4) :: amglev, nfine, que_size, ncoase
+  integer(I4) :: amglev, nfine, que_size, ncoase, unaggr_num
   real(DP), allocatable :: temp_dmat(:)
   integer(I4), allocatable :: aggr_luflag(:), nonaggr_lu(:), nonaggr_index(:)
   integer(I4), allocatable :: aggr_inresult(:), aggr_belongnum(:)
   integer(I4), allocatable :: que_flag(:), que2glob(:), glob_num(:), lay2_num(:)
+  logical :: unaggr_logflag = .true.
 
   contains
 
@@ -29,8 +34,11 @@ module make_amg_matrix
     type(matrix_set), intent(inout) :: st_mat
     ! -- local
     integer(I4) :: i
+#ifdef MPI_MSG
+    integer(I4) :: unaggr_sum
+#endif
     !-------------------------------------------------------------------------------------------
-    amg_setflag = 0
+    amg_setflag = 0 ; unaggr_num = 0
 
     amg_level: do amglev = 2, st_ctrl%amg_nlevel
       nfine = st_mat%crs_index(amglev-1)%unknow
@@ -63,6 +71,21 @@ module make_amg_matrix
       !$omp end parallel do
 
     end do amg_level
+
+    if (unaggr_logflag) then
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Sum value for MPI (val)
+          call mpisum_val(unaggr_num, "points in no aggregate", unaggr_sum)
+        unaggr_num = unaggr_sum
+      end if
+#endif
+      if (st_mpi%rank == 0) then
+        write(log_fnum,'(a,i0,a)') "AMG: ", unaggr_num,&
+                                   " points are in no aggregate at the first setup."
+      end if
+      unaggr_logflag = .false.
+    end if
 
     amg_setflag = 1
 
@@ -209,6 +232,7 @@ module make_amg_matrix
         end do
       end if
     end do aggre_check
+    unaggr_num = unaggr_num + count(aggr_num(1:nfine) == 0)
 
     allocate(aggr_inresult(0:ncoase), aggr_belongnum(nfine))
     aggr_inresult(0) = 0

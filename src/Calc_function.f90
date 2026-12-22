@@ -683,10 +683,10 @@ module calc_function
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
       if (infsurf(i) >= st_hydr%surf_top(i)) then
-        if (inshead(i) > st_hydr%surf_top(i)) then
+        if (inshead(i) > st_hydr%surf_bott(i)) then
           delh_s(i) = inshead(i) - infsurf(i)
         else
-          delh_s(i) = st_hydr%surf_top(i) - infsurf(i)
+          delh_s(i) = st_hydr%surf_bott(i) - infsurf(i)
         end if
         surfr(i) = DONE
       else if (infsurf(i) >= st_hydr%surf_bott(i)) then

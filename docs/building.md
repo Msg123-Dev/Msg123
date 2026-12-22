@@ -169,6 +169,6 @@ levels and machines. Do not expect bit-for-bit equal results from two different 
 
 - To compare runs on one machine, use the same executable for all of them
 - `CONTRACT=off` removes the differences that come from fused multiply-add
-- With `ACC=on`, `ACC_SUM=ordered` adds GPU sums in the CPU order
-- With `ACC=on`, the `mass` file and the flow files can differ from a CPU build in the last
-  digits, because their terms are computed on the GPU (since v1.4.0)
+- With `ACC=on`, `ACC_SUM=ordered` adds the sums of the solver in the CPU order. The results
+  can still differ from a CPU build in the last digits, because the terms of the equations
+  are computed on the GPU. See [parallel.md](parallel.md#reproducibility-across-builds)

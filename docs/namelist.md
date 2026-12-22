@@ -283,6 +283,18 @@ is at most `res_rel_tol` times the size of the terms of that cell.
 `res_abs_tol` (real, default 0): the residual test also passes in a cell when the residual
 is at most this value, in m³/s. `0` switches it off.
 
+The residual test also passes in a cell in these cases:
+
+- When `res_rel_tol` is positive: the size of the terms of the cell, or its residual, is at
+  most a floor. The floor is 1e-9 times the largest size of the terms over all the cells, in
+  m³/s. With MPI, the largest size is taken over all the processes
+- The residual is at most the rounding floor of the cell: 4 times the machine epsilon of
+  double precision (about 2.2e-16), times the sum of the absolute values of the terms in the
+  equation of the cell
+
+These floors let cells with very small flows pass, where `res_rel_tol` times the size of the
+terms would be smaller than the arithmetic can reach.
+
 With `conv_type = 1`, at least one of `res_rel_tol` and `res_abs_tol` must be positive.
 
 `noconv_type` (integer, default 0): what happens when a step does not converge and the time

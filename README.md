@@ -1,5 +1,5 @@
-# Msg123 : Multi-scale groundwater model 1phase 2resolution 3dimension
-Msg123 is a variably saturated flow model for large-scale problems.
+# Msg123: Multi-scale groundwater model — 1-phase, 2-resolution, 3-dimensional
+Msg123 solves variably saturated flow on a coarse grid while representing subgrid-scale processes within each cell.
 
 # Quick Start on Unix/Linux
 This quickstart shows how to build and run the model with a minimal example.

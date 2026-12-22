@@ -176,8 +176,10 @@ After the iterations comes the absolute residual summed over all cells:
  SUM OF |MASS BALANCE RESIDUAL| = <value> (m3/s)
 ```
 
-If a step fails, one of these lines comes before it, and the step is tried again with a
-shorter time step:
+If a step fails, one of these lines comes before it. In a run with time steps, the step is
+then tried again with a shorter time step. `Stop due to repeated full rollback in
+backtracking` comes only in a steady-state run, before `Didn't converge in steady state
+calculation`:
 
 ```
  Didn't converge due to maximum value or change

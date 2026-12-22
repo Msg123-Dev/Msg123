@@ -243,8 +243,8 @@ one time step. Must be positive.
 try of a time step. When it is passed, the try is rejected and the time step shrinks. `0`
 switches the limit off.
 
-`dsat_max` (real, default 0): the largest change of saturation in one Newton iteration.
-Larger steps are scaled down. `0` switches it off.
+`dsat_max` (real, default 0): the largest change of saturation in one outer iteration.
+Larger steps are scaled down. `0` switches it off. It has no effect when `sim_type = -1`.
 
 `expd_type` (integer, default 0): whether the line search can lengthen a Newton step.
 
@@ -298,7 +298,8 @@ terms would be smaller than the arithmetic can reach.
 With `conv_type = 1`, at least one of `res_rel_tol` and `res_abs_tol` must be positive.
 
 `noconv_type` (integer, default 0): what happens when a step does not converge and the time
-step cannot shrink any more.
+step cannot shrink any more. In a steady-state run, it acts when the outer iterations end
+without converging.
 
 - `0`: stop the run
 - `1`: accept the last iteration and go on. The log file gets a warning for each accepted
@@ -359,7 +360,8 @@ preconditioner. Must be 1 or more.
 `max_sweep` (integer, default 1): the number of smoothing sweeps on each level. Must be 1 or
 more.
 
-`jac_omega` (real, default 0.67): the weight of the Jacobi smoother.
+`jac_omega` (real, default 0.67): the weight of the Jacobi step that smooths the operator
+from a coarse level to the finer one. It is not used by the smoother of the V-cycle.
 
 `amg_theta` (real, default 0.05): the threshold for a strong connection when the coarse
 levels are built.

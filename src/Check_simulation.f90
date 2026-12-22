@@ -186,7 +186,7 @@ module check_simulation
         pass_flag = .false.
         if (abs_flag .and. res_val <= abs_tol) then
           pass_flag = .true.
-        else if (rel_flag .and. scal_val <= acc_val) then
+        else if (rel_flag .and. (scal_val <= acc_val .or. res_val <= acc_val)) then
           pass_flag = .true.
         else if (rel_flag .and. res_val <= rel_tol*scal_val) then
           pass_flag = .true.

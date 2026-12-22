@@ -556,6 +556,12 @@ module make_linearsystem
       !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
         deri_ks_sur(i) = dkr_dpsi(i)*delh_s(i)*tran_sur(i)*st_sol%surf_rati(i)
+        if (delh_s(i) < DZERO .and. st_sol%head_new(i) < st_hydr%surf_top(i) .and.&
+            st_hydr%surf_reli(i) /= DZERO) then
+          deri_ks_sur(i) = deri_ks_sur(i) + tran_sur(i)*st_sol%rel_perm(i)*delh_s(i)*&
+                           st_hydr%surf_parm(i)*st_sol%surf_rati(i)/&
+                           (st_sol%head_new(i)-st_hydr%surf_bott(i))
+        end if
       end do
       !$omp end do
     end if

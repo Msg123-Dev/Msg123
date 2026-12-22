@@ -181,7 +181,8 @@ $z_s$ is the elevation of the top face of the top cell. In a steady-state run, $
 from the current heads, so with `surfw_type = 0` there is no exchange in any iteration. In
 a run with time steps, $H_s$ comes from the heads at the start of the step. It is updated
 when a step converges, and goes back to its value at the start of the step when a step is
-tried again.
+tried again. In the first step of a run that does not start from a restart file, $H_s$ is the
+initial head itself, whatever `surfw_type` is.
 
 Without geography, the ground is flat in the cell. Then $r = 1$, and
 
@@ -201,7 +202,7 @@ $$
 
 with the parameter $a$ (`geoa`). Then:
 
-- $h \ge z_t$: $r = 1$ and $\Delta h_s = \max(H_s, z_t) - h$
+- $h \ge z_t$: $r = 1$ and $\Delta h_s = \max(H_s, z_b) - h$
 - $z_b \le h < z_t$: $r = r(h)$ and $\Delta h_s = \max(H_s, z_b) - h$
 - $h < z_b$ and $H_s > z_b$: $r = r(H_s)$ and $\Delta h_s = H_s - z_b$
 - otherwise: no exchange

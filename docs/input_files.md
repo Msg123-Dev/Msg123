@@ -193,6 +193,20 @@ It is named by `clas_file` in `&set_calc_reg`.
 are `1` (a table by class) or `0` (a namelist file that points to one data file per
 quantity).
 
+The values must be in these ranges in every calculated cell:
+
+- α > 0
+- n > 1
+- θr ≥ 0
+- 0 < porosity ≤ 1
+- θr < porosity
+
+A value outside its range stops the run, for example with:
+
+```
+Error!! There are 70 cells where the van genuchten parameter n is not greater than 1.
+```
+
 ### Retention (van Genuchten)
 
 Table by class (`retn_type = 1`):

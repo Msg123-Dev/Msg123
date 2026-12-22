@@ -42,6 +42,12 @@ Some of these outputs are summed over time:
 - `seal`, `well`, `rech` and `mass` are volumes, summed over the time since the previous
   record. In a steady-state run (`sim_type = -1`) they are rates in m³/s instead
 
+`velc` holds the fluxes at the time of the record. At the top face of a column, the flux is
+the exchange with the ground surface divided by the area of the ground surface: the area of
+the column less the areas of its rivers and lakes. It is the same exchange as in `sufr` and
+`mass`, and it is zero where there is no exchange. Recharge and the exchange with rivers and
+lakes are not in `velc`.
+
 The water table is the elevation where the pressure head is zero. Msg123 looks for it from
 the bottom of each column upward, and interpolates between the tops of two cells. If the
 column is saturated up to the top cell, the water table is the head of the top cell.
@@ -121,6 +127,8 @@ Written only at the end (the time step is not cut): srat.
 - the notes on output timing (see [Output timing](#output-timing))
 - in a GPU build (`ACC=on`), one line that says whether the Newton iteration runs on the GPU.
   See [parallel.md](parallel.md)
+- with `precon_type = 1`, one line on the groups of the multigrid; see
+  [numerics.md](numerics.md#preconditioners)
 - a warning for each step accepted without convergence (`noconv_type = 1`):
   `Warning!! Non-converged step accepted at time <time>`
 - at the end of a successful run:

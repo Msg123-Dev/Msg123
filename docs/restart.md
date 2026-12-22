@@ -57,7 +57,9 @@ Error!! Initial file size does not match calculation cells.
 ```
 
 The file has no other grid information. Read it only in a run with the same grid and the
-same calculation region.
+same calculation region. A known limitation: a file without the next time step has the same
+size as a file with it from a grid with one calculated cell less, so Msg123 cannot tell the
+two apart.
 
 ## Starting from a restart file
 

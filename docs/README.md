@@ -2,10 +2,13 @@
 
 ## What Msg123 is
 
-Msg123 is a model of variably saturated groundwater flow for large-scale problems. It solves
-the Richards equation in three dimensions, for saturated and unsaturated cells together, on
-a structured grid whose layers can follow the terrain. Retention and relative permeability
-follow van Genuchten and Mualem.
+Msg123 is a multi-scale groundwater model: one phase, two resolutions, three dimensions. It
+solves variably saturated flow on a coarse grid while representing subgrid-scale processes
+within each cell, such as the relief of the land surface inside a cell.
+
+The flow follows the Richards equation in three dimensions, for saturated and unsaturated
+cells together, on a structured grid whose layers can follow the terrain. Retention and
+relative permeability follow van Genuchten and Mualem.
 
 The model includes recharge, precipitation and evapotranspiration, seepage at the ground
 surface, rivers, lakes, wells and a sea boundary. It runs steady-state, long-term steady and

@@ -10,7 +10,7 @@ module calc_output
   use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
-  use calc_function, only: calc_rech_rej
+  use calc_function, only: calc_rech_rej, func_surfterm
   use allocate_output, only: st_msloc
 
   implicit none
@@ -260,8 +260,13 @@ module calc_output
     integer(I4) :: i, j, k, c, s
     integer(I4) :: sta_ind, end_ind, ind
     integer(I4) :: dir, d
-    real(DP) :: delhead, relat, invdis, relp1, relp2
+    real(DP) :: delhead, relat, relp1, relp2
+    real(DP), allocatable :: surfs(:), surfr(:)
     !-------------------------------------------------------------------------------------------
+    allocate(surfs(ncals), surfr(ncals))
+    ! -- Function surface term (surfterm)
+      call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surfs, surfr)
+
     !$omp parallel
     !$omp do private(i, j, k, sta_ind, end_ind, ind, dir, delhead, relat, relp1, relp2)
     do i = 1, ncalc
@@ -280,11 +285,12 @@ module calc_output
     end do
     !$omp end do
 
-    !$omp do private(i, invdis, delhead)
+    !$omp do private(i)
     do i = 1, ncals
-      invdis = DONE/(st_geom%surf_elev(i)-st_geom%cell_cent(i))
-      delhead = st_sol%surf_head(i) - st_sol%head_new(i)
-      facev(i,1) = st_hydr%hydf_surf(i)*delhead*invdis*st_sol%rel_perm(i)
+      facev(i,1) = DZERO
+      if (st_hydr%surf_area(i) > DZERO) then
+        facev(i,1) = surfs(i)/st_hydr%surf_area(i)
+      end if
     end do
     !$omp end do
 
@@ -319,6 +325,8 @@ module calc_output
     end do
     !$omp end do
     !$omp end parallel
+
+    deallocate(surfs, surfr)
 
   end subroutine calc_outvelc
 
@@ -427,7 +435,6 @@ module calc_output
   ! calc_sufr_off -- Calculate surface runoff
   !*********************************************************************************************
     ! -- modules
-    use calc_function, only: func_surfterm
     use allocate_output, only: surf_sumtime, roff_surf
     ! -- inout
 

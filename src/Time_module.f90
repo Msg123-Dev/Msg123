@@ -2152,10 +2152,8 @@ module time_module
 
     if (step_val < DZERO) then
       out_flag = .false.
-    else if (st_sim%sim_type == 1 .and. step_flag > 0) then
-      out_flag = .true.
     else if (st_sim%sim_type == 1 .and. st_ctrl%outstep_type == 0) then
-      out_flag = .false.
+      out_flag = step_flag > 0
     else if (st_sim%sim_type == 1 .and. (step_unit == "MON" .or. step_unit == "YEA")) then
       ! -- Convert unit (unit)
         call conv_unit(st_mpi%rank, step_unit, "output time", unit_fact)

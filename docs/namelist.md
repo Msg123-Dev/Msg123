@@ -456,7 +456,8 @@ when `rech_dreg_type = 1`.
 capacity is rejected (Horton overland flow).
 
 - `0`: no
-- `1`: yes, with the head at the start of the step
+- `1`: yes, with the head at the start of the step. In a steady-state run this is the same as
+  `2`
 - `2`: yes, inside the nonlinear iteration
 
 `rech_hort_form` (integer, default 0): the infiltration capacity for `rech_hort_type`.
@@ -473,7 +474,8 @@ Between 0 and 1; `0` means 0.10.
 table reaches the surface (Dunne overland flow).
 
 - `0`: no
-- `1`: yes, with the head at the start of the step
+- `1`: yes, with the head at the start of the step. In a steady-state run this is the same as
+  `2`
 - `2`: yes, inside the nonlinear iteration
 
 `rech_dunn_hwid` (real, no default when `rech_dunn_type` is used): a depth, in metres.
@@ -484,6 +486,26 @@ spread of the water table depth inside a cell. Must be positive.
 Horton and Dunne rejection need `surfw_type` 1, 2 or 3. Dunne rejection cannot be used with
 `&set_geog`. Giving `rech_dreg_*`, `rech_hort_*` or `rech_dunn_hwid` without its `*_type`
 stops the run.
+
+`well_head_type` (integer, default 2): the heads that split the rate of a well between its
+screen cells.
+
+- `1`: the heads at the start of the step. The flows are fixed for the whole step. Before
+  v1.5.0 this was the only way. In a steady-state run this is the same as `2`
+- `2`: the current heads, in every iteration
+
+`well_bott_type` (integer, default 1): what happens when the head in a pumping well falls to
+the bottom of its lowest screen cell.
+
+- `0`: the head in the well can go below the bottom, and the pumping is not limited there.
+  With `well_head_type = 2` the well always takes its full rate. If the aquifer cannot give
+  that much, the heads fall far below the well, and the run can stop with
+  `Error!! Time Step is too small.`
+- `1`: the head in the well stays at the bottom, and the pumping is reduced. The log file
+  says so; see [outputs.md](outputs.md#log-file)
+
+Any other value of `well_head_type` or `well_bott_type` stops the run. For the equations, see
+[model.md](model.md#wells).
 
 ## &set_grid
 
@@ -645,7 +667,7 @@ written. The optional outputs are:
 - `rivr`: exchange with rivers
 - `lakr`: exchange with lakes
 - `sufr`: exchange through the ground surface
-- `dunr`: recharge rejected by Dunne rejection
+- `dunr`: recharge rejected by Dunne rejection, or held back by the relief of `&set_geog`
 - `horr`: recharge rejected by Horton rejection
 - `seal`: exchange with the sea
 - `well`: well rates

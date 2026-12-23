@@ -47,7 +47,7 @@ For large or long runs: [parallel.md](parallel.md) and [restart.md](restart.md).
 
 ## Version
 
-These pages follow the latest minor version of Msg123 (now v1.4). The exact version is in
+These pages follow the latest minor version of Msg123 (now v1.5). The exact version is in
 [CITATION.cff](../CITATION.cff). Where a behaviour changed in a minor version, the page says
 which one.
 

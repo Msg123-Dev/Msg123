@@ -27,7 +27,7 @@ The other outputs are written only when their name is in `out_list`:
 | `rivr` | each column | flow from the groundwater to the river | m/s |
 | `lakr` | each column | flow from the groundwater to the lake | m/s |
 | `sufr` | each column | flow from the groundwater to the ground surface | m/s |
-| `dunr` | each column | recharge rejected by Dunne rejection | m/s |
+| `dunr` | each column | recharge rejected by Dunne rejection, or held back by the relief (geography) | m/s |
 | `horr` | each column | recharge rejected by Horton rejection | m/s |
 | `seal` | each cell | flow from the sea into the groundwater | m³ |
 | `well` | each cell | flow from the wells into the groundwater | m³ |
@@ -56,7 +56,8 @@ column is saturated up to the top cell, the water table is the head of the top c
 the given recharge enters the ground.
 
 - A positive value is recharge that did not enter: rejected by Horton or Dunne rejection, or
-  reduced while water stands on the ground surface
+  held back by the relief (geography); see
+  [model.md](model.md#recharge-precipitation-and-evapotranspiration)
 - A negative value is negative recharge (evapotranspiration) that was not taken, because it
   was reduced
 
@@ -131,6 +132,20 @@ Written only at the end (the time step is not cut): srat.
   [numerics.md](numerics.md#preconditioners)
 - a warning for each step accepted without convergence (`noconv_type = 1`):
   `Warning!! Non-converged step accepted at time <time>`
+- with `well_bott_type = 1`, two warnings when pumping is reduced because the head in a well
+  reached the well bottom. The first is written once, at the first step with a reduction. The
+  second is written at the end:
+
+  ```
+  Warning!! Pumping is reduced from time  1.00000E-03 (YEA) because the head in 999 well(s) reached the well bottom.
+  Warning!! The total reduction of pumping over the run is  1.13075E+09 (m3). The maximum number of reduced wells in one time step is 1007.
+  ```
+
+  In a steady-state run the second one gives a rate:
+
+  ```
+  Warning!! The total reduction of pumping is  2.69193E-06 (m3/s) in 1 well(s).
+  ```
 - at the end of a successful run:
 
   ```

@@ -22,6 +22,8 @@ module time_module
   implicit none
   private
   public :: enter_gpu_data, update_tstep, check_outstep, get_rest_delt, set_valexc
+  integer(I4), public :: cut_num = 0
+  real(DP), public :: cut_rate = DZERO
 
   ! -- local
   integer(I4) :: timestep_num, boundstep
@@ -71,7 +73,6 @@ module time_module
   !*********************************************************************************************
     ! -- module
     use utility_module, only: write_err_stop
-    use assign_calc, only: geog_num
 #ifdef ICI
     use ici_module, only: get_var
 #endif
@@ -84,10 +85,11 @@ module time_module
     !$acc exit data delete(st_forc%calc_rech, st_forc%dunn_rati, st_forc%hort_fcap,&
     !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
     !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
-    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
-    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
-    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
-    !$acc   st_hydr%rech_area) if(gpu_run)
+    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%read_well,&
+    !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
+    !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
+    !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -129,7 +131,7 @@ module time_module
     st_time%delt_inv = DONE/st_time%delt
 
     if (st_time%conv_flag .or. timestep_num == 0) then
-      if (st_bcnd%well_num /= 0) then
+      if (st_bcnd%well_num /= 0 .and. st_schm%well_head_type == 1) then
         ! -- Set virtual well head (vwell_head)
           call set_vwell_head(st_sol)
       end if
@@ -140,7 +142,7 @@ module time_module
           st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)
         end do
         !$omp end parallel do
-        if (geog_num /= 0) then
+        if (st_schm%rech_geog_type == 1) then
           ! -- Change the recharge volume
             call change_recharge(st_sol)
         end if
@@ -153,10 +155,11 @@ module time_module
     !$acc enter data copyin(st_forc%calc_rech, st_forc%dunn_rati, st_forc%hort_fcap,&
     !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
     !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
-    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
-    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
-    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
-    !$acc   st_hydr%rech_area) if(gpu_run)
+    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%read_well,&
+    !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
+    !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
+    !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
@@ -475,7 +478,7 @@ module time_module
         deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
                    st_bcnd%well_index, st_bcnd%well_conn)
         if (st_bcnd%well_num /= 0) then
-          deallocate(st_hydr%abyd_well)
+          deallocate(st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well)
         end if
       end if
     end if
@@ -1691,49 +1694,23 @@ module time_module
   ! change_recharge -- Change the recharge volume
   !*********************************************************************************************
     ! -- modules
-
+    use calc_function, only: calc_rech_geog
     ! -- inout
 
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, s
-    real(DP) :: norm_elev
-    real(DP), allocatable :: water_dep(:), rech_rati(:)
+    real(DP) :: rech_rati
     !-------------------------------------------------------------------------------------------
-    allocate(water_dep(ncals), rech_rati(st_bcnd%rech_num))
-    !$omp parallel
-    !$omp do private(i)
-    do i = 1, ncals
-      water_dep(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
+    !$omp parallel do private(i, s, rech_rati)
     do i = 1, st_bcnd%rech_num
-      rech_rati(i) = DONE
-    end do
-    !$omp end do
-
-    !$omp do private(i, s, norm_elev)
-    do i = 1, st_bcnd%rech_num
-      s = st_bcnd%rech2cals(i)
-      water_dep(s) = st_sol%head_new(s) - st_hydr%surf_bott(s)
-      if (st_forc%read_rech(i) < SZERO .or. water_dep(s) < DZERO) then
-        rech_rati(i) = DONE
-      else if (water_dep(s) < st_hydr%surf_reli(s) .and. st_hydr%surf_reli(s) /= DZERO) then
-        norm_elev = water_dep(s)/st_hydr%surf_reli(s)
-        rech_rati(i) = norm_elev**st_hydr%surf_parm(s)
-        rech_rati(i) = DONE - rech_rati(i)
-      else if (water_dep(s) >= st_hydr%surf_reli(s) .and. st_hydr%surf_reli(s) /= DZERO) then
-        rech_rati(i) = DZERO
-      else
-        rech_rati(i) = DONE
+      s = st_bcnd%rech2cals(i) ; rech_rati = DONE
+      if (st_forc%read_rech(i) >= SZERO) then
+        call calc_rech_geog(s, st_sol%head_new(s), rech_rati)
       end if
-      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*rech_rati(i)
+      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*rech_rati
     end do
-    !$omp end do
-    !$omp end parallel
-
-    deallocate(water_dep, rech_rati)
+    !$omp end parallel do
 
   end subroutine change_recharge
 
@@ -1824,6 +1801,7 @@ module time_module
     integer(I4) :: i, j, k
     real(DP) :: tot_cond
     real(DP), allocatable :: temp_whead(:)
+    logical :: bott_flag
     !-------------------------------------------------------------------------------------------
     allocate(temp_whead(st_bcnd%well_num))
     !$omp parallel do private(i)
@@ -1832,6 +1810,7 @@ module time_module
     end do
     !$omp end parallel do
 
+    cut_num = 0 ; cut_rate = DZERO
     do i = 1, st_bcnd%well_num
       tot_cond = DZERO
       do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
@@ -1839,14 +1818,23 @@ module time_module
         tot_cond = tot_cond + st_sol%rel_perm(j)*st_hydr%abyd_well(k)
       end do
       if (tot_cond /= DZERO) then
-        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond
+        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond ; bott_flag = .false.
+        if (st_schm%well_bott_type == 1 .and. st_forc%read_well(i) < DZERO .and.&
+            whead_new(i) < st_forc%well_bott(i)) then
+          bott_flag = .true. ; whead_new(i) = st_forc%well_bott(i)
+          cut_num = cut_num + 1 ; cut_rate = cut_rate - st_forc%read_well(i)
+        end if
 
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
-          if (whead_new(i) > st_forc%well_bott(i) .or.&
+          if (st_forc%read_well(i) > DZERO .or. whead_new(i) > st_forc%well_bott(i) .or.&
               st_sol%head_new(j) > st_forc%well_bott(i)) then
             st_forc%calc_well(j) = st_forc%calc_well(j) + st_sol%rel_perm(j)*&
                                    st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
+            if (bott_flag) then
+              cut_rate = cut_rate + st_sol%rel_perm(j)*st_hydr%abyd_well(k)*&
+                                    (whead_new(i)-st_sol%head_new(j))
+            end if
           end if
         end do
       end if
@@ -2152,10 +2140,8 @@ module time_module
 
     if (step_val < DZERO) then
       out_flag = .false.
-    else if (st_sim%sim_type == 1 .and. step_flag > 0) then
-      out_flag = .true.
     else if (st_sim%sim_type == 1 .and. st_ctrl%outstep_type == 0) then
-      out_flag = .false.
+      out_flag = step_flag > 0
     else if (st_sim%sim_type == 1 .and. (step_unit == "MON" .or. step_unit == "YEA")) then
       ! -- Convert unit (unit)
         call conv_unit(st_mpi%rank, step_unit, "output time", unit_fact)

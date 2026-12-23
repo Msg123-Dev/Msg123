@@ -21,6 +21,7 @@ module calc_function
   public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass, calc_vecjacf
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
+  public :: calc_rech_geog, calc_well_head, calc_well_cond
   ! -- local
   real(DP), allocatable :: stof(:), conf(:), welf(:), seaf(:)
   real(DP), allocatable :: funcvs(:)
@@ -135,7 +136,7 @@ module calc_function
       call func_rechterm(infx, recf)
 
     ! -- Function well term (wellterm)
-      call func_wellterm(welf)
+      call func_wellterm(infx, welf)
 
     if (st_sim%sim_type == -1) then
       ! -- Set surface water level from the current head (surfw_head)
@@ -282,7 +283,7 @@ module calc_function
       call func_rechterm(hnew, recm)
 
     ! -- Function well term (wellterm)
-      call func_wellterm(welm)
+      call func_wellterm(hnew, welm)
 
     if (sfla == 0) then
       ! -- Function surface term (surfterm)
@@ -465,7 +466,8 @@ module calc_function
     real(DP) :: rech_fact, sum_rfra, dist_rech, rest_rech
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
-    rej_flag = st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0
+    rej_flag = st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0 .or.&
+               st_schm%rech_geog_type == 2
     !$omp parallel do private(i, s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
     !$acc   private(s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
@@ -542,8 +544,14 @@ module calc_function
     real(DP), intent(out), optional :: gval, sval, dqval
     ! -- local
     real(DP) :: rech_val, dunn_fact, ddunn_fact, fcap, dfcap, smin_val, dsmin
+    real(DP) :: drech_val, geog_fact, dgeog_fact
     !-------------------------------------------------------------------------------------------
     rech_val = st_forc%calc_rech(rnum) ; dunn_fact = DONE ; ddunn_fact = DZERO
+    drech_val = DZERO
+    if (st_schm%rech_geog_type == 2) then
+      call calc_rech_geog(snum, head, geog_fact, dgeog_fact)
+      drech_val = rech_val*dgeog_fact ; rech_val = rech_val*geog_fact
+    end if
     if (st_schm%rech_dunn_type == 1) then
       dunn_fact = st_forc%dunn_rati(rnum)
     else if (st_schm%rech_dunn_type == 2) then
@@ -552,13 +560,15 @@ module calc_function
       ddunn_fact = -ddunn_fact
     end if
 
-    smin_val = rech_val ; dsmin = DZERO
-    if (st_schm%rech_hort_type == 1) then
+    smin_val = rech_val ; dsmin = drech_val
+    if (rech_val <= DZERO) then
+      dsmin = DZERO
+    else if (st_schm%rech_hort_type == 1) then
       call calc_rech_smin(rech_val, st_forc%hort_fcap(rnum), smin_val)
     else if (st_schm%rech_hort_type == 2) then
       call calc_hort_fcap(snum, head, fcap, dfcap)
       call calc_rech_smin(rech_val, fcap, smin_val, dsmin)
-      dsmin = dsmin*dfcap
+      dsmin = dsmin*dfcap + (smin_val-fcap*dsmin)/rech_val*drech_val
     end if
 
     qval = dunn_fact*smin_val
@@ -573,6 +583,38 @@ module calc_function
     end if
 
   end subroutine calc_rech_rej
+
+  subroutine calc_rech_geog(snum, head, area_rati, darea_rati)
+  !*********************************************************************************************
+  ! calc_rech_geog -- Calculate part of the land surface where recharge can enter
+  !*********************************************************************************************
+    ! -- modules
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: snum
+    real(DP), intent(in) :: head
+    real(DP), intent(out) :: area_rati
+    real(DP), intent(out), optional :: darea_rati
+    ! -- local
+    real(DP), parameter :: NORM_MIN = 1.00E-02_DP
+    real(DP) :: water_dep, norm_elev, drati
+    !-------------------------------------------------------------------------------------------
+    area_rati = DONE ; drati = DZERO ; water_dep = head - st_hydr%surf_bott(snum)
+    if (st_hydr%surf_reli(snum) /= DZERO .and. water_dep >= DZERO) then
+      if (water_dep < st_hydr%surf_reli(snum)) then
+        norm_elev = water_dep/st_hydr%surf_reli(snum)
+        area_rati = DONE - norm_elev**st_hydr%surf_parm(snum)
+        drati = -st_hydr%surf_parm(snum)*max(norm_elev, NORM_MIN)**&
+                (st_hydr%surf_parm(snum)-DONE)/st_hydr%surf_reli(snum)
+      else
+        area_rati = DZERO
+      end if
+    end if
+    if (present(darea_rati)) then
+      darea_rati = drati
+    end if
+
+  end subroutine calc_rech_geog
 
   subroutine calc_rech_smin(rval, fval, sval, dsval)
   !*********************************************************************************************
@@ -636,29 +678,127 @@ module calc_function
 
   end subroutine calc_hort_fcap
 
-  subroutine func_wellterm(welfunc)
+  subroutine func_wellterm(infwell, welfunc)
   !*********************************************************************************************
   ! func_wellterm -- Function well term
   !*********************************************************************************************
     ! -- modules
     ! -- inout
+    real(DP), intent(in) :: infwell(:)
     real(DP), intent(inout) :: welfunc(:)
     ! -- local
     integer(I4) :: i, j, k
-    integer(I4) :: sta_wind, end_wind, wind
+    real(DP) :: cond_sum, head_ref, head_mean, cond, head_bott, flow
+    logical :: bott_flag
     !-------------------------------------------------------------------------------------------
-    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
-    !$acc   private(j, k, sta_wind, end_wind, wind)
-    do i = 1, st_bcnd%well_num
-      sta_wind = st_bcnd%well_index(i-1) ; end_wind = st_bcnd%well_index(i)
-      do k = 1, end_wind-sta_wind
-        wind = sta_wind + k
-        j = st_bcnd%well_conn(wind)
-        welfunc(j) = st_forc%calc_well(j)
+    if (st_schm%well_head_type == 1) then
+      !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
+      !$acc   private(j, k)
+      do i = 1, st_bcnd%well_num
+        !$acc loop seq
+        do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+          j = st_bcnd%well_conn(k)
+          welfunc(j) = st_forc%calc_well(j)
+        end do
       end do
+      return
+    end if
+
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
+    !$acc   private(j, k, cond_sum, head_ref, head_mean, cond, head_bott, flow, bott_flag)
+    do i = 1, st_bcnd%well_num
+      ! -- Calculate well head (well_head)
+        call calc_well_head(i, infwell, cond_sum, head_ref, head_mean, bott_flag)
+      if (cond_sum > DZERO) then
+        !$acc loop seq
+        do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+          j = st_bcnd%well_conn(k)
+          call calc_well_cond(i, k, infwell(j), cond)
+          head_bott = infwell(j) - st_forc%well_bott(i)
+          if (st_schm%well_bott_type == 1) then
+            head_bott = max(head_bott, DZERO)
+          end if
+          if (bott_flag) then
+            flow = -cond*head_bott
+          else
+            flow = st_forc%read_well(i)*(cond/cond_sum) + cond*(head_mean-(head_bott-head_ref))
+          end if
+          !$acc atomic update
+          welfunc(j) = welfunc(j) + flow
+        end do
+      end if
     end do
 
   end subroutine func_wellterm
+
+  subroutine calc_well_head(wnum, infwell, cond_sum, head_ref, head_mean, bott_flag)
+  !*********************************************************************************************
+  ! calc_well_head -- Calculate well head above the well bottom
+  !*********************************************************************************************
+    ! -- modules
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: wnum
+    real(DP), intent(in) :: infwell(:)
+    real(DP), intent(out) :: cond_sum, head_ref, head_mean
+    logical, intent(out) :: bott_flag
+    ! -- local
+    integer(I4) :: j, k
+    real(DP) :: cond, head_bott
+    !-------------------------------------------------------------------------------------------
+    cond_sum = DZERO ; head_ref = DZERO ; head_mean = DZERO ; bott_flag = .false.
+    do k = st_bcnd%well_index(wnum-1)+1, st_bcnd%well_index(wnum)
+      j = st_bcnd%well_conn(k)
+      call calc_well_cond(wnum, k, infwell(j), cond)
+      head_bott = infwell(j) - st_forc%well_bott(wnum)
+      if (st_schm%well_bott_type == 1) then
+        head_bott = max(head_bott, DZERO)
+      end if
+      if (k == st_bcnd%well_index(wnum-1)+1) then
+        head_ref = head_bott
+      end if
+      cond_sum = cond_sum + cond ; head_mean = head_mean + cond*(head_bott-head_ref)
+    end do
+    if (cond_sum > DZERO) then
+      head_mean = head_mean/cond_sum
+      if (st_schm%well_bott_type == 1 .and. st_forc%read_well(wnum) < DZERO) then
+        bott_flag = head_ref + head_mean + st_forc%read_well(wnum)/cond_sum <= DZERO
+      end if
+    else if (st_bcnd%well_index(wnum) > st_bcnd%well_index(wnum-1)) then
+      bott_flag = st_forc%read_well(wnum) < DZERO
+    end if
+
+  end subroutine calc_well_head
+
+  subroutine calc_well_cond(wnum, wind, head, cond, dcond)
+  !*********************************************************************************************
+  ! calc_well_cond -- Calculate well conductance from the wet part of the cell
+  !*********************************************************************************************
+    ! -- modules
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: wnum, wind
+    real(DP), intent(in) :: head
+    real(DP), intent(out) :: cond
+    real(DP), intent(out), optional :: dcond
+    ! -- local
+    integer(I4) :: c
+    real(DP), parameter :: WET_MIN = 1.00E-06_DP
+    real(DP) :: thick, wet_rati, wet_low
+    !-------------------------------------------------------------------------------------------
+    c = st_bcnd%well_conn(wind) ; thick = st_geom%cell_top(c) - st_geom%cell_bot(c)
+    wet_rati = (head-st_geom%cell_bot(c))/thick
+    ! the lowest cell keeps a small part so that a dry well still has a place to flow
+    wet_low = merge(WET_MIN, DZERO, wind == st_bcnd%well_index(wnum))
+    cond = st_hydr%abyd_well(wind)*min(max(wet_rati, wet_low), DONE)
+    if (present(dcond)) then
+      dcond = DZERO
+      if (wet_rati > wet_low .and. wet_rati < DONE) then
+        dcond = st_hydr%abyd_well(wind)/thick
+      end if
+    end if
+
+  end subroutine calc_well_cond
 
   subroutine func_surfterm(infsurf, inshead, rperm, surfunc, surfr)
   !*********************************************************************************************

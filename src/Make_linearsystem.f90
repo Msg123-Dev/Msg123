@@ -41,6 +41,7 @@ module make_linearsystem
     allocate(st_coef%stod(ncalc), st_coef%cond(st_mat%nreg_num), st_coef%sead(ncalc))
     allocate(st_coef%dmats(ncalc))
     allocate(st_coef%rivd(ncalc), st_coef%lakd(ncalc), st_coef%surd(ncals), st_coef%recd(ncalc))
+    allocate(st_coef%weld(ncalc))
     allocate(st_coef%deri_dcon(tot_ind), st_coef%rel_hyd(tot_ind), st_coef%deri_lucon(tot_ind))
     allocate(st_coef%deri_con1(tot_ind), st_coef%deri_con2(tot_ind))
     allocate(st_coef%over_riv(st_bcnd%rive_num), st_coef%deri_r(st_bcnd%rive_num))
@@ -127,14 +128,17 @@ module make_linearsystem
     real(DP), intent(out) :: diamat(:), lumat(:)
     ! -- local
     integer(I4) :: i, s
+    logical :: rech_flag
     !-------------------------------------------------------------------------------------------
+    rech_flag = st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
+                st_schm%rech_dunn_type == 2 .or. st_schm%rech_geog_type == 2
     !$acc update device(st_time%form_switch) if(gpu_now)
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       st_coef%dstor_dpsi(i) = DZERO ; st_coef%rivd(i) = DZERO ; st_coef%lakd(i) = DZERO
       st_coef%stod(i) = DZERO ; st_coef%sead(i) = DZERO ; st_coef%dmats(i) = DZERO
-      st_coef%recd(i) = DZERO
+      st_coef%recd(i) = DZERO ; st_coef%weld(i) = DZERO
     end do
     !$omp end parallel do
     !$omp parallel do private(i)
@@ -190,8 +194,12 @@ module make_linearsystem
                         st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea,&
                         st_coef%tran_sea)
 
-    if (st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
-        st_schm%rech_dunn_type == 2) then
+    if (st_schm%well_head_type == 2) then
+      ! -- Set well boundary dmat (wellbound)
+        call set_wellbound(offind, offrow, st_sol, st_coef%weld, lumat)
+    end if
+
+    if (rech_flag) then
       ! -- Set recharge boundary dmat (rechbound)
         call set_rechbound(offind, offrow, st_sol, st_coef%recd, lumat)
     end if
@@ -203,8 +211,7 @@ module make_linearsystem
       st_coef%dmats(s) = st_coef%surd(s) + st_coef%rivd(s) + st_coef%lakd(s)
     end do
     !$omp end do
-    if (st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
-        st_schm%rech_dunn_type == 2) then
+    if (rech_flag) then
       !$omp do private(s)
       !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do s = 1, ncals
@@ -230,7 +237,8 @@ module make_linearsystem
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
-      diamat(i) = st_coef%dmats(i) + st_coef%stod(i) + st_coef%cond(i) + st_coef%sead(i)
+      diamat(i) = st_coef%dmats(i) + st_coef%stod(i) + st_coef%cond(i) + st_coef%sead(i) +&
+                  st_coef%weld(i)
     end do
     !$omp end do
     !$omp end parallel
@@ -653,6 +661,89 @@ module make_linearsystem
 
   end subroutine set_seabound
 
+  subroutine set_wellbound(offind, offrow, st_sol, dmat_wel, lumat_wel)
+  !*********************************************************************************************
+  ! set_wellbound -- Set well boundary to dmat
+  !*********************************************************************************************
+    ! -- modules
+    use calc_function, only: calc_well_head, calc_well_cond
+    ! -- inout
+    integer(I4), intent(in) :: offind(0:), offrow(:)
+    type(sol_set), intent(in) :: st_sol
+    real(DP), intent(inout) :: dmat_wel(:), lumat_wel(:)
+    ! -- local
+    integer(I4) :: i, j, k, n, m, ind, sta_wind, end_wind, down_cell
+    real(DP) :: cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag
+    logical :: bott_flag, dry_flag
+    !-------------------------------------------------------------------------------------------
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
+    !$acc   private(j, k, n, m, ind, sta_wind, end_wind, down_cell, cond_sum, head_ref,&
+    !$acc   head_mean, cond, dcond, head_bott, delh, rati, diag, bott_flag, dry_flag)
+    do i = 1, st_bcnd%well_num
+      sta_wind = st_bcnd%well_index(i-1) + 1 ; end_wind = st_bcnd%well_index(i)
+      ! -- Calculate well head (well_head)
+        call calc_well_head(i, st_sol%head_new, cond_sum, head_ref, head_mean, bott_flag)
+      !$acc loop seq
+      do k = sta_wind, end_wind
+        st_hydr%well_rati(k) = DZERO ; st_hydr%deri_well(k) = DZERO
+        if (cond_sum > DZERO) then
+          j = st_bcnd%well_conn(k)
+          call calc_well_cond(i, k, st_sol%head_new(j), cond, dcond)
+          head_bott = st_sol%head_new(j) - st_forc%well_bott(i)
+          dry_flag = st_schm%well_bott_type == 1 .and. head_bott <= DZERO
+          if (dry_flag) then
+            head_bott = DZERO
+          end if
+          if (bott_flag) then
+            rati = DZERO ; delh = -head_bott
+          else
+            rati = cond/cond_sum
+            delh = st_forc%read_well(i)/cond_sum + (head_mean-(head_bott-head_ref))
+          end if
+          dcond = dcond*delh
+          if (st_time%form_switch /= 1 .or. delh >= DZERO) then
+            dcond = DZERO
+          end if
+          if (dry_flag) then
+            cond = DZERO
+          end if
+          diag = (dcond-cond)*(DONE-rati)
+          if (.not. bott_flag .and. (.not. dry_flag .or. st_time%form_switch == 1)) then
+            st_hydr%well_rati(k) = rati
+          end if
+          if (.not. bott_flag) then
+            st_hydr%deri_well(k) = cond - dcond
+          end if
+          !$acc atomic update
+          dmat_wel(j) = dmat_wel(j) + diag
+        end if
+      end do
+      ! put the adjacent layers in the matrix and the others together on the diagonal
+      !$acc loop seq
+      do k = sta_wind, end_wind
+        j = st_bcnd%well_conn(k) ; down_cell = st_geom%cell_down(j) ; diag = DZERO
+        !$acc loop seq
+        do n = sta_wind, end_wind
+          m = st_bcnd%well_conn(n)
+          if (down_cell == m .or. st_geom%cell_down(m) == j) then
+            !$acc loop seq
+            do ind = offind(j-1)+1, offind(j)
+              if (offrow(ind) == m) then
+                !$acc atomic update
+                lumat_wel(ind) = lumat_wel(ind) + st_hydr%well_rati(k)*st_hydr%deri_well(n)
+              end if
+            end do
+          else if (n /= k) then
+            diag = diag + st_hydr%well_rati(k)*st_hydr%deri_well(n)
+          end if
+        end do
+        !$acc atomic update
+        dmat_wel(j) = dmat_wel(j) + diag
+      end do
+    end do
+
+  end subroutine set_wellbound
+
   subroutine set_rechbound(offind, offrow, st_sol, dmat_rec, lumat_rec)
   !*********************************************************************************************
   ! set_rechbound -- Set recharge boundary to dmat
@@ -669,7 +760,8 @@ module make_linearsystem
     real(DP) :: up_dist, up_drech
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
-    rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2
+    rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2 .or.&
+               st_schm%rech_geog_type == 2
     !$omp parallel do private(i, s, c, k, j, up_cell, rech_fact, drech_fact, rech_val)&
     !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&

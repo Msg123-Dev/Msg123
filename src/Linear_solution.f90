@@ -5,7 +5,9 @@ module linear_solution
   use constval_module, only: BLOCKLEN, DZERO, DONE, DINFI, UROUND
   use types_module, only: kryl_set, amgt_set, matrix_set
   use utility_module, only: sum_block, st_mpi, write_err_stop, add_sum_block, gpu_now
-  use initial_module, only: st_ctrl
+  use initial_module, only: st_ctrl, st_schm
+  use make_cell, only: st_geom
+  use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
   use check_simulation, only: check_insol
   use calc_simulation, only: calc_l2norm2, calc_resi
@@ -205,6 +207,10 @@ module linear_solution
       call calc_resi(d_size, st_mat%crs_index(level)%offind, st_mat%crs_index(level)%offrow,&
                      st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, inx,&
                      st_mat%array_var(level)%rhs, st_kryl%resi)
+    if (level == 1 .and. st_schm%well_head_type == 2) then
+      ! -- Add well flow between separate layers (wellflow)
+        call add_wellflow(-DONE, inx, st_kryl%resi)
+    end if
 
     if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
@@ -359,6 +365,10 @@ module linear_solution
         call calc_matvec(d_size, st_mat%crs_index(level)%offind,&
                          st_mat%crs_index(level)%offrow, st_kryl%p,&
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%q)
+      if (level == 1 .and. st_schm%well_head_type == 2) then
+        ! -- Add well flow between separate layers (wellflow)
+          call add_wellflow(DONE, st_kryl%p, st_kryl%q)
+      end if
 
       !$omp parallel do private(b, n, sk2, guard_nrm1, guard_nrm2)
       !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
@@ -506,6 +516,10 @@ module linear_solution
       call calc_resi(d_size, st_mat%crs_index(level)%offind, st_mat%crs_index(level)%offrow,&
                      st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, inx,&
                      st_mat%array_var(level)%rhs, st_kryl%resi)
+    if (level == 1 .and. st_schm%well_head_type == 2) then
+      ! -- Add well flow between separate layers (wellflow)
+        call add_wellflow(-DONE, inx, st_kryl%resi)
+    end if
 
     if (st_ctrl%precon_type == 0) then
 #ifdef MPI_MSG
@@ -669,6 +683,10 @@ module linear_solution
         call calc_matvec(d_size, st_mat%crs_index(level)%offind,&
                          st_mat%crs_index(level)%offrow, st_kryl%z,&
                          st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat, st_kryl%v)
+      if (level == 1 .and. st_schm%well_head_type == 2) then
+        ! -- Add well flow between separate layers (wellflow)
+          call add_wellflow(DONE, st_kryl%z, st_kryl%v)
+      end if
 
       !$omp parallel do private(b, n, sk2, guard_nrm1, guard_nrm2)
       !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
@@ -796,6 +814,10 @@ module linear_solution
                            st_mat%crs_index(level)%offrow, st_kryl%z,&
                            st_mat%array_var(level)%dmat, st_mat%array_var(level)%lumat,&
                            st_kryl%t)
+        if (level == 1 .and. st_schm%well_head_type == 2) then
+          ! -- Add well flow between separate layers (wellflow)
+            call add_wellflow(DONE, st_kryl%z, st_kryl%t)
+        end if
 
         !$omp parallel do private(b, n, ts, tt, guard_nrm1)
         !$acc parallel loop gang vector_length(128) if(gpu_now) default(present)&
@@ -1776,5 +1798,38 @@ module linear_solution
     !$omp end parallel do
 
   end subroutine calc_matvec
+
+  subroutine add_wellflow(sign_val, invec, outvec)
+  !*********************************************************************************************
+  ! add_wellflow -- Add well flow between separate layers to matrix-vector multiplication
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    real(DP), intent(in) :: sign_val, invec(:)
+    real(DP), intent(inout) :: outvec(:)
+    ! -- local
+    integer(I4) :: i, j, k, n, m, down_cell
+    real(DP) :: temp_vec
+    !-------------------------------------------------------------------------------------------
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
+    !$acc   private(j, k, n, m, down_cell, temp_vec)
+    do i = 1, st_bcnd%well_num
+      !$acc loop seq
+      do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+        j = st_bcnd%well_conn(k) ; down_cell = st_geom%cell_down(j) ; temp_vec = DZERO
+        !$acc loop seq
+        do n = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+          m = st_bcnd%well_conn(n)
+          if (down_cell /= m .and. st_geom%cell_down(m) /= j) then
+            temp_vec = temp_vec + st_hydr%deri_well(n)*(invec(m)-invec(j))
+          end if
+        end do
+        !$acc atomic update
+        outvec(j) = outvec(j) + sign_val*st_hydr%well_rati(k)*temp_vec
+      end do
+    end do
+
+  end subroutine add_wellflow
 
 end module linear_solution

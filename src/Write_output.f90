@@ -2,14 +2,16 @@ module write_output
   ! -- modules
   use kind_module, only: I4, SP, DP
   use types_module, only: sol_set, matrix_set
-  use constval_module, only: DZERO
+  use constval_module, only: DZERO, DONE
   use utility_module, only: st_mpi, close_file, gpu_now, gpu_run
+  use initial_module, only: st_sim, st_schm
   use read_input, only: len_scal, z_base
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
   use assign_calc, only: msout_tnum
+  use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
   use check_simulation, only: lasttime_flag
   use write_module, only: write_2dbin, write_3dbin, write_header_bin
@@ -33,8 +35,7 @@ module write_output
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: SZERO
-    use initial_module, only: out_type, st_out_type, st_out_step, st_out_unit
-    use prep_calculation, only: st_time
+    use initial_module, only: out_type, st_out_type, st_out_step, st_out_unit, st_in_type
     use check_simulation, only: check_outtiming, write_flag
     use allocate_output, only: allocate_outvar, enter_gpu_outvar
     use calc_output, only: calc_cell_mas, calc_rivr_off, calc_lakr_off, calc_sufr_off
@@ -127,7 +128,7 @@ module write_output
 
     if (st_out_type%well == out_type(3)) then
       ! -- Calculate well results (well_res)
-        call calc_well_res()
+        call calc_well_res(st_sol)
     end if
 #ifdef _OPENACC
     !$acc exit data copyout(st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati)&
@@ -321,7 +322,88 @@ module write_output
 
     end if
 
+    if (st_in_type%well >= 0 .and. st_schm%well_bott_type == 1) then
+      ! -- Write reduced pumping at the well bottom in log file (well_cut)
+        call write_well_cut(st_sol)
+    end if
+
   end subroutine write_outf
+
+  subroutine write_well_cut(st_sol)
+  !*********************************************************************************************
+  ! write_well_cut -- Write reduced pumping at the well bottom in log file
+  !*********************************************************************************************
+    ! -- modules
+    use utility_module, only: log_fnum
+    use calc_function, only: calc_well_head, calc_well_cond
+    use time_module, only: cut_num, cut_rate
+#ifdef MPI_MSG
+    use mpi_utility, only: mpisum_val
+#endif
+    ! -- inout
+    type(sol_set), intent(in) :: st_sol
+    ! -- local
+    integer(I4) :: i, j, k, step_num
+    integer(I4), save :: max_num = 0
+    real(DP) :: cond_sum, head_ref, head_mean, cond
+    real(DP), save :: cut_vol = DZERO
+    logical :: bott_flag
+#ifdef MPI_MSG
+    integer(I4) :: sum_num
+    real(DP) :: sum_vol
+#endif
+    !-------------------------------------------------------------------------------------------
+    if (st_schm%well_head_type == 2) then
+      cut_num = 0 ; cut_rate = DZERO
+      do i = 1, st_bcnd%well_num
+        ! -- Calculate well head (well_head)
+          call calc_well_head(i, st_sol%head_new, cond_sum, head_ref, head_mean, bott_flag)
+        if (bott_flag) then
+          cut_num = cut_num + 1 ; cut_rate = cut_rate - st_forc%read_well(i)
+          do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+            j = st_bcnd%well_conn(k)
+            call calc_well_cond(i, k, st_sol%head_new(j), cond)
+            cut_rate = cut_rate - cond*max(st_sol%head_new(j)-st_forc%well_bott(i), DZERO)
+          end do
+        end if
+      end do
+    end if
+    cut_vol = cut_vol + cut_rate*merge(st_time%delt, DONE, st_sim%sim_type >= 0)*len_scal**3
+
+    step_num = cut_num
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Sum value for MPI (val)
+        call mpisum_val(cut_num, "reduced well number", sum_num)
+      step_num = sum_num
+    end if
+#endif
+    if (step_num > 0 .and. max_num == 0 .and. st_mpi%rank == 0) then
+      write(log_fnum,'(a,es12.5,3a,i0,a)') "Warning!! Pumping is reduced from time ",&
+                      st_time%now_time, " (", trim(st_sim%cal_unit), ") because the head in ",&
+                      step_num, " well(s) reached the well bottom."
+    end if
+    max_num = max(max_num, step_num)
+
+    if (lasttime_flag == 1 .and. max_num > 0) then
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Sum value for MPI (val)
+          call mpisum_val(cut_vol, "reduced pumping", sum_vol)
+        cut_vol = sum_vol
+      end if
+#endif
+      if (st_mpi%rank == 0 .and. st_sim%sim_type == -1) then
+        write(log_fnum,'(a,es12.5,a,i0,a)') "Warning!! The total reduction of pumping is ",&
+                                            cut_vol, " (m3/s) in ", max_num, " well(s)."
+      else if (st_mpi%rank == 0) then
+        write(log_fnum,'(a,es12.5,a,i0,a)') "Warning!! The total reduction of pumping over "//&
+              "the run is ", cut_vol, " (m3). The maximum number of reduced wells in one "//&
+              "time step is ", max_num, "."
+      end if
+    end if
+
+  end subroutine write_well_cut
 
   subroutine write_mass_header()
   !*********************************************************************************************
@@ -330,7 +412,6 @@ module write_output
     ! -- modules
     use constval_module, only: OUTFORM
     use utility_module, only: get_ilen, conv_i2s
-    use initial_module, only: st_sim
     use allocate_output, only: ms_head
     ! -- inout
 

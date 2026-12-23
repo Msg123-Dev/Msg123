@@ -2525,10 +2525,13 @@ module set_condition
     real(SP) :: cksxy
     !-------------------------------------------------------------------------------------------
     allocate(st_hydr%abyd_well(st_bcnd%well_index(wnum)))
+    allocate(st_hydr%well_rati(st_bcnd%well_index(wnum)))
+    allocate(st_hydr%deri_well(st_bcnd%well_index(wnum)))
     !$omp parallel
     !$omp do private(i)
     do i = 1, st_bcnd%well_index(wnum)
-      st_hydr%abyd_well(i) = DZERO
+      st_hydr%abyd_well(i) = DZERO ; st_hydr%well_rati(i) = DZERO
+      st_hydr%deri_well(i) = DZERO
     end do
     !$omp end do
 

@@ -22,6 +22,8 @@ module time_module
   implicit none
   private
   public :: enter_gpu_data, update_tstep, check_outstep, get_rest_delt, set_valexc
+  integer(I4), public :: cut_num = 0
+  real(DP), public :: cut_rate = DZERO
 
   ! -- local
   integer(I4) :: timestep_num, boundstep
@@ -83,10 +85,11 @@ module time_module
     !$acc exit data delete(st_forc%calc_rech, st_forc%dunn_rati, st_forc%hort_fcap,&
     !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
     !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
-    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
-    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
-    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
-    !$acc   st_hydr%rech_area) if(gpu_run)
+    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%read_well,&
+    !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
+    !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
+    !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -128,7 +131,7 @@ module time_module
     st_time%delt_inv = DONE/st_time%delt
 
     if (st_time%conv_flag .or. timestep_num == 0) then
-      if (st_bcnd%well_num /= 0) then
+      if (st_bcnd%well_num /= 0 .and. st_schm%well_head_type == 1) then
         ! -- Set virtual well head (vwell_head)
           call set_vwell_head(st_sol)
       end if
@@ -152,10 +155,11 @@ module time_module
     !$acc enter data copyin(st_forc%calc_rech, st_forc%dunn_rati, st_forc%hort_fcap,&
     !$acc   st_forc%abyd_rive, st_forc%abyd_lake, st_forc%rive_head, st_forc%rive_bott,&
     !$acc   st_forc%rive_hydk, st_forc%rive_bedt, st_forc%lake_head, st_forc%lake_bott,&
-    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%calc_well,&
-    !$acc   st_bcnd%rech2cals, st_bcnd%root_num, st_bcnd%well_index, st_bcnd%well_conn,&
-    !$acc   st_bcnd%rive2calc, st_bcnd%lake2calc, st_hydr%read_rfra, st_hydr%abyd_surf,&
-    !$acc   st_hydr%rech_area) if(gpu_run)
+    !$acc   st_forc%lake_hydk, st_forc%lake_bedt, st_forc%read_seal, st_forc%read_well,&
+    !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
+    !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
+    !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
@@ -474,7 +478,7 @@ module time_module
         deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
                    st_bcnd%well_index, st_bcnd%well_conn)
         if (st_bcnd%well_num /= 0) then
-          deallocate(st_hydr%abyd_well)
+          deallocate(st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well)
         end if
       end if
     end if
@@ -1797,6 +1801,7 @@ module time_module
     integer(I4) :: i, j, k
     real(DP) :: tot_cond
     real(DP), allocatable :: temp_whead(:)
+    logical :: bott_flag
     !-------------------------------------------------------------------------------------------
     allocate(temp_whead(st_bcnd%well_num))
     !$omp parallel do private(i)
@@ -1805,6 +1810,7 @@ module time_module
     end do
     !$omp end parallel do
 
+    cut_num = 0 ; cut_rate = DZERO
     do i = 1, st_bcnd%well_num
       tot_cond = DZERO
       do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
@@ -1812,14 +1818,23 @@ module time_module
         tot_cond = tot_cond + st_sol%rel_perm(j)*st_hydr%abyd_well(k)
       end do
       if (tot_cond /= DZERO) then
-        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond
+        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond ; bott_flag = .false.
+        if (st_schm%well_bott_type == 1 .and. st_forc%read_well(i) < DZERO .and.&
+            whead_new(i) < st_forc%well_bott(i)) then
+          bott_flag = .true. ; whead_new(i) = st_forc%well_bott(i)
+          cut_num = cut_num + 1 ; cut_rate = cut_rate - st_forc%read_well(i)
+        end if
 
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
-          if (whead_new(i) > st_forc%well_bott(i) .or.&
+          if (st_forc%read_well(i) > DZERO .or. whead_new(i) > st_forc%well_bott(i) .or.&
               st_sol%head_new(j) > st_forc%well_bott(i)) then
             st_forc%calc_well(j) = st_forc%calc_well(j) + st_sol%rel_perm(j)*&
                                    st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
+            if (bott_flag) then
+              cut_rate = cut_rate + st_sol%rel_perm(j)*st_hydr%abyd_well(k)*&
+                                    (whead_new(i)-st_sol%head_new(j))
+            end if
           end if
         end do
       end if

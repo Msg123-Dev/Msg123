@@ -130,7 +130,7 @@ module nonlinear_solution
     !$acc   st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur,&
     !$acc   st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur,&
     !$acc   st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea,&
-    !$acc   st_coef%tran_sea, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
+    !$acc   st_coef%tran_sea, st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
 #endif
     conv_fnum = st_out_fnum%conv ; eater = DHALF ; maxstep_run = 0
     head_change_flag = .false. ; floor_step_flag = .false.
@@ -605,7 +605,7 @@ module nonlinear_solution
     !$acc   st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur,&
     !$acc   st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea,&
     !$acc   st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal,&
-    !$acc   res_wgt) if(gpu_now)
+    !$acc   st_coef%weld, res_wgt) if(gpu_now)
     !$acc exit data delete(st_sol, st_coef) if(gpu_now)
     gpu_now = .false.
 #endif

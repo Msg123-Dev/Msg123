@@ -694,7 +694,7 @@ module calc_output
 
   end subroutine calc_rech_res
 
-  subroutine calc_well_res()
+  subroutine calc_well_res(st_sol)
   !*********************************************************************************************
   ! calc_well_res -- Calculate well results
   !*********************************************************************************************
@@ -702,7 +702,7 @@ module calc_output
     use calc_function, only: func_wellterm
     use allocate_output, only: res_wnum, res_well
     ! -- inout
-
+    type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i
     real(DP) :: tstep_span
@@ -720,7 +720,7 @@ module calc_output
     !$omp end parallel do
 
     ! -- Function well term (wellterm)
-      call func_wellterm(wellr)
+      call func_wellterm(st_sol%head_new, wellr)
 
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)

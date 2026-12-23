@@ -53,6 +53,8 @@ module types_module
     integer(I4) :: rech_dunn_type = 0
     integer(I4) :: rech_geog_type = 0
     integer(I4) :: rech_root_type = 0
+    integer(I4) :: well_head_type = 2
+    integer(I4) :: well_bott_type = 1
     real(DP) :: abyd_ratio = 0.00_DP
     real(DP) :: krlin_head = 2.00E-03_DP
     real(DP) :: rech_dreg_hmin = 0.00_DP
@@ -244,6 +246,7 @@ module types_module
     real(DP), allocatable :: read_init(:)
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
+    real(DP), allocatable :: well_rati(:), deri_well(:)
     real(DP), allocatable :: area_dis(:), conn_dis(:), surf_area(:), rech_area(:)
     real(DP), allocatable :: surf_net(:), rech_net(:)
     real(DP), allocatable :: sea_hydf(:), sea_dis(:), sea_abyd(:), sea_krpos(:)
@@ -328,7 +331,7 @@ module types_module
     real(DP), allocatable :: dkr_dpsi(:), dstor_dpsi(:)
     real(DP), allocatable :: temp_rhs(:)
     real(DP), allocatable :: stod(:), cond(:), sead(:), dmats(:)
-    real(DP), allocatable :: rivd(:), lakd(:), surd(:), recd(:)
+    real(DP), allocatable :: rivd(:), lakd(:), surd(:), recd(:), weld(:)
     real(DP), allocatable :: deri_dcon(:), rel_hyd(:), deri_lucon(:), deri_con1(:), deri_con2(:)
     real(DP), allocatable :: over_riv(:), deri_r(:), deri_ks_riv(:), delh_r(:)
     real(DP), allocatable :: rel_riv(:), tran_riv(:), dkr_riv(:)

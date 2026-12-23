@@ -7,7 +7,7 @@ module nonlinear_solution
   use initial_module, only: st_sim, st_ctrl
   use read_input, only: len_scal, len_scal_inv, z_base
   use check_condition, only: st_out_fnum
-  use set_cell, only: ncalc
+  use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
   use prep_calculation, only: st_time
   use calc_function, only: calc_func
@@ -67,7 +67,7 @@ module nonlinear_solution
     use make_linearsystem, only: make_matvec
     use check_simulation, only: check_abserrmax, check_residual
     use linear_solution, only: solve_linalg, in_iter
-    use time_module, only: check_outstep
+    use time_module, only: check_outstep, set_valexc
 #ifdef MPI_MSG
     use mpi_solve, only: check_mpimaxerr, bcast_convinfo
 #endif
@@ -610,6 +610,10 @@ module nonlinear_solution
     gpu_now = .false.
 #endif
 
+    if (st_sim%sim_type == -1) then
+      ! -- Set value exchange (valexc)
+        call set_valexc(ncals, st_sol%surf_head, st_sol%surf_old)
+    end if
 
   end subroutine calc_numsol
 

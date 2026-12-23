@@ -21,7 +21,7 @@ module time_module
 
   implicit none
   private
-  public :: enter_gpu_data, update_tstep, check_outstep, get_rest_delt
+  public :: enter_gpu_data, update_tstep, check_outstep, get_rest_delt, set_valexc
 
   ! -- local
   integer(I4) :: timestep_num, boundstep

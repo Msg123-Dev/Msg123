@@ -2650,6 +2650,8 @@ module set_condition
     !-------------------------------------------------------------------------------------------
     if (bf == 1) then
       hydf = hyd_c1
+    else if (hyd_c1 == DZERO .and. hyd_c2 == DZERO) then
+      hydf = DZERO
     else
       d12 = d1 + d2
       c1 = hyd_c1*d12

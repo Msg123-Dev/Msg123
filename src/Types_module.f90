@@ -51,6 +51,7 @@ module types_module
     integer(I4) :: rech_hort_type = 0
     integer(I4) :: rech_hort_form = 0
     integer(I4) :: rech_dunn_type = 0
+    integer(I4) :: rech_geog_type = 0
     integer(I4) :: rech_root_type = 0
     real(DP) :: abyd_ratio = 0.00_DP
     real(DP) :: krlin_head = 2.00E-03_DP

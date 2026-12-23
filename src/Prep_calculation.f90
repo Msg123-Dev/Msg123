@@ -4,7 +4,7 @@ module prep_calculation
   use constval_module, only: DZERO
   use types_module, only: time_set
   use utility_module, only: st_mpi
-  use initial_module, only: in_type, st_in_type, st_in_path
+  use initial_module, only: in_type, st_in_type, st_in_path, st_sim, st_schm
   use set_cell, only: ncalc
   use set_condition, only: st_hydr
 #ifdef MPI_MSG
@@ -27,7 +27,7 @@ module prep_calculation
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: SZERO
-    use initial_module, only: st_sim, st_grid, st_schm
+    use initial_module, only: st_grid
     use read_input, only: read_grid_file, len_scal_inv
     use check_condition, only: check_outf_cond
     use make_cell, only: make_cell_info
@@ -177,6 +177,7 @@ module prep_calculation
     end if
 
     if (geog_num /= 0) then
+      st_schm%rech_geog_type = merge(2, 1, st_sim%sim_type == -1)
       !$omp parallel do private(i)
       do i = 1, ncals
         st_hydr%surf_top(i) = st_hydr%surf_bott(i) + st_hydr%surf_reli(i)

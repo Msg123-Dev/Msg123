@@ -21,6 +21,7 @@ module calc_function
   public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass, calc_vecjacf
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
+  public :: calc_rech_geog
   ! -- local
   real(DP), allocatable :: stof(:), conf(:), welf(:), seaf(:)
   real(DP), allocatable :: funcvs(:)
@@ -465,7 +466,8 @@ module calc_function
     real(DP) :: rech_fact, sum_rfra, dist_rech, rest_rech
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
-    rej_flag = st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0
+    rej_flag = st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0 .or.&
+               st_schm%rech_geog_type == 2
     !$omp parallel do private(i, s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
     !$acc   private(s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
@@ -542,8 +544,14 @@ module calc_function
     real(DP), intent(out), optional :: gval, sval, dqval
     ! -- local
     real(DP) :: rech_val, dunn_fact, ddunn_fact, fcap, dfcap, smin_val, dsmin
+    real(DP) :: drech_val, geog_fact, dgeog_fact
     !-------------------------------------------------------------------------------------------
     rech_val = st_forc%calc_rech(rnum) ; dunn_fact = DONE ; ddunn_fact = DZERO
+    drech_val = DZERO
+    if (st_schm%rech_geog_type == 2) then
+      call calc_rech_geog(snum, head, geog_fact, dgeog_fact)
+      drech_val = rech_val*dgeog_fact ; rech_val = rech_val*geog_fact
+    end if
     if (st_schm%rech_dunn_type == 1) then
       dunn_fact = st_forc%dunn_rati(rnum)
     else if (st_schm%rech_dunn_type == 2) then
@@ -552,13 +560,15 @@ module calc_function
       ddunn_fact = -ddunn_fact
     end if
 
-    smin_val = rech_val ; dsmin = DZERO
-    if (st_schm%rech_hort_type == 1) then
+    smin_val = rech_val ; dsmin = drech_val
+    if (rech_val <= DZERO) then
+      dsmin = DZERO
+    else if (st_schm%rech_hort_type == 1) then
       call calc_rech_smin(rech_val, st_forc%hort_fcap(rnum), smin_val)
     else if (st_schm%rech_hort_type == 2) then
       call calc_hort_fcap(snum, head, fcap, dfcap)
       call calc_rech_smin(rech_val, fcap, smin_val, dsmin)
-      dsmin = dsmin*dfcap
+      dsmin = dsmin*dfcap + (smin_val-fcap*dsmin)/rech_val*drech_val
     end if
 
     qval = dunn_fact*smin_val
@@ -573,6 +583,38 @@ module calc_function
     end if
 
   end subroutine calc_rech_rej
+
+  subroutine calc_rech_geog(snum, head, area_rati, darea_rati)
+  !*********************************************************************************************
+  ! calc_rech_geog -- Calculate part of the land surface where recharge can enter
+  !*********************************************************************************************
+    ! -- modules
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: snum
+    real(DP), intent(in) :: head
+    real(DP), intent(out) :: area_rati
+    real(DP), intent(out), optional :: darea_rati
+    ! -- local
+    real(DP), parameter :: NORM_MIN = 1.00E-02_DP
+    real(DP) :: water_dep, norm_elev, drati
+    !-------------------------------------------------------------------------------------------
+    area_rati = DONE ; drati = DZERO ; water_dep = head - st_hydr%surf_bott(snum)
+    if (st_hydr%surf_reli(snum) /= DZERO .and. water_dep >= DZERO) then
+      if (water_dep < st_hydr%surf_reli(snum)) then
+        norm_elev = water_dep/st_hydr%surf_reli(snum)
+        area_rati = DONE - norm_elev**st_hydr%surf_parm(snum)
+        drati = -st_hydr%surf_parm(snum)*max(norm_elev, NORM_MIN)**&
+                (st_hydr%surf_parm(snum)-DONE)/st_hydr%surf_reli(snum)
+      else
+        area_rati = DZERO
+      end if
+    end if
+    if (present(darea_rati)) then
+      darea_rati = drati
+    end if
+
+  end subroutine calc_rech_geog
 
   subroutine calc_rech_smin(rval, fval, sval, dsval)
   !*********************************************************************************************

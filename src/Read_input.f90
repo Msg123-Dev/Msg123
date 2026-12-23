@@ -760,6 +760,15 @@ module read_input
     if (st_schm%rech_hort_type /= 0 .and. st_schm%rech_hort_rwid == DZERO) then
       st_schm%rech_hort_rwid = 0.10_DP
     end if
+    ! a steady state has no step start
+    if (st_sim%sim_type == -1) then
+      if (st_schm%rech_hort_type == 1) then
+        st_schm%rech_hort_type = 2
+      end if
+      if (st_schm%rech_dunn_type == 1) then
+        st_schm%rech_dunn_type = 2
+      end if
+    end if
 
   end subroutine read_schm_list
 

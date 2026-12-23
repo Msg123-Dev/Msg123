@@ -71,7 +71,6 @@ module time_module
   !*********************************************************************************************
     ! -- module
     use utility_module, only: write_err_stop
-    use assign_calc, only: geog_num
 #ifdef ICI
     use ici_module, only: get_var
 #endif
@@ -140,7 +139,7 @@ module time_module
           st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)
         end do
         !$omp end parallel do
-        if (geog_num /= 0) then
+        if (st_schm%rech_geog_type == 1) then
           ! -- Change the recharge volume
             call change_recharge(st_sol)
         end if
@@ -1691,49 +1690,23 @@ module time_module
   ! change_recharge -- Change the recharge volume
   !*********************************************************************************************
     ! -- modules
-
+    use calc_function, only: calc_rech_geog
     ! -- inout
 
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, s
-    real(DP) :: norm_elev
-    real(DP), allocatable :: water_dep(:), rech_rati(:)
+    real(DP) :: rech_rati
     !-------------------------------------------------------------------------------------------
-    allocate(water_dep(ncals), rech_rati(st_bcnd%rech_num))
-    !$omp parallel
-    !$omp do private(i)
-    do i = 1, ncals
-      water_dep(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
+    !$omp parallel do private(i, s, rech_rati)
     do i = 1, st_bcnd%rech_num
-      rech_rati(i) = DONE
-    end do
-    !$omp end do
-
-    !$omp do private(i, s, norm_elev)
-    do i = 1, st_bcnd%rech_num
-      s = st_bcnd%rech2cals(i)
-      water_dep(s) = st_sol%head_new(s) - st_hydr%surf_bott(s)
-      if (st_forc%read_rech(i) < SZERO .or. water_dep(s) < DZERO) then
-        rech_rati(i) = DONE
-      else if (water_dep(s) < st_hydr%surf_reli(s) .and. st_hydr%surf_reli(s) /= DZERO) then
-        norm_elev = water_dep(s)/st_hydr%surf_reli(s)
-        rech_rati(i) = norm_elev**st_hydr%surf_parm(s)
-        rech_rati(i) = DONE - rech_rati(i)
-      else if (water_dep(s) >= st_hydr%surf_reli(s) .and. st_hydr%surf_reli(s) /= DZERO) then
-        rech_rati(i) = DZERO
-      else
-        rech_rati(i) = DONE
+      s = st_bcnd%rech2cals(i) ; rech_rati = DONE
+      if (st_forc%read_rech(i) >= SZERO) then
+        call calc_rech_geog(s, st_sol%head_new(s), rech_rati)
       end if
-      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*rech_rati(i)
+      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*rech_rati
     end do
-    !$omp end do
-    !$omp end parallel
-
-    deallocate(water_dep, rech_rati)
+    !$omp end parallel do
 
   end subroutine change_recharge
 

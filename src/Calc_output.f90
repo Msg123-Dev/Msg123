@@ -10,7 +10,7 @@ module calc_output
   use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
-  use calc_function, only: calc_rech_rej, func_surfterm
+  use calc_function, only: calc_rech_rej, calc_rech_geog, func_surfterm
   use allocate_output, only: st_msloc
 
   implicit none
@@ -482,7 +482,7 @@ module calc_output
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, s
-    real(DP) :: rech_val, dunn_fact
+    real(DP) :: rech_val, dunn_fact, geog_fact
     real(DP), allocatable :: dunns(:), temp_dunn(:)
     !-------------------------------------------------------------------------------------------
     allocate(dunns(st_bcnd%rech_num), temp_dunn(st_bcnd%rech_num))
@@ -496,9 +496,9 @@ module calc_output
     end do
     !$omp end do
 
-    !$omp do private(i, s, rech_val, dunn_fact)
+    !$omp do private(i, s, rech_val, dunn_fact, geog_fact)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
-    !$acc   private(s, rech_val, dunn_fact)
+    !$acc   private(s, rech_val, dunn_fact, geog_fact)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_dunn_type /= 0) then
@@ -508,7 +508,11 @@ module calc_output
         end if
       else if (st_hydr%rech_area(s) > DZERO) then
         if (geog_num /= 0) then
-          dunns(i) = st_forc%read_rech(i) - st_forc%calc_rech(i)/st_hydr%rech_area(s)
+          geog_fact = DONE
+          if (st_schm%rech_geog_type == 2 .and. st_forc%calc_rech(i) > DZERO) then
+            call calc_rech_geog(s, st_sol%head_new(s), geog_fact)
+          end if
+          dunns(i) = st_forc%read_rech(i) - st_forc%calc_rech(i)*geog_fact/st_hydr%rech_area(s)
         end if
       else
         dunns(i) = st_forc%read_rech(i)
@@ -541,7 +545,7 @@ module calc_output
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, s
-    real(DP) :: rech_val, dunn_fact, smin_val
+    real(DP) :: rech_val, dunn_fact, smin_val, geog_fact
     real(DP), allocatable :: horts(:), temp_hort(:)
     !-------------------------------------------------------------------------------------------
     allocate(horts(st_bcnd%rech_num), temp_hort(st_bcnd%rech_num))
@@ -555,15 +559,19 @@ module calc_output
     end do
     !$omp end do
 
-    !$omp do private(i, s, rech_val, dunn_fact, smin_val)
+    !$omp do private(i, s, rech_val, dunn_fact, smin_val, geog_fact)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
-    !$acc   private(s, rech_val, dunn_fact, smin_val)
+    !$acc   private(s, rech_val, dunn_fact, smin_val, geog_fact)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_hort_type /= 0 .and. st_forc%calc_rech(i) > DZERO .and.&
           st_hydr%rech_area(s) > DZERO) then
         call calc_rech_rej(i, s, st_sol%head_new(s), rech_val, gval=dunn_fact, sval=smin_val)
-        horts(i) = dunn_fact*(st_forc%calc_rech(i)-smin_val)/st_hydr%rech_area(s)
+        geog_fact = DONE
+        if (st_schm%rech_geog_type == 2) then
+          call calc_rech_geog(s, st_sol%head_new(s), geog_fact)
+        end if
+        horts(i) = dunn_fact*(st_forc%calc_rech(i)*geog_fact-smin_val)/st_hydr%rech_area(s)
       end if
     end do
     !$omp end do

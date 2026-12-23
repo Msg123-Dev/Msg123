@@ -127,7 +127,10 @@ module make_linearsystem
     real(DP), intent(out) :: diamat(:), lumat(:)
     ! -- local
     integer(I4) :: i, s
+    logical :: rech_flag
     !-------------------------------------------------------------------------------------------
+    rech_flag = st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
+                st_schm%rech_dunn_type == 2 .or. st_schm%rech_geog_type == 2
     !$acc update device(st_time%form_switch) if(gpu_now)
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
@@ -190,8 +193,7 @@ module make_linearsystem
                         st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea,&
                         st_coef%tran_sea)
 
-    if (st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
-        st_schm%rech_dunn_type == 2) then
+    if (rech_flag) then
       ! -- Set recharge boundary dmat (rechbound)
         call set_rechbound(offind, offrow, st_sol, st_coef%recd, lumat)
     end if
@@ -203,8 +205,7 @@ module make_linearsystem
       st_coef%dmats(s) = st_coef%surd(s) + st_coef%rivd(s) + st_coef%lakd(s)
     end do
     !$omp end do
-    if (st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
-        st_schm%rech_dunn_type == 2) then
+    if (rech_flag) then
       !$omp do private(s)
       !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do s = 1, ncals
@@ -669,7 +670,8 @@ module make_linearsystem
     real(DP) :: up_dist, up_drech
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
-    rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2
+    rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2 .or.&
+               st_schm%rech_geog_type == 2
     !$omp parallel do private(i, s, c, k, j, up_cell, rech_fact, drech_fact, rech_val)&
     !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&

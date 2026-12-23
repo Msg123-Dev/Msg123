@@ -26,7 +26,8 @@ a cell inside each cell. This page gives the equations. The settings that change
     (`stor_avg_type = 1`)
 - There is no surface water flow, and no volume of surface water is kept. Rivers and lakes
   have given water levels. The water level on the ground surface is set from the heads
-- Wells have given rates
+- Wells have given rates. A pumping well can take less when the head in it falls to the
+  bottom of the well
 
 ## Governing equation
 
@@ -149,9 +150,12 @@ All terms are taken at $t^{n+1}$, except where this page says otherwise. Each fl
 
 In a run with time steps, a forcing is constant over each block of its time series, and the
 time steps end at the ends of the blocks. Some values are fixed for a whole step, from the
-heads at the start of the step: the water level on the ground surface, the split of each
-well rate between its cells, and the recharge rejection with `rech_hort_type = 1` or
-`rech_dunn_type = 1`.
+heads at the start of the step: the water level on the ground surface, the part of the
+recharge held back by the relief (geography), the split of each well rate between its cells
+with `well_head_type = 1`, and the recharge rejection with `rech_hort_type = 1` or
+`rech_dunn_type = 1`. In a steady-state run, all of these come from the current heads. Before
+v1.5.0, all but the water level came from the initial heads there, so the answer could depend
+on the initial heads.
 
 ## Surface water
 
@@ -219,13 +223,18 @@ rivers and lakes.
 Positive recharge enters the top cell. It can be reduced:
 
 $$
-Q^{rech} = g_D \cdot \mathrm{smin}\left( R \, A_r,\ F \right)
+Q^{rech} = g_D \cdot \mathrm{smin}\left( g_G \, R \, A_r,\ F \right)
 $$
 
+- Geography (`&set_geog`): $g_G = 1 - r(h)$, where $r$ is the function of
+  [Surface water](#surface-water) and $h$ is the head of the top cell. Recharge does not
+  enter the part of the cell where the ground is below $h$. $g_G = 1$ when $h \le z_b$, when
+  the relief is 0, and without geography. $h$ is the head at the start of the step, or the
+  current head in a steady-state run
 - Horton (`rech_hort_type`): $F$ is the infiltration capacity. With `rech_hort_form = 0`,
   $F = K_z A_r \max\left( 1, (z_s - h)/d_{top} \right)$, where the maximum is smoothed over
   ±10 % of $d_{top}$. With `rech_hort_form = 1`, $F = K_z A_r$. Without Horton,
-  $\mathrm{smin}$ returns $R \, A_r$
+  $\mathrm{smin}$ returns $g_G \, R \, A_r$
 - $\mathrm{smin}(a, F)$ is a smoothed minimum. It is $F$ when $F/a \le 1 - w$, $a$ when
   $F/a \ge 1 + w$, and a quadratic blend between, with $w$ = `rech_hort_rwid`
 - Dunne (`rech_dunn_type`): $g_D = 1 - (1 - x^2)^2$, with
@@ -234,7 +243,8 @@ $$
   is rejected when it reaches the top. Without Dunne, $g_D = 1$
 
 With `rech_hort_type = 1` or `rech_dunn_type = 1`, $F$ or $g_D$ comes from the heads at the
-start of the step. With `2`, it comes from the current heads.
+start of the step. With `2`, it comes from the current heads. In a steady-state run, `1` is
+the same as `2`.
 
 Negative recharge (evapotranspiration) is taken out:
 
@@ -313,22 +323,49 @@ $$
 T_j = \sqrt{K_{x,j} K_{y,j}} \; \Delta z_j
 $$
 
-where $\Delta z_j$ is the thickness of the cell. At the start of each step, Msg123 finds a
-common head $H_w$ in the well:
+where $\Delta z_j$ is the thickness of the cell. The flow of each cell follows from a common
+head $H_w$ in the well. The bottom of the well, $z_w$, is the bottom of the lowest screen
+cell.
+
+With `well_head_type = 2` (the default), the flows come from the current heads and are set
+again in every iteration. Each conductance is reduced to the wet part of the cell:
 
 $$
-H_w = \frac{\sum_j k_{r,j} T_j h_j}{\sum_j k_{r,j} T_j} + \frac{Q_w}{\sum_j k_{r,j} T_j}
+w_j = \min\left( \max\left( \frac{h_j - z_j}{\Delta z_j}, 0 \right), 1 \right), \qquad
+c_j = w_j T_j
 $$
 
-and gives each screen cell the flow
+where $z_j$ is the bottom of cell $j$. In the lowest screen cell only, $w_j$ is never less
+than $10^{-6}$. Then
 
 $$
+H_w = \frac{\sum_j c_j h'_j + Q_w}{\sum_j c_j}, \qquad
+Q_j^{well} = c_j \left( H_w - h'_j \right)
+$$
+
+- `well_bott_type = 1` (the default): $h'_j = \max(h_j, z_w)$. When a pumping well
+  ($Q_w < 0$) would have $H_w$ below $z_w$, $H_w$ is set to $z_w$. The well then takes less
+  than its rate
+- `well_bott_type = 0`: $h'_j = h_j$, and $H_w$ has no lower limit. The flows always add up
+  to $Q_w$
+
+With `well_head_type = 1`, the heads and the relative permeabilities at the start of the step
+are used, and the flows are fixed for the whole step:
+
+$$
+H_w = \frac{\sum_j k_{r,j} T_j h_j + Q_w}{\sum_j k_{r,j} T_j}, \qquad
 Q_j^{well} = k_{r,j} T_j \left( H_w - h_j \right)
 $$
 
-These flows add up to $Q_w$. A cell gets no flow when both $H_w$ and $h_j$ are at or below
-the bottom of the well, so a well that runs dry takes less than its rate. The flows are
-fixed for the whole step.
+- With `well_bott_type = 1`, $H_w$ is set to $z_w$ when a pumping well would have it below
+  $z_w$
+- In a pumping well, a cell has no flow when both $H_w$ and $h_j$ are at or below $z_w$. So a
+  well can take less than its rate with `well_bott_type = 0` too. The log file does not report
+  that case
+- When the well puts water in ($Q_w > 0$), the whole rate enters
+
+In a steady-state run, `well_head_type = 1` is the same as `2`. A well with the rate 0 still
+lets water flow between its screen cells.
 
 ## Sea boundary
 

@@ -4,7 +4,7 @@ module open_file
   use constval_module, only: CHALEN, TIMELEN, HOURSEC, SZERO, DZERO, DONE, SINFI
   use utility_module, only: st_mpi, open_new_rtxt, open_new_rbin, open_new_wtxt, close_file
   use utility_module, only: write_logf, write_err_stop, conv_unit
-  use initial_module, only: in_type, st_sim, st_grid, st_step_flag
+  use initial_module, only: in_type, st_sim, st_grid, st_step_flag, st_init
   use read_module, only: skip_file, skip_file_int, read_totn_line
 #ifdef MPI_MSG
   use mpi_utility, only: bcast_val, bcast_file, bcast_extr_set
@@ -473,7 +473,6 @@ module open_file
   ! open_in_initf -- Open input initial file
   !*********************************************************************************************
     ! -- modules
-    use initial_module, only: st_init
 #ifdef MPI_MSG
     use mpi_read, only: set_real8_fview
 #endif
@@ -913,7 +912,7 @@ module open_file
     integer(I4) :: temp_view
     integer(I4) :: intwe_fnum, intwe_type
     integer(I4), allocatable :: txt_well_type(:), bin_well_type(:)
-    real(DP) :: intwe_step, intwe_end
+    real(DP) :: intwe_step, intwe_end, rest_time
     character(CHALEN) :: intwep
     character(:), allocatable :: vname, err_mes
     logical, allocatable :: txt_well_mask(:), bin_well_mask(:)
@@ -1020,6 +1019,13 @@ module open_file
 
     st_well%totn = st_grid%nxyz
 
+    rest_time = st_init%rest_time
+    if (all([well_type, st_intwe%type] /= in_type(5)) .and.&
+        all([well_type, st_intwe%type] /= in_type(6))) then
+      ! wells of point and 2D files keep their cells, so they are read from the first block
+      st_init%rest_time = -DONE
+    end if
+
     if (st_well%multi /= SINFI) then
       if (well_type == in_type(7)) then
 #ifdef MPI_MSG
@@ -1080,6 +1086,8 @@ module open_file
 #endif
       end if
     end if
+
+    st_init%rest_time = rest_time
 
     ! -- Check the unused time series (steady_etime)
       call check_steady_etime(st_well%etime, vname)

@@ -384,6 +384,8 @@ taken.
 - `0`: at the top of the cell
 - `1`: at the centre of the cell
 
+Give it the same value as `stor_avg_type`; see there.
+
 `stor_type` (integer, default 1): the water storage of an unsaturated cell.
 
 - `0`: water content only
@@ -393,6 +395,19 @@ taken.
 
 - `0`: with the head at the top of the cell
 - `1`: averaged over the thickness of the cell
+
+Give `krpos_type` and `stor_avg_type` the same value:
+
+- Both `0`: the storage and the relative permeability are both taken at the top of the cell
+- Both `1`: the storage is averaged over the thickness of the cell, and the relative
+  permeability is taken at the centre
+
+If only one of them is `1`, the amount of water in a cell and how easily it flows are taken
+at different heights. Above all, avoid `krpos_type = 0` with `stor_avg_type = 1`. There, when
+the head falls below the top of a cell, the relative permeability drops towards 0 even if
+much water is left in the cell. The water then drains too slowly and stays in the upper
+layers. The thicker the cells, the larger the effect. The run does not stop, and the log
+file does not report it.
 
 `krlin_head` (real, default 2.0E-03): the width, in metres of pressure head, of a window
 below saturation in which the relative permeability is bridged linearly to 1. `0` switches

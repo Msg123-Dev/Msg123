@@ -95,6 +95,9 @@ taken:
 - Relative permeability, `krpos_type = 0`: at the top of the cell
 - Relative permeability, `krpos_type = 1`: at the centre of the cell
 
+Give `stor_avg_type` and `krpos_type` the same value, so that the storage and the relative
+permeability fit together; see [namelist.md](namelist.md#set_scheme).
+
 ## Spatial discretization
 
 The grid has $n_x \times n_y \times n_z$ cells. Layer $k = 1$ is at the top. The corner

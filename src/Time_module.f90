@@ -75,7 +75,7 @@ module time_module
     ! -- module
     use utility_module, only: write_err_stop
 #ifdef ICI
-    use ici_module, only: get_var
+    use ici_module, only: set_exchet, get_var
 #endif
     ! -- inout
 
@@ -98,6 +98,10 @@ module time_module
     if (st_time%conv_flag .and. st_sim%sim_type == 1) then
       ! -- Set next end time (nextet)
         call set_nextet()
+#ifdef ICI
+      ! -- Set next exchange time (exchet)
+        call set_exchet()
+#endif
       ! -- Set delta time (delt)
         call set_delt()
 
@@ -1197,20 +1201,22 @@ module time_module
     root_stepflag = 0
 
     if (st_step_flag%rech == 1) then
-      allocate(st_bcnd%rech_cflag(ncals), st_forc%read_rech(ncals))
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        st_bcnd%rech_cflag(i) = 0
-        st_forc%read_rech(i) = SNOVAL
-      end do
-      !$omp end parallel do
-      ! -- Assign recharge value
-        call assign_surfbv(st_in_type%rech, st_intre%type, st_rech, st_bcnd%rech_num,&
-                           st_bcnd%rech_cflag, st_forc%read_rech)
-      ! -- Check input nan (input_nan)
-        call check_input_nan(st_forc%read_rech, "recharge", st_time%now_time)
+      if (st_in_type%rech >= 0) then
+        allocate(st_bcnd%rech_cflag(ncals), st_forc%read_rech(ncals))
+        !$omp parallel do private(i)
+        do i = 1, ncals
+          st_bcnd%rech_cflag(i) = 0
+          st_forc%read_rech(i) = SNOVAL
+        end do
+        !$omp end parallel do
+        ! -- Assign recharge value
+          call assign_surfbv(st_in_type%rech, st_intre%type, st_rech, st_bcnd%rech_num,&
+                             st_bcnd%rech_cflag, st_forc%read_rech)
+        ! -- Check input nan (input_nan)
+          call check_input_nan(st_forc%read_rech, "recharge", st_time%now_time)
 
-      call conv_rech2calc(st_bcnd%rech_num)
+        call conv_rech2calc(st_bcnd%rech_num)
+      end if
 
       st_step_flag%rech = 0 ; root_stepflag = root_stepflag + 1
     end if

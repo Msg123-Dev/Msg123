@@ -1,55 +1,57 @@
 module ici_module
   ! -- modules
   use kind_module, only: I4, SP, DP
-  use constval_module, only: DZERO
-  use utility_module, only: st_mpi
-  use initial_module, only: out_type, st_grid, st_out_type
+  use constval_module, only: DZERO, DNOVAL, CHALEN
+  use utility_module, only: st_mpi, write_err_stop
+  use types_module, only: sol_set
+  use initial_module, only: out_type, st_sim, st_grid, st_step_flag, st_out_type, st_init
+  use initial_module, only: st_rech, st_riwd
   use read_input, only: len_scal, len_scal_inv, z_base
-  use set_cell, only: get_calc_grid, ncalc, ncals
+  use set_cell, only: get_calc_grid, get_cals_grid, ncalc, ncals
   use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
+  use allocate_output, only: allocate_wtab, wtable
+  use calc_output, only: calc_wtable
   use palmtime, only: palm_TimeStart, palm_TimeEnd
-  use ici_api, only: ici_put_data
+  use ici_api, only: ici_put_data, ici_get_num_of_configuration, ici_get_num_of_exchange
   use mpi
 
   implicit none
   private
-  public :: init_ici, set_mapt, put_initv, get_var, alloc_outvar, put_var, fin_ici
+  public :: init_ici, set_mapt, put_initv, set_exchet, get_var, alloc_outvar, put_var, fin_ici
 
   ! -- local
-  integer(I4) :: int_mat, int_cama, sum_cals
+  integer(I4) :: int_mat = huge(0_I4), int_cama = huge(0_I4)
   integer(I4), allocatable :: xy2cals(:)
-  real(DP) :: mat_noval, cama_noval
+  real(DP) :: mat_noval, cama_noval, runoff_time = DZERO
   real(DP), allocatable, save :: water_in(:), roff_a(:), roff_b(:), evap_s(:), evap_v(:)
-  character(:), allocatable :: my_comp, my_grid, ici_file
-  logical :: coupled_matsiro = .false., coupled_cama = .false.
+  real(DP), allocatable, save :: runoff_sum(:)
+  character(CHALEN) :: my_comp = "", my_grid = "", ici_file = ""
+  logical :: coupled_matsiro = .false., coupled_cama = .false., head_put = .false.
   logical :: mat_get = .false., mat_put = .false., cama_get = .false., cama_put = .false.
 
   contains
 
-  subroutine init_ici()
+  subroutine init_ici(in_stime)
   !*********************************************************************************************
   ! init_ici -- Initialize ici
   !*********************************************************************************************
     ! -- module
-    use mpi_set, only: bcast_ici_set
+    use utility_module, only: write_logf
+    use initial_module, only: init_log
     use ici_api, only: ici_init, ici_get_comm_local, ici_get_numpe_local, ici_get_irank_local
     use ici_api, only: ici_is_coupled
     use palmtime, only: palm_TimeInit
     ! -- inout
-
+    integer(I4), intent(in) :: in_stime(:)
     ! -- local
     !-------------------------------------------------------------------------------------------
-    if (st_mpi%rank == 0) then
-      ! -- Read ici main file (ici_main)
-        call read_ici_main()
-    end if
+    ! every process reads the file because the communicator is still that of all components
+    ! -- Read ici main file (ici_main)
+      call read_ici_main()
 
-    ! -- Bcast ici set (ici_set)
-      call bcast_ici_set(mat_get, mat_put, cama_get, cama_put, my_comp, my_grid, ici_file)
-
-    call ici_init(my_comp, ici_file)
+    call ici_init(trim(my_comp), trim(ici_file))
     call palm_TimeInit("MSG", comm=ici_get_comm_local())
 
     call palm_TimeStart('Initialize')
@@ -57,6 +59,12 @@ module ici_module
     st_mpi%totn = ici_get_numpe_local()
     st_mpi%rank = ici_get_irank_local()
     st_mpi%comm = ici_get_comm_local()
+
+    if (st_mpi%rank == 0) then
+      ! -- Initialize log file (log)
+        call init_log(in_stime)
+      call write_logf("&set_ils in msg123.main is read for ILS.")
+    end if
 
     coupled_matsiro  = ici_is_coupled('MATSIRO')
     coupled_cama  = ici_is_coupled('CAMA')
@@ -90,9 +98,31 @@ module ici_module
     ! -- Get exchange interval (exint)
       call get_exint()
 
+    head_put = is_put_data("hyd_head")
+
     call palm_TimeEnd('Setup')
 
   end subroutine set_mapt
+
+  subroutine set_exchet()
+  !*********************************************************************************************
+  ! set_exchet -- Set next exchange time
+  !*********************************************************************************************
+    ! -- module
+
+    ! -- inout
+
+    ! -- local
+
+    !-------------------------------------------------------------------------------------------
+    if (coupled_matsiro .and. mat_get .and. st_step_flag%rech == 1) then
+      st_rech%etime = st_rech%etime + real(int_mat, kind=DP)
+    end if
+    if (coupled_cama .and. cama_get .and. st_step_flag%riwd == 1) then
+      st_riwd%etime = st_riwd%etime + real(int_cama, kind=DP)
+    end if
+
+  end subroutine set_exchet
 
   subroutine get_var()
   !*********************************************************************************************
@@ -100,63 +130,63 @@ module ici_module
   !*********************************************************************************************
     ! -- module
     use constval_module, only: SZERO
-    use initial_module, only: st_rech, st_riwd, st_step_flag
+    use initial_module, only: st_in_type
     use assign_boundary, only: st_forc
+    use calc_boundary, only: conv_rech2calc
     use set_boundary, only: st_rive
     use ici_api, only: ici_set_time, ici_get_data, ici_get_get_fill_value
     ! -- inout
 
     ! -- local
     integer(I4) :: i
+    real(DP) :: sta_time
     real(DP), allocatable :: rive_wd(:)
+    logical :: first_flag, mat_flag, cama_flag
     logical :: wain_get, runa_get, runb_get, evas_get, evav_get, rivd_get
     !-------------------------------------------------------------------------------------------
-    if (st_time%current_t == DZERO) then
-      call ici_set_time(st_time%now_date, min(int_mat, int_cama))
-    else
-      call ici_set_time(st_time%now_date, nint(st_time%inter_time))
+    first_flag = st_time%current_t == DZERO
+    mat_flag = coupled_matsiro .and. mat_get .and. (first_flag .or. st_step_flag%rech == 1)
+    cama_flag = coupled_cama .and. cama_get .and. (first_flag .or. st_step_flag%riwd == 1)
+    if (.not. mat_flag .and. .not. cama_flag) then
+      return
     end if
 
-    if (coupled_matsiro .and. mat_get) then
-      if (.not. allocated(st_forc%read_rech)) then
-        st_bcnd%rech_num = ncals
-        allocate(st_forc%read_rech(ncals))
-        !$omp parallel do private(i)
-        do i = 1, ncals
-          st_forc%read_rech(i) = SZERO
-        end do
-        !$omp end parallel do
-      end if
-      if (.not. allocated(st_bcnd%rech_cflag)) then
-        allocate(st_bcnd%rech_cflag(ncals))
-        !$omp parallel do private(i)
-        do i = 1, ncals
-          st_bcnd%rech_cflag(i) = 1
-        end do
-        !$omp end parallel do
-      end if
+    sta_time = DZERO
+    if (st_sim%res_type >= 1) then
+      sta_time = st_init%rest_time
+    end if
+    call ici_set_time(st_time%now_date, min(int_mat, int_cama))
+
+    if (mat_flag) then
       call ici_get_data("water_input", water_in, IS_GET_OK=wain_get)
       call ici_get_data("runoff_all", roff_a, IS_GET_OK=runa_get)
       call ici_get_data("runoff_base", roff_b, IS_GET_OK=runb_get)
       call ici_get_data("evap_soil", evap_s, IS_GET_OK=evas_get)
       call ici_get_data("evap_vegt", evap_v, IS_GET_OK=evav_get)
-      if (st_time%current_t == DZERO) then
+      if (first_flag) then
         mat_noval = ici_get_get_fill_value('water_input')
-        if (wain_get .and. runa_get .and. runb_get .and. evas_get .and. evav_get) then
-          call calc_infil(water_in, roff_a, roff_b, evap_s, evap_v, st_forc%read_rech)
-          st_rech%etime = real(int_mat, kind=DP)
-        else if (st_mpi%rank == 0) then
+        if (st_mpi%rank == 0 .and. st_in_type%rech >= 0) then
+          call write_err_stop("Recharge is given by MATSIRO. Remove rech_type from the "//&
+                              "time-series list.")
+        else if (.not. (wain_get .and. runa_get .and. runb_get .and. evas_get .and.&
+                 evav_get)) then
           call write_err_stop("Not get initial variables from MATSIRO.")
         end if
-      else if (st_step_flag%rech == 1) then
-        if (wain_get .or. runa_get .or. runb_get .or. evas_get .or. evav_get) then
-          call calc_infil(water_in, roff_a, roff_b, evap_s, evap_v, st_forc%read_rech)
-          st_rech%etime = st_rech%etime + real(int_mat, kind=DP)
-        end if
+        st_rech%etime = sta_time + real(int_mat, kind=DP)
       end if
+      st_bcnd%rech_num = ncals
+      allocate(st_forc%read_rech(ncals), st_bcnd%rech_cflag(ncals))
+      !$omp parallel do private(i)
+      do i = 1, ncals
+        st_forc%read_rech(i) = SZERO ; st_bcnd%rech_cflag(i) = 1
+      end do
+      !$omp end parallel do
+      call calc_infil(water_in, roff_a, roff_b, evap_s, evap_v, st_forc%read_rech)
+      ! -- Convert recharge to calculation (rech2calc)
+        call conv_rech2calc(st_bcnd%rech_num)
     end if
 
-    if (coupled_cama .and. cama_get) then
+    if (cama_flag) then
       if (.not. allocated(st_rive%calc%wd)) then
         allocate(st_rive%calc%wd(ncals))
         !$omp parallel do private(i)
@@ -180,20 +210,14 @@ module ici_module
       end do
       !$omp end parallel do
       call ici_get_data("rive_wdep", rive_wd, IS_GET_OK=rivd_get)
-      if (st_time%current_t == DZERO) then
+      if (first_flag) then
         cama_noval = ici_get_get_fill_value('rive_wdep')
-        if (rivd_get) then
-          call conv_rive(rive_wd, st_rive%cflag%wd, st_rive%calc%wd, st_rive%num%wd)
-          st_riwd%etime = real(int_cama, kind=DP)
-        else if (st_mpi%rank == 0) then
+        if (.not. rivd_get) then
           call write_err_stop("Not get initial variables from CaMa-Flood.")
         end if
-      else if (st_step_flag%riwd == 1) then
-        if (rivd_get) then
-          call conv_rive(rive_wd, st_rive%cflag%wd, st_rive%calc%wd, st_rive%num%wd)
-          st_riwd%etime = st_riwd%etime + real(int_cama, kind=DP)
-        end if
+        st_riwd%etime = sta_time + real(int_cama, kind=DP)
       end if
+      call conv_rive(rive_wd, st_rive%cflag%wd, st_rive%calc%wd, st_rive%num%wd)
       deallocate(rive_wd)
     end if
 
@@ -204,32 +228,24 @@ module ici_module
   ! alloc_outvar -- Allocate output variables
   !*********************************************************************************************
     ! -- module
-    use allocate_output, only: allocate_wtab, allocate_rivr, allocate_lakr, allocate_sufr
+
     ! -- inout
 
     ! -- local
-
+    integer(I4) :: i
     !-------------------------------------------------------------------------------------------
-    if (coupled_matsiro .and. mat_put) then
-      if (st_out_type%wtab /= out_type(2)) then
-        ! -- Allocate water table (wtab)
-          call allocate_wtab()
-      end if
+    if (coupled_matsiro .and. mat_put .and. st_out_type%wtab /= out_type(2)) then
+      ! -- Allocate water table (wtab)
+        call allocate_wtab()
     end if
 
     if (coupled_cama .and. cama_put) then
-      if (st_out_type%rivr /= out_type(2)) then
-        ! -- Allocate river runoff (rivr)
-          call allocate_rivr()
-      end if
-      if (st_out_type%lakr /= out_type(2)) then
-        ! -- Allocate lake runoff (lakr)
-          call allocate_lakr()
-      end if
-      if (st_out_type%sufr /= out_type(2)) then
-        ! -- Allocate surface runoff (sufr)
-          call allocate_sufr()
-      end if
+      allocate(runoff_sum(ncals))
+      !$omp parallel do private(i)
+      do i = 1, ncals
+        runoff_sum(i) = DZERO
+      end do
+      !$omp end parallel do
     end if
 
   end subroutine alloc_outvar
@@ -239,97 +255,110 @@ module ici_module
   ! put_var -- Put variables
   !*********************************************************************************************
     ! -- module
-    use types_module, only: sol_set
-    use initial_module, only: st_in_type
-    use allocate_output, only: wtable, roff_rive, roff_lake, roff_surf
-    use calc_output, only: calc_wtable, calc_rivr_off, calc_lakr_off, calc_sufr_off
+
     ! -- inout
 
     type(sol_set), intent(inout) :: st_sol
     ! -- local
     integer(I4) :: i
-    real(DP), allocatable :: head_ici(:), wtab_dep(:)
-    real(DP), allocatable :: rive_flux(:), lake_flux(:), surf_flux(:), tot_flux(:)
+    real(DP), allocatable :: head_ici(:,:), wtab_dep(:)
     !-------------------------------------------------------------------------------------------
-    allocate(head_ici(ncalc))
-    !$omp parallel do private(i)
-    do i = 1, ncalc
-      head_ici(i) = DZERO
-    end do
-    !$omp end parallel do
+    ! the coupler gives every put the same weight, so each variable is put once at its time
+    if (head_put .and. (st_step_flag%rech == 1 .or. st_step_flag%riwd == 1)) then
+      allocate(head_ici(ncals,st_grid%nz))
+      call change_ici_put(st_sol%head_new, head_ici)
+      call ici_put_data("hyd_head", head_ici)
+      deallocate(head_ici)
+    end if
 
-    call change_ici_put(st_sol%head_new, head_ici)
-    call ici_put_data("hyd_head", reshape([head_ici(:)*len_scal+z_base], [ncals,st_grid%nz]))
-
-    if (coupled_matsiro .and. mat_put) then
-      if (st_out_type%wtab /= out_type(2)) then
-        ! -- Calculate water table (wtable)
-          call calc_wtable(st_sol%head_new)
-      end if
+    if (coupled_matsiro .and. mat_put .and. st_step_flag%rech == 1) then
       allocate(wtab_dep(ncals))
+      ! -- Calculate water table (wtable)
+        call calc_wtable(st_sol%head_new)
       ! -- Calculate water table depth (wtab_depth)
         call calc_wtab_depth(wtable, wtab_dep)
 
       call ici_put_data("wtab_depth", wtab_dep(:)*len_scal)
-
       deallocate(wtab_dep)
     end if
 
     if (coupled_cama .and. cama_put) then
-      allocate(rive_flux(ncals), lake_flux(ncals), surf_flux(ncals), tot_flux(ncals))
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        rive_flux(i) = DZERO ; lake_flux(i) = DZERO ; surf_flux(i) = DZERO ; tot_flux(i) = DZERO
-      end do
-      !$omp end parallel do
-      if (st_out_type%rivr /= out_type(2) .and. st_in_type%rive >= 0) then
-        ! -- Calculate river runoff (rive_roff)
-          call calc_rivr_off(st_sol)
-        ! -- Calculate river flux (rive_flux)
-          call calc_rive_flux(roff_rive, rive_flux)
+      ! -- Add runoff of the time step (runoff)
+        call add_runoff(st_sol)
+      if (st_step_flag%riwd == 1) then
+        call ici_put_data("runoff_total", runoff_sum(:)/runoff_time*len_scal)
+        runoff_time = DZERO
+        !$omp parallel do private(i)
+        do i = 1, ncals
+          runoff_sum(i) = DZERO
+        end do
+        !$omp end parallel do
       end if
-      if (st_out_type%lakr /= out_type(2) .and. st_in_type%lake >= 0) then
-        ! -- Calculate lake runoff (lake_roff)
-          call calc_lakr_off(st_sol)
-        ! -- Calculate lake flux (lake_flux)
-          call calc_lake_flux(roff_lake, lake_flux)
-      end if
-      if (st_out_type%sufr /= out_type(2)) then
-        ! -- Calculate surface runoff (surf_roff)
-          call calc_sufr_off(st_sol)
-        ! -- Calculate surface flux (surf_flux)
-          call calc_surf_flux(roff_surf, surf_flux)
-      end if
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        tot_flux(i) = rive_flux(i) + lake_flux(i) + surf_flux(i)
-      end do
-      !$omp end parallel do
-
-      call ici_put_data("runoff_total", tot_flux(:)*len_scal)
-
-      !$omp parallel
-      !$omp do private(i)
-      do i = 1, st_bcnd%rive_num
-        roff_rive(i) = DZERO
-      end do
-      !$omp end do
-      !$omp do private(i)
-      do i = 1, st_bcnd%lake_num
-        roff_lake(i) = DZERO
-      end do
-      !$omp end do
-      !$omp do private(i)
-      do i = 1, ncals
-        roff_surf(i) = DZERO
-      end do
-      !$omp end do
-      !$omp end parallel
-
-      deallocate(tot_flux, rive_flux, lake_flux, surf_flux)
     end if
 
   end subroutine put_var
+
+  subroutine add_runoff(st_sol)
+  !*********************************************************************************************
+  ! add_runoff -- Add river, lake and surface runoff of the time step
+  !*********************************************************************************************
+    ! -- module
+    use calc_function, only: func_riveterm, func_laketerm, func_surfterm
+    ! -- inout
+
+    type(sol_set), intent(inout) :: st_sol
+    ! -- local
+    integer(I4) :: i, s
+    real(DP), allocatable :: rive_flow(:), lake_flow(:), surf_flow(:)
+    !-------------------------------------------------------------------------------------------
+    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(ncals))
+    !$omp parallel
+    !$omp do private(i)
+    do i = 1, ncalc
+      rive_flow(i) = DZERO ; lake_flow(i) = DZERO
+    end do
+    !$omp end do
+    !$omp do private(i)
+    do i = 1, ncals
+      surf_flow(i) = DZERO
+    end do
+    !$omp end do
+    !$omp end parallel
+
+    ! -- Function river term (riveterm)
+      call func_riveterm(st_sol%head_new, st_sol%rel_perm, rive_flow)
+    ! -- Function lake term (laketerm)
+      call func_laketerm(st_sol%head_new, st_sol%rel_perm, lake_flow)
+    ! -- Function surface term (surfterm)
+      call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surf_flow,&
+                         st_sol%surf_rati)
+
+    !$omp parallel
+    !$omp do private(i, s)
+    do i = 1, st_bcnd%rive_num
+      s = st_bcnd%rive2cals(i)
+      runoff_sum(s) = runoff_sum(s) - rive_flow(st_bcnd%rive2calc(i))/st_geom%area_r(s)*&
+                                      st_time%delt
+    end do
+    !$omp end do
+    !$omp do private(i, s)
+    do i = 1, st_bcnd%lake_num
+      s = st_bcnd%lake2cals(i)
+      runoff_sum(s) = runoff_sum(s) - lake_flow(st_bcnd%lake2calc(i))/st_geom%area_r(s)*&
+                                      st_time%delt
+    end do
+    !$omp end do
+    !$omp do private(i)
+    do i = 1, ncals
+      runoff_sum(i) = runoff_sum(i) - surf_flow(i)/st_geom%area_r(i)*st_time%delt
+    end do
+    !$omp end do
+    !$omp end parallel
+    runoff_time = runoff_time + st_time%delt
+
+    deallocate(rive_flow, lake_flow, surf_flow)
+
+  end subroutine add_runoff
 
   subroutine fin_ici()
   !*********************************************************************************************
@@ -351,7 +380,7 @@ module ici_module
   ! read_ici_main -- Set ici mail file
   !*********************************************************************************************
     ! -- module
-    use utility_module, only: open_new_rtxt, close_file, write_logf, write_err_stop
+    use utility_module, only: open_new_rtxt, close_file
     use read_input, only: add_nml_name
     ! -- inout
 
@@ -366,14 +395,15 @@ module ici_module
       call add_nml_name("set_ils")
 
     ! -- Open new read text file (new_rtxt)
-      call open_new_rtxt(1, 1, main_file, "msg123 main", main_fnum)
+      call open_new_rtxt(1, 0, main_file, "msg123 main", main_fnum)
 
     ierr = 0
     read(unit=main_fnum,nml=set_ils,iostat=ierr)
     if (ierr /= 0) then
       call write_err_stop("&set_ils is required for ILS but not read in msg123.main.")
+    else if (my_comp == "" .or. my_grid == "" .or. ici_file == "") then
+      call write_err_stop("Set my_comp, my_grid and ici_file in &set_ils.")
     end if
-    call write_logf("&set_ils in msg123.main is read for ILS.")
 
     call close_file(main_fnum)
 
@@ -407,7 +437,7 @@ module ici_module
     !$omp end do
     !$omp end parallel
 
-    call ici_def_grid(my_grid, ncals, 1, 1, msg_idex)
+    call ici_def_grid(trim(my_grid), ncals, 1, 1, msg_idex)
     call ici_end_grid_def()
 
     deallocate(msg_idex, loc2unk_ij)
@@ -419,35 +449,33 @@ module ici_module
   ! put_initv -- Put initial variables
   !*********************************************************************************************
     ! -- module
+
     ! -- inout
 
     ! -- local
     integer(I4) :: i
-    real(DP), allocatable :: init_val(:), dummy_var(:)
+    real(DP), allocatable :: init_val(:,:), wtab_dep(:), dummy_var(:)
     !-------------------------------------------------------------------------------------------
-    allocate(init_val(ncalc))
-    !$omp parallel do private(i)
-    do i = 1, ncalc
-      init_val(i) = DZERO
-    end do
-    !$omp end parallel do
-
-    call make_ici_put()
-    call change_ici_put(st_hydr%read_init, init_val)
-    call ici_put_data("hyd_head", reshape([init_val(:)*len_scal+z_base], [ncals,st_grid%nz]))
-
-    deallocate(init_val)
+    if (head_put) then
+      allocate(init_val(ncals,st_grid%nz))
+      call make_ici_put()
+      call change_ici_put(st_hydr%read_init, init_val)
+      call ici_put_data("hyd_head", init_val)
+      deallocate(init_val)
+    end if
 
     if (coupled_matsiro .and. mat_put) then
-      allocate(dummy_var(ncals))
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        dummy_var(i) = DZERO
-      end do
-      !$omp end parallel do
-      call ici_put_data("wtab_depth", dummy_var)
+      allocate(wtab_dep(ncals))
+      ! -- Allocate water table (wtab)
+        call allocate_wtab()
+      ! -- Calculate water table (wtable)
+        call calc_wtable(st_hydr%read_init)
+      ! -- Calculate water table depth (wtab_depth)
+        call calc_wtab_depth(wtable, wtab_dep)
 
-      deallocate(dummy_var)
+      call ici_put_data("wtab_depth", wtab_dep(:)*len_scal)
+      ! the output routines allocate the water table again
+      deallocate(wtab_dep, wtable)
     end if
 
     if (coupled_cama .and. cama_put) then
@@ -469,38 +497,16 @@ module ici_module
   ! get_exint -- Get exchange interval
   !*********************************************************************************************
     ! -- module
-    use constval_module, only: VARLEN
-    use ici_api, only: ici_get_exchange_interval_get, ici_get_num_of_configuration
-    use ici_api, only: ici_get_num_of_exchange, ici_get_get_data_name
+
     ! -- inout
 
     ! -- local
-    integer(I4) :: i, j, count
-    integer(I4) :: int_winp, int_runa, int_runb, int_evas, int_evav, int_riwd
-    character(:), allocatable :: data_name
-    character(9), allocatable :: exch_name(:)
-    character(VARLEN), allocatable :: exdata_name(:)
+    integer(I4) :: i
     !-------------------------------------------------------------------------------------------
-    allocate(exch_name(6), exdata_name(6))
-    exch_name = ["water_inp", "runoff_al", "runoff_ba", "evap_soil", "evap_vegt", "rive_wdep"]
-    count = 0
-    do i = 1, ici_get_num_of_configuration()
-      do j = 1, ici_get_num_of_exchange(i)
-        data_name = ici_get_get_data_name(i,j)
-        if (any(data_name(1:9) == exch_name)) then
-          count = count + 1
-          exdata_name(count) = trim(data_name)
-        end if
-      end do
-    end do
-
     if (coupled_matsiro .and. mat_get) then
-      call ici_get_exchange_interval_get("MSG", trim(exdata_name(1)), int_winp)
-      call ici_get_exchange_interval_get("MSG", trim(exdata_name(2)), int_runa)
-      call ici_get_exchange_interval_get("MSG", trim(exdata_name(3)), int_runb)
-      call ici_get_exchange_interval_get("MSG", trim(exdata_name(4)), int_evas)
-      call ici_get_exchange_interval_get("MSG", trim(exdata_name(5)), int_evav)
-      int_mat = min(int_winp, int_runa, int_runb, int_evas, int_evav)
+      int_mat = min(get_exch_int("water_input"), get_exch_int("runoff_all"),&
+                    get_exch_int("runoff_base"), get_exch_int("evap_soil"),&
+                    get_exch_int("evap_vegt"))
 
       allocate(water_in(ncals), roff_a(ncals), roff_b(ncals))
       allocate(evap_s(ncals), evap_v(ncals))
@@ -513,11 +519,16 @@ module ici_module
     end if
 
     if (coupled_cama .and. cama_get) then
-      call ici_get_exchange_interval_get("MSG", trim(exdata_name(6)), int_riwd)
-      int_cama = int_riwd
+      int_cama = get_exch_int("rive_wdep")
     end if
 
-    deallocate(exch_name, exdata_name)
+    if (min(int_mat, int_cama) == huge(0_I4)) then
+      call write_err_stop("Set mat_get or cama_get to .true. in &set_ils.")
+    else if (coupled_matsiro .and. mat_put .and. .not. mat_get) then
+      call write_err_stop("mat_put needs mat_get in &set_ils.")
+    else if (coupled_cama .and. cama_put .and. .not. cama_get) then
+      call write_err_stop("cama_put needs cama_get in &set_ils.")
+    end if
 
   end subroutine get_exint
 
@@ -530,26 +541,22 @@ module ici_module
     ! -- inout
 
     ! -- local
-    integer(I4) :: i, xn, yn, zn, xy
-    integer(I4) :: coun_cals
+    integer(I4) :: i, xn, yn
     !-------------------------------------------------------------------------------------------
     allocate(xy2cals(st_grid%nx*st_grid%ny))
-    !$omp parallel do private(i)
+    !$omp parallel
+    !$omp do private(i)
     do i = 1, st_grid%nx*st_grid%ny
       xy2cals(i) = 0
     end do
-    !$omp end parallel do
-
-    coun_cals = 0
-    do i = 1, ncalc
-      call get_calc_grid(i, xn, yn, zn)
-      if (zn == 1) then
-        coun_cals = coun_cals + 1 ; xy = st_grid%nx*(yn-1) + xn
-        xy2cals(xy) = coun_cals
-      end if
+    !$omp end do
+    !$omp do private(i, xn, yn)
+    do i = 1, ncals
+      call get_cals_grid(i, xn, yn)
+      xy2cals(st_grid%nx*(yn-1)+xn) = i
     end do
-
-    sum_cals = coun_cals
+    !$omp end do
+    !$omp end parallel
 
   end subroutine make_ici_put
 
@@ -561,18 +568,26 @@ module ici_module
 
     ! -- inout
     real(DP), intent(in) :: in_head(:)
-    real(DP), intent(out) :: out_head(:)
+    real(DP), intent(out) :: out_head(:,:)
     ! -- local
-    integer(I4) :: i, xn, yn, zn, xy
-    integer(I4) :: coun_calc
+    integer(I4) :: i, k, xn, yn, zn
     !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i,  xn, yn, zn, xy, coun_calc)
+    ! cells without calculation keep DNOVAL
+    !$omp parallel
+    !$omp do private(i, k)
+    do k = 1, st_grid%nz
+      do i = 1, ncals
+        out_head(i,k) = DNOVAL
+      end do
+    end do
+    !$omp end do
+    !$omp do private(i, xn, yn, zn)
     do i = 1, ncalc
       call get_calc_grid(i, xn, yn, zn)
-      xy = st_grid%nx*(yn-1) + xn ; coun_calc = xy2cals(xy) + sum_cals*(zn-1)
-      out_head(coun_calc) = in_head(i)
+      out_head(xy2cals(st_grid%nx*(yn-1)+xn),zn) = in_head(i)*len_scal + z_base
     end do
-    !$omp end parallel do
+    !$omp end do
+    !$omp end parallel
 
   end subroutine change_ici_put
 
@@ -581,6 +596,7 @@ module ici_module
   ! calc_infil -- Calculation infiltration
   !*********************************************************************************************
     ! -- module
+
     ! -- inout
     real(DP), intent(in) :: winpt(:), runofa(:), runofb(:), evapso(:), evapve(:)
     real(SP), intent(out) :: infilt(:)
@@ -604,6 +620,7 @@ module ici_module
   ! conv_rive -- Convert river
   !*********************************************************************************************
     ! -- module
+
     ! -- inout
     real(DP), intent(in) :: inwd(:)
     integer(I4), intent(inout) :: wdflag(:)
@@ -655,72 +672,54 @@ module ici_module
 
   end subroutine calc_wtab_depth
 
-  subroutine calc_rive_flux(rivoff, rivflux)
+  function get_exch_int(data_name) result(exch_int)
   !*********************************************************************************************
-  ! calc_rive_flux -- Calculate river flux
-  !*********************************************************************************************
-    ! -- module
-    use allocate_output, only: rive_sumtime
-    ! -- inout
-    real(DP), intent(in) :: rivoff(:)
-    real(DP), intent(out) :: rivflux(:)
-    ! -- local
-    integer(I4) :: i, s
-    !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i, s)
-    do i = 1, st_bcnd%rive_num
-      s = st_bcnd%rive2cals(i)
-      rivflux(i) = rivoff(i)/st_geom%area_r(s)/rive_sumtime
-    end do
-    !$omp end parallel do
-
-    rive_sumtime = DZERO
-
-  end subroutine calc_rive_flux
-
-  subroutine calc_lake_flux(lakoff, lakflux)
-  !*********************************************************************************************
-  ! calc_lake_flux -- Calculate lake flux
+  ! get_exch_int -- Get exchange interval of a variable that msg gets
   !*********************************************************************************************
     ! -- module
-    use allocate_output, only: lake_sumtime
+    use ici_api, only: ici_get_get_comp_name, ici_get_get_data_name
+    use ici_api, only: ici_get_exchange_interval_get
     ! -- inout
-    real(DP), intent(in) :: lakoff(:)
-    real(DP), intent(out) :: lakflux(:)
+    character(*), intent(in) :: data_name
     ! -- local
-    integer(I4) :: i, s
+    integer(I4) :: i, j, exch_int
     !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i, s)
-    do i = 1, st_bcnd%lake_num
-      s = st_bcnd%lake2cals(i)
-      lakflux(i) = lakoff(i)/st_geom%area_r(s)/lake_sumtime
+    exch_int = huge(0_I4)
+    do i = 1, ici_get_num_of_configuration()
+      if (ici_get_get_comp_name(i) == my_comp) then
+        do j = 1, ici_get_num_of_exchange(i)
+          ! the coupler adds the component numbers to the end of the name
+          if (index(ici_get_get_data_name(i,j), data_name) == 1) then
+            call ici_get_exchange_interval_get(trim(my_comp), trim(ici_get_get_data_name(i,j)),&
+                                               exch_int)
+          end if
+        end do
+      end if
     end do
-    !$omp end parallel do
 
-    lake_sumtime = DZERO
+  end function get_exch_int
 
-  end subroutine calc_lake_flux
-
-  subroutine calc_surf_flux(sufoff, sufflux)
+  function is_put_data(data_name) result(put_flag)
   !*********************************************************************************************
-  ! calc_surf_flux -- Calculate surface flux
+  ! is_put_data -- Check whether msg puts the variable in the coupling file
   !*********************************************************************************************
     ! -- module
-    use allocate_output, only: surf_sumtime
+    use ici_api, only: ici_get_put_comp_name, ici_get_put_data_name
     ! -- inout
-    real(DP), intent(in) :: sufoff(:)
-    real(DP), intent(out) :: sufflux(:)
+    character(*), intent(in) :: data_name
     ! -- local
-    integer(I4) :: i
+    integer(I4) :: i, j
+    logical :: put_flag
     !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i)
-    do i = 1, ncals
-      sufflux(i) = sufoff(i)/st_geom%area_r(i)/surf_sumtime
+    put_flag = .false.
+    do i = 1, ici_get_num_of_configuration()
+      if (ici_get_put_comp_name(i) == my_comp) then
+        do j = 1, ici_get_num_of_exchange(i)
+          put_flag = put_flag .or. index(ici_get_put_data_name(i,j), data_name) == 1
+        end do
+      end if
     end do
-    !$omp end parallel do
 
-    surf_sumtime = DZERO
-
-  end subroutine calc_surf_flux
+  end function is_put_data
 
 end module ici_module

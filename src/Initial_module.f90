@@ -95,14 +95,11 @@ module initial_module
       call init_mpi(log_fnum, st_mpi)
 #endif
 
+#ifndef ICI
     if (st_mpi%rank == 0) then
       ! -- Initialize log file (log)
         call init_log(in_stime)
     end if
-
-#ifdef ICI
-    ! -- Initialize ici (ici)
-      call init_ici()
 #endif
 
     ! -- Initialize variables (var)

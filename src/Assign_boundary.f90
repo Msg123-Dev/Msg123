@@ -267,7 +267,7 @@ module assign_boundary
     integer(I4), allocatable :: well2calc(:)
     integer(I4), allocatable :: type_2d(:), type_3d(:)
     !-------------------------------------------------------------------------------------------
-    if (st_well%totn > 0) then
+    if (st_well%totn > 0 .or. well_ftype == in_type(2)) then
       intwe_type = st_intwe%type
       allocate(type_2d(2), type_3d(2))
       type_2d(:) = [in_type(3), in_type(4)] ; type_3d(:) = [in_type(5), in_type(6)]

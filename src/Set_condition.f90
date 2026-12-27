@@ -1495,7 +1495,7 @@ module set_condition
     integer(I4), intent(in) :: mw_fnum
     integer(I4), intent(out) :: mw_totn
     ! -- local
-    integer(I4) :: i, c_num, s_num, rwn, locwn, cwn, oldwn, l_num
+    integer(I4) :: i, c_num, s_num, rwn, locwn, cwn, l_num
     integer(I4), allocatable :: rw_id(:), rw_i(:), rw_j(:), rw_ks(:), rw_ke(:)
     integer(I4), allocatable :: w_id(:), w_ij(:), w_ks(:), w_ke(:)
     real(SP), allocatable :: rw_val(:), w_val(:)
@@ -1540,24 +1540,17 @@ module set_condition
     deallocate(rw_id, rw_i, rw_j, rw_ks, rw_ke, rw_val)
 
     if (allocated(well_nflag)) then
-      if (size(well_nflag) == 0) then
-        oldwn = 0
-      else
-        oldwn = size(well_nflag)
-      end if
-      mw_totn = oldwn + cwn
-      call set_multiwell(mw_totn, cwn, w_id, w_ij, w_ks, w_ke, w_val)
-    else
-      allocate(well_nflag(cwn), st_well%ij(cwn), st_well%ks(cwn), st_well%ke(cwn))
-      allocate(st_well%value(cwn))
-      !$omp parallel do private(i)
-      do i = 1, cwn
-        well_nflag(i) = w_id(i) ; st_well%ij(i) = w_ij(i) ; st_well%ks(i) = w_ks(i)
-        st_well%ke(i) = w_ke(i) ; st_well%value(i) = w_val(i)
-      end do
-      !$omp end parallel do
+      deallocate(well_nflag, st_well%ij, st_well%ks, st_well%ke)
     end if
-    mw_totn = size(well_nflag)
+    allocate(well_nflag(cwn), st_well%ij(cwn), st_well%ks(cwn), st_well%ke(cwn))
+    allocate(st_well%value(cwn))
+    !$omp parallel do private(i)
+    do i = 1, cwn
+      well_nflag(i) = w_id(i) ; st_well%ij(i) = w_ij(i) ; st_well%ks(i) = w_ks(i)
+      st_well%ke(i) = w_ke(i) ; st_well%value(i) = w_val(i)
+    end do
+    !$omp end parallel do
+    mw_totn = cwn
     deallocate(w_id, w_ij, w_ks, w_ke, w_val)
 
   end subroutine set_point2well
@@ -1638,32 +1631,29 @@ module set_condition
     call set_cals2well(w_ks, w_ke, w_val, mw_totn, cals2well, w_ij)
 
     if (allocated(well_nflag)) then
-      mw_totn = size(well_nflag) + mw_totn
-      call set_multiwell(mw_totn, ncals, w_ij, w_ij, w_ks, w_ke, w_val)
-    else
-      allocate(well_nflag(mw_totn), st_well%ij(mw_totn))
-      allocate(st_well%ks(mw_totn), st_well%ke(mw_totn))
-      allocate(st_well%value(mw_totn))
-      !$omp parallel
-      !$omp do private(i)
-      do i = 1, mw_totn
-        well_nflag(i) = 0 ; st_well%ij(i) = 0 ; st_well%ks(i) = 0 ; st_well%ke(i) = 0
-        st_well%value(i) = SZERO
-      end do
-      !$omp end do
-
-      !$omp do private(i, w)
-      do i = 1, ncals
-        w = cals2well(i)
-        if (w /= 0) then
-          st_well%ij(w) = w_ij(i) ; st_well%ks(w) = w_ks(i) ; st_well%ke(w) = w_ke(i)
-          st_well%value(w) = w_val(i) ; well_nflag(w) = w_ij(i)
-        end if
-      end do
-      !$omp end do
-      !$omp end parallel
+      deallocate(well_nflag, st_well%ij, st_well%ks, st_well%ke)
     end if
-    mw_totn = size(well_nflag)
+    allocate(well_nflag(mw_totn), st_well%ij(mw_totn))
+    allocate(st_well%ks(mw_totn), st_well%ke(mw_totn))
+    allocate(st_well%value(mw_totn))
+    !$omp parallel
+    !$omp do private(i)
+    do i = 1, mw_totn
+      well_nflag(i) = 0 ; st_well%ij(i) = 0 ; st_well%ks(i) = 0 ; st_well%ke(i) = 0
+      st_well%value(i) = SZERO
+    end do
+    !$omp end do
+
+    !$omp do private(i, w)
+    do i = 1, ncals
+      w = cals2well(i)
+      if (w /= 0) then
+        st_well%ij(w) = w_ij(i) ; st_well%ks(w) = w_ks(i) ; st_well%ke(w) = w_ke(i)
+        st_well%value(w) = w_val(i) ; well_nflag(w) = w_ij(i)
+      end if
+    end do
+    !$omp end do
+    !$omp end parallel
 
     deallocate(w_ij, w_val, cals2well)
 
@@ -2842,73 +2832,6 @@ module set_condition
     end if
 
   end subroutine set_sat_hyd
-
-  subroutine set_multiwell(max_num, new_num, mw_id, mwij, mwks, mwke, mwv)
-  !*********************************************************************************************
-  ! set_multiwell -- Set existing multi well
-  !*********************************************************************************************
-    ! -- modules
-
-    ! -- inout
-    integer(I4), intent(in) :: max_num, new_num
-    integer(I4), intent(in) :: mw_id(:), mwij(:), mwks(:), mwke(:)
-    real(SP), intent(in) :: mwv(:)
-    ! -- local
-    integer(I4) :: i, nsize, n, m, plus, np
-    integer(I4), allocatable :: temp_ij(:), temp_ks(:), temp_ke(:)
-    integer(I4), allocatable :: temp_wflag(:)
-    real(SP), allocatable :: temp_value(:)
-    !-------------------------------------------------------------------------------------------
-    allocate(temp_ij(max_num), temp_ks(max_num), temp_ke(max_num))
-    allocate(temp_wflag(max_num), temp_value(max_num))
-    !$omp parallel do private(i)
-    do i = 1, max_num
-      temp_ij(i) = 0 ; temp_ks(i) = 0 ; temp_ke(i) = 0 ; temp_wflag(i) = 0
-      temp_value(i) = SZERO
-    end do
-    !$omp end parallel do
-
-    nsize = size(well_nflag)
-    !$omp parallel do private(i)
-    do i = 1, nsize
-      temp_wflag(i) = well_nflag(i)
-      temp_ij(i) = st_well%ij(i) ; temp_ks(i) = st_well%ks(i) ; temp_ke(i) = st_well%ke(i)
-    end do
-    !$omp end parallel do
-    deallocate(well_nflag)
-    deallocate(st_well%ij, st_well%ks, st_well%ke)
-
-    plus = 0 ; np = nsize
-    new: do m = 1, new_num
-      if (mw_id(m) == 0) then
-        cycle
-      end if
-      old: do n = 1, nsize
-        if (temp_wflag(n) == mw_id(m)) then
-          temp_value(n) = mwv(m)
-          cycle new
-        end if
-      end do old
-      plus = plus + 1
-      np = nsize + plus
-      temp_wflag(np) = mw_id(m) ; temp_ij(np) = mwij(m)
-      temp_ks(np) = mwks(m) ; temp_ke(np) = mwke(m) ; temp_value(np) = mwv(m)
-    end do new
-
-    allocate(st_well%ij(np), st_well%ks(np), st_well%ke(np))
-    allocate(st_well%value(np), well_nflag(np))
-    !$omp parallel do private(i)
-    do i = 1, np
-      st_well%ij(i) = temp_ij(i) ; st_well%ks(i) = temp_ks(i) ; st_well%ke(i) = temp_ke(i)
-      st_well%value(i) = temp_value(i)
-      well_nflag(i) = temp_wflag(i)
-    end do
-    !$omp end parallel do
-
-    deallocate(temp_ij, temp_ks, temp_ke)
-    deallocate(temp_value, temp_wflag)
-
-  end subroutine set_multiwell
 
   subroutine set_calc_flag_int(val_num, nonval, inval, tg_flag)
   !*********************************************************************************************

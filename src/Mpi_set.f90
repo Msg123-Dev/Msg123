@@ -9,7 +9,7 @@ module mpi_set
 
   implicit none
   private
-  public :: bcast_ici_set, bcast_sim_flag, bcast_xyz_num, bcast_clas_set, bcast_glob_flag
+  public :: bcast_sim_flag, bcast_xyz_num, bcast_clas_set, bcast_glob_flag
   public :: set_calc_view, set_seal_view, set_cell_view, set_rest_view, set_write_fview
   public :: senrec_reg_info
   public :: bcast_calc_ftype, bcast_sim_val, bcast_glob_xyzv
@@ -58,95 +58,6 @@ module mpi_set
   ! -- local
 
   contains
-
-  subroutine bcast_ici_set(get_mat, put_mat, get_cama, put_cama, mcomp, mgrid, ici_file)
-  !*********************************************************************************************
-  ! bcast_ici_set -- Bcast ici set
-  !*********************************************************************************************
-    ! -- module
-
-    ! -- inout
-    logical, intent(inout) :: get_mat, put_mat, get_cama, put_cama
-    character(*), intent(inout) :: mcomp, mgrid, ici_file
-    ! -- local
-    integer(I4) :: ierr
-    integer(I4) :: length
-    !-------------------------------------------------------------------------------------------
-    ierr = 0
-    length = len_trim(mcomp)
-    call MPI_BCAST(length, 1, MPI_INTEGER, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the component name length for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(mcomp, length, MPI_CHARACTER, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the component name for ILS.")
-      end if
-    end if
-
-    length = len_trim(mgrid)
-    call MPI_BCAST(length, 1, MPI_INTEGER, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the grid name length for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(mgrid, length, MPI_CHARACTER, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the grid name for ILS.")
-      end if
-    end if
-
-    length = len_trim(ici_file)
-    call MPI_BCAST(length, 1, MPI_INTEGER, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the coupling conf file length for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(ici_file, length, MPI_CHARACTER, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the coupling conf file for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(get_mat, 1, MPI_LOGICAL, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the MATSIRO get flag for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(put_mat, 1, MPI_LOGICAL, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the MATSIRO put flag for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(get_cama, 1, MPI_LOGICAL, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the CaMa-Flood get flag for ILS.")
-      end if
-    end if
-
-    call MPI_BCAST(put_cama, 1, MPI_LOGICAL, 0, st_mpi%comm, ierr)
-    if (ierr /= MPI_SUCCESS) then
-      if (st_mpi%rank == 0) then
-        call write_err_stop("Broadcast the CaMa-Flood put flag for ILS.")
-      end if
-    end if
-
-  end subroutine bcast_ici_set
 
   subroutine bcast_sim_flag()
   !*********************************************************************************************

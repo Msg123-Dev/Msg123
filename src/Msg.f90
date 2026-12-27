@@ -20,7 +20,7 @@ program msg123
   use nonlinear_solution, only: allocate_nonlin, calc_numsol, noconv_num
   use write_output, only: write_outf
 #ifdef ICI
-  use ici_module, only: set_mapt, put_initv, get_var, alloc_outvar, put_var, fin_ici
+  use ici_module, only: init_ici, set_mapt, put_initv, get_var, alloc_outvar, put_var, fin_ici
 #endif
 #ifdef MPI_MSG
   use mpi_initfin, only: fin_mpi
@@ -55,6 +55,11 @@ program msg123
 
   ! -- Initialize msg (msg)
     call init_msg(sta_value)
+
+#ifdef ICI
+  ! -- Initialize ici (ici)
+    call init_ici(sta_value)
+#endif
 
   if (st_mpi%rank == 0) then
     ! -- Read main files (main_file)

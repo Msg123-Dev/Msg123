@@ -180,7 +180,7 @@ module nonlinear_solution
       end if
 
       ! -- Make coefficients matrix and constant vector (matvec)
-        call make_matvec(st_coef, st_sol, st_mat, func_scal, qext_sum)
+        call make_matvec(new_func, func_scal, qext_sum, st_coef, st_sol, st_mat)
 
       if (st_sim%sim_type == -1 .and. st_ctrl%conv_type == 1) then
         if (st_time%out_iter == 1) then

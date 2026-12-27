@@ -56,7 +56,7 @@ module make_linearsystem
 
   end subroutine allocate_matvec
 
-  subroutine make_matvec(st_coef, st_sol, st_mat, fscal, qext)
+  subroutine make_matvec(prev_func, fscal, qext, st_coef, st_sol, st_mat)
   !*********************************************************************************************
   ! make_matvec -- Make matrix and vector
   !*********************************************************************************************
@@ -64,24 +64,34 @@ module make_linearsystem
     use calc_function, only: calc_func
     use make_amg_matrix, only: make_amgmat
     ! -- inout
+    real(DP), intent(in) :: prev_func(:)
+    real(DP), intent(inout) :: fscal(:), qext
     type(coef_set), intent(inout) :: st_coef
     type(sol_set), intent(inout) :: st_sol
     type(matrix_set), intent(inout) :: st_mat
-    real(DP), intent(out) :: fscal(:), qext
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, st_mat%nreg_num
-      st_coef%temp_rhs(i) = DZERO
-    end do
-    !$omp end parallel do
-
-    ! -- Calculate function value (func)
-      call calc_func(st_sol%stor_old, st_sol%surf_head, st_mat, st_sol%stor_new,&
-                     st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
-                     st_coef%temp_rhs, fscal, qext)
+    if (st_time%out_iter == 1) then
+      !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
+      do i = 1, st_mat%nreg_num
+        st_coef%temp_rhs(i) = DZERO
+      end do
+      !$omp end parallel do
+      ! -- Calculate function value (func)
+        call calc_func(st_sol%stor_old, st_sol%surf_head, st_mat, st_sol%stor_new,&
+                       st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
+                       st_coef%temp_rhs, fscal, qext)
+    else
+      ! -- Use the function value of the last iteration, which is at the same head
+      !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
+      do i = 1, ncalc
+        st_coef%temp_rhs(i) = prev_func(i)
+      end do
+      !$omp end parallel do
+    end if
 
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)

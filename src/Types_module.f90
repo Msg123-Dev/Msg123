@@ -71,6 +71,7 @@ module types_module
     real(DP), allocatable :: cell_bot(:)
     integer(I4), allocatable :: cell_down(:)
     real(DP), allocatable :: dis2face(:,:), face_area(:,:), area_r(:)
+    real(DP), allocatable :: cell_lenx(:), cell_leny(:)
   end type geom_set
 
   type :: time_set
@@ -88,7 +89,7 @@ module types_module
   type :: ftype_in
     integer(I4) :: grid, retn, parm, geog, init
     integer(I4) :: seal, rech, well, weks, weke, rive, lake
-    integer(I4) :: prec, evap, mass, rfra
+    integer(I4) :: prec, evap, mass, rfra, scrn
   end type ftype_in
 
   type :: retn_in
@@ -114,7 +115,7 @@ module types_module
   type :: path_in
     character(:), allocatable :: grid, retn, parm, geog, init
     character(:), allocatable :: seal, rech, well, weks, weke, rive, lake
-    character(:), allocatable :: prec, evap, mass, rfra
+    character(:), allocatable :: prec, evap, mass, rfra, scrn
   end type path_in
 
   type :: retn_path
@@ -247,6 +248,7 @@ module types_module
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
     real(DP), allocatable :: well_rati(:), deri_well(:)
+    real(DP), allocatable :: open_top(:), open_bott(:), wcell_bott(:)
     real(DP), allocatable :: area_dis(:), conn_dis(:), surf_area(:), rech_area(:)
     real(DP), allocatable :: surf_net(:), rech_net(:)
     real(DP), allocatable :: sea_hydf(:), sea_dis(:), sea_abyd(:), sea_krpos(:)

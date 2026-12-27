@@ -89,7 +89,8 @@ module time_module
     !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
-    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
+    !$acc   st_hydr%wcell_bott) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -159,7 +160,8 @@ module time_module
     !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
-    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
+    !$acc   st_hydr%wcell_bott) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
@@ -478,7 +480,8 @@ module time_module
         deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
                    st_bcnd%well_index, st_bcnd%well_conn)
         if (st_bcnd%well_num /= 0) then
-          deallocate(st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well)
+          deallocate(st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well,&
+                     st_hydr%open_top, st_hydr%open_bott, st_hydr%wcell_bott)
         end if
       end if
     end if

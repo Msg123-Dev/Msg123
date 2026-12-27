@@ -631,21 +631,24 @@ module make_linearsystem
     type(sol_set), intent(in) :: st_sol
     real(DP), intent(inout) :: dmat_wel(:), lumat_wel(:)
     ! -- local
-    integer(I4) :: i, j, k, n, m, ind, sta_wind, end_wind, down_cell
-    real(DP) :: cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag
+    integer(I4) :: i, j, k, n, m, ind, sta_wind, end_wind, wcon_top, down_cell
+    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati
+    real(DP) :: diag
     logical :: bott_flag, dry_flag
     !-------------------------------------------------------------------------------------------
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
-    !$acc   private(j, k, n, m, ind, sta_wind, end_wind, down_cell, cond_sum, head_ref,&
-    !$acc   head_mean, cond, dcond, head_bott, delh, rati, diag, bott_flag, dry_flag)
+    !$acc   private(j, k, n, m, ind, sta_wind, end_wind, wcon_top, down_cell, well_resi,&
+    !$acc   cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag, bott_flag,&
+    !$acc   dry_flag)
     do i = 1, st_bcnd%well_num
       sta_wind = st_bcnd%well_index(i-1) + 1 ; end_wind = st_bcnd%well_index(i)
       ! -- Calculate well head (well_head)
-        call calc_well_head(i, st_sol%head_new, cond_sum, head_ref, head_mean, bott_flag)
+        call calc_well_head(i, st_sol%head_new, wcon_top, well_resi, cond_sum, head_ref,&
+                            head_mean, bott_flag)
       !$acc loop seq
       do k = sta_wind, end_wind
         st_hydr%well_rati(k) = DZERO ; st_hydr%deri_well(k) = DZERO
-        if (cond_sum > DZERO) then
+        if (cond_sum > DZERO .or. bott_flag) then
           j = st_bcnd%well_conn(k)
           call calc_well_cond(i, k, st_sol%head_new(j), cond, dcond)
           head_bott = st_sol%head_new(j) - st_forc%well_bott(i)
@@ -653,11 +656,13 @@ module make_linearsystem
           if (dry_flag) then
             head_bott = DZERO
           end if
-          if (bott_flag) then
+          if (k < wcon_top) then
+            rati = DZERO ; delh = st_hydr%wcell_bott(k) - head_bott
+          else if (bott_flag) then
             rati = DZERO ; delh = -head_bott
           else
             rati = cond/cond_sum
-            delh = st_forc%read_well(i)/cond_sum + (head_mean-(head_bott-head_ref))
+            delh = well_resi/cond_sum + (head_mean-(head_bott-head_ref))
           end if
           dcond = dcond*delh
           if (st_time%form_switch /= 1 .or. delh >= DZERO) then
@@ -670,7 +675,8 @@ module make_linearsystem
           if (.not. bott_flag .and. (.not. dry_flag .or. st_time%form_switch == 1)) then
             st_hydr%well_rati(k) = rati
           end if
-          if (.not. bott_flag) then
+          ! Picard leaves out the effect of a cell above the well level to stay symmetric
+          if (.not. bott_flag .and. (k >= wcon_top .or. st_time%form_switch == 1)) then
             st_hydr%deri_well(k) = cond - dcond
           end if
           !$acc atomic update

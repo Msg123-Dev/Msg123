@@ -2,8 +2,9 @@ module set_condition
   ! -- modules
   use kind_module, only: I4, SP, DP
   use constval_module, only: SZERO, SNOVAL, DZERO, DONE
-  use types_module, only: hydr_set, bcnd_set
-  use utility_module, only: st_mpi, gmap_get, gmap_free
+  use types_module, only: hydr_set, bcnd_set, gmap_set
+  use utility_module, only: st_mpi, gmap_init, gmap_put, gmap_get, gmap_free, close_file
+  use utility_module, only: write_err_stop, get_ilen, conv_i2s
   use initial_module, only: in_type, st_grid, st_well, st_schm, st_clas
   use read_module, only: read_2dtxt, read_2dbin, read_3dtxt, read_3dbin, flat_2dto2d
   use read_module, only: flat_2dto3d, flat_3dto3d
@@ -21,7 +22,7 @@ module set_condition
   public :: set_2dfile2seal, set_3dfile2seal
   public :: set_2dfile2cals, set_2dfile2calc, set_3dfile2calc
   public :: set_point2well, set_2dwell, set_3dfile2well
-  public :: set_well2index, set_well3d2index, set_wellprop
+  public :: read_wellscrn, set_well2index, set_well3d2index, set_wellprop
   public :: set_connect, set_srabyd, set_chabyd, set_wellconn
 
   interface set_clas2calc
@@ -55,9 +56,12 @@ module set_condition
   !$acc declare create(st_hydr, st_bcnd)
 
   ! -- local
-  integer(I4), allocatable :: well_nflag(:)
+  integer(I4) :: scrn_miss = 0
+  integer(I4), allocatable :: well_nflag(:), well_scrn(:), scrn_id(:)
+  real(DP), allocatable :: scrn_top(:), scrn_bott(:), scrn_rad(:), skin_rad(:), skin_hyd(:)
   real(DP), allocatable :: reg_dis(:,:)
   real(DP), allocatable :: surf_dis(:)
+  type(gmap_set) :: scrn_map
 
   contains
 
@@ -1563,7 +1567,6 @@ module set_condition
   ! set_2dwell -- Set well from 2d file
   !*********************************************************************************************
     ! -- modules
-    use utility_module, only: close_file
     use open_file, only: wells_fnum, welle_fnum
 #ifdef MPI_MSG
     use mpi_read, only: close_mpi_file
@@ -1798,17 +1801,106 @@ module set_condition
 
   end subroutine set_3dfile2well
 
+  subroutine read_wellscrn(scrn_path)
+  !*********************************************************************************************
+  ! read_wellscrn -- Read well screen file
+  !*********************************************************************************************
+    ! -- modules
+    use utility_module, only: open_new_rtxt, write_err_read
+    use read_module, only: read_totn_line
+    use read_input, only: len_scal_inv, z_base
+#ifdef MPI_MSG
+    use mpi_utility, only: bcast_val
+#endif
+    ! -- inout
+    character(*), intent(in) :: scrn_path
+    ! -- local
+    integer(I4) :: i, scrn_fnum, scrn_num, ierr
+    character(:), allocatable :: str_id
+    !-------------------------------------------------------------------------------------------
+    scrn_num = 0
+    if (st_mpi%rank == 0) then
+      ! -- Open new read text file (new_rtxt)
+        call open_new_rtxt(1, 1, scrn_path, "input well screen", scrn_fnum)
+      ! -- Read total number line (totn_line)
+        call read_totn_line(scrn_fnum, "well screen", scrn_num, ierr)
+      if (ierr /= 0) then
+        call write_err_read(scrn_fnum)
+      end if
+    end if
+#ifdef MPI_MSG
+    ! -- Bcast value (val)
+      call bcast_val(scrn_num, "well screen total number")
+#endif
+    allocate(scrn_id(scrn_num), scrn_top(scrn_num), scrn_bott(scrn_num), scrn_rad(scrn_num))
+    allocate(skin_rad(scrn_num), skin_hyd(scrn_num))
+    if (st_mpi%rank == 0) then
+      do i = 1, scrn_num
+        read(unit=scrn_fnum,fmt=*,iostat=ierr) scrn_id(i), scrn_top(i), scrn_bott(i),&
+                                               scrn_rad(i), skin_rad(i), skin_hyd(i)
+        if (ierr /= 0) then
+          call write_err_read(scrn_fnum)
+        end if
+      end do
+      call close_file(scrn_fnum)
+    end if
+#ifdef MPI_MSG
+    ! -- Bcast value (val)
+      call bcast_val(scrn_id, "well screen id")
+      call bcast_val(scrn_top, "well screen top")
+      call bcast_val(scrn_bott, "well screen bottom")
+      call bcast_val(scrn_rad, "well radius")
+      call bcast_val(skin_rad, "well skin radius")
+      call bcast_val(skin_hyd, "well skin conductivity")
+#endif
+
+    call gmap_init(scrn_map, scrn_num)
+    do i = 1, scrn_num
+      allocate(character(get_ilen(scrn_id(i))) :: str_id)
+      call conv_i2s(scrn_id(i), str_id)
+      if (st_mpi%rank == 0) then
+        if (scrn_id(i) <= 0) then
+          call write_err_stop("Input a positive well number in well screen file.")
+        else if (gmap_get(scrn_map, scrn_id(i)) /= 0) then
+          call write_err_stop("The well number "//str_id//" appears twice in well screen file.")
+        else if (.not. scrn_top(i) > scrn_bott(i)) then
+          call write_err_stop("The screen top is not above the bottom for well "//str_id//".")
+        else if (.not. scrn_rad(i) > DZERO .or. .not. skin_rad(i) >= scrn_rad(i)) then
+          call write_err_stop("The well radius or the skin radius is wrong for well "//&
+                              str_id//".")
+        else if (.not. skin_hyd(i) > DZERO) then
+          call write_err_stop("The skin conductivity is not positive for well "//str_id//".")
+        end if
+      end if
+      call gmap_put(scrn_map, scrn_id(i), i)
+      scrn_top(i) = (scrn_top(i)-z_base)*len_scal_inv
+      scrn_bott(i) = (scrn_bott(i)-z_base)*len_scal_inv
+      scrn_rad(i) = scrn_rad(i)*len_scal_inv ; skin_rad(i) = skin_rad(i)*len_scal_inv
+      skin_hyd(i) = skin_hyd(i)*len_scal_inv
+      deallocate(str_id)
+    end do
+
+  end subroutine read_wellscrn
+
   subroutine set_well2index(wnum)
   !*********************************************************************************************
   ! set_well2index -- Set well index
   !*********************************************************************************************
     ! -- modules
     use set_cell, only: check_col_part
+    use utility_module, only: log_fnum
+#ifdef MPI_MSG
+    use mpi_utility, only: mpisum_val
+#endif
     ! -- inout
     integer(I4), intent(in) :: wnum
     ! -- local
-    integer(I4) :: i, k, index_count, c_num, l_num
+    integer(I4) :: i, k, s, index_count, c_num, l_num, miss_num
     integer(I4), allocatable :: temp_wconn(:)
+    logical :: open_flag
+#ifdef MPI_MSG
+    integer(I4) :: sum_miss
+#endif
     !-------------------------------------------------------------------------------------------
     ! -- Check the column partition (col_part)
       call check_col_part()
@@ -1828,18 +1920,54 @@ module set_condition
     !$omp end do
     !$omp end parallel
 
-    index_count = 0
+    if (allocated(well_scrn)) then
+      deallocate(well_scrn)
+    end if
+    allocate(well_scrn(wnum))
+    index_count = 0 ; miss_num = 0
     do i = 1, wnum
+      s = 0 ; open_flag = .false.
+      if (allocated(scrn_top)) then
+        s = gmap_get(scrn_map, well_nflag(i))
+      end if
+      do k = st_well%ks(i), st_well%ke(i)
+        c_num = st_grid%nx*st_grid%ny*(k-1) + st_well%ij(i)
+        l_num = 0 ; l_num = gmap_get(st_conn%glo2loc_map, c_num)
+        if (l_num /= 0 .and. l_num <= ncalc .and. s /= 0) then
+          open_flag = open_flag .or. is_screen_cell(s, l_num)
+        end if
+      end do
+      if (s /= 0 .and. .not. open_flag) then
+        s = 0 ; miss_num = miss_num + 1
+      end if
+      well_scrn(i) = s
       do k = st_well%ks(i), st_well%ke(i)
         c_num = st_grid%nx*st_grid%ny*(k-1) + st_well%ij(i)
         l_num = 0 ; l_num = gmap_get(st_conn%glo2loc_map, c_num)
         if (l_num /= 0 .and. l_num <= ncalc) then
+          if (s /= 0) then
+            if (.not. is_screen_cell(s, l_num)) then
+              cycle
+            end if
+          end if
           index_count = index_count + 1
           temp_wconn(index_count) = l_num
         end if
       end do
       st_bcnd%well_index(i) = index_count
     end do
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Sum value for MPI (val)
+        call mpisum_val(miss_num, "well screen miss number", sum_miss)
+      miss_num = sum_miss
+    end if
+#endif
+    if (miss_num > scrn_miss .and. st_mpi%rank == 0) then
+      write(log_fnum,'(a,i0,a)') "Warning!! The screens of ", miss_num, " well(s) are "//&
+                                 "outside their cells. The cell thickness is used for them."
+    end if
+    scrn_miss = max(scrn_miss, miss_num)
 
     allocate(st_bcnd%well_conn(index_count))
     !$omp parallel do private(i)
@@ -2521,30 +2649,79 @@ module set_condition
     integer(I4), intent(in) :: wnum
     real(SP), intent(in) :: wksx(:), wksy(:)
     ! -- local
-    integer(I4) :: i, j, k
+    integer(I4) :: i, j, k, s, bad_scrn
     real(SP) :: cksxy
+    real(DP) :: hydk, kyx_rati, cell_rad, loss
+    real(DP), parameter :: TWO_PI = 2.0_DP*acos(-1.0_DP)
+    character(:), allocatable :: str_id
     !-------------------------------------------------------------------------------------------
     allocate(st_hydr%abyd_well(st_bcnd%well_index(wnum)))
     allocate(st_hydr%well_rati(st_bcnd%well_index(wnum)))
     allocate(st_hydr%deri_well(st_bcnd%well_index(wnum)))
+    allocate(st_hydr%open_top(st_bcnd%well_index(wnum)))
+    allocate(st_hydr%open_bott(st_bcnd%well_index(wnum)))
+    allocate(st_hydr%wcell_bott(st_bcnd%well_index(wnum)))
+    bad_scrn = huge(0)
     !$omp parallel
     !$omp do private(i)
     do i = 1, st_bcnd%well_index(wnum)
       st_hydr%abyd_well(i) = DZERO ; st_hydr%well_rati(i) = DZERO
-      st_hydr%deri_well(i) = DZERO
+      st_hydr%deri_well(i) = DZERO ; st_hydr%open_top(i) = DZERO ; st_hydr%open_bott(i) = DZERO
+      st_hydr%wcell_bott(i) = -huge(DONE)
     end do
     !$omp end do
 
-    !$omp do private(i, j, k, cksxy)
+    !$omp do private(i, j, k, s, cksxy, hydk, kyx_rati, cell_rad, loss)&
+    !$omp    reduction(min:bad_scrn)
     do i = 1, wnum
+      s = 0
+      if (allocated(scrn_top)) then
+        s = well_scrn(i)
+      end if
       do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
         j = st_bcnd%well_conn(k)
-        cksxy = (wksx(j)*wksy(j))**SHALF
-        st_hydr%abyd_well(k) = real(cksxy, kind=DP)*(st_geom%cell_top(j)-st_geom%cell_bot(j))
+        cksxy = (wksx(j)*wksy(j))**SHALF ; hydk = real(cksxy, kind=DP)
+        st_hydr%open_top(k) = st_geom%cell_top(j) ; st_hydr%open_bott(k) = st_geom%cell_bot(j)
+        if (s /= 0) then
+          st_hydr%open_top(k) = min(st_hydr%open_top(k), scrn_top(s))
+          st_hydr%open_bott(k) = max(st_hydr%open_bott(k), scrn_bott(s))
+          st_hydr%wcell_bott(k) = st_geom%cell_bot(j) -&
+                                 st_geom%cell_bot(st_bcnd%well_conn(st_bcnd%well_index(i)))
+          if (hydk > DZERO) then
+            ! head loss between the cell and the well by Peaceman (1983) with the skin
+            kyx_rati = sqrt(real(wksy(j), kind=DP)/real(wksx(j), kind=DP))
+            cell_rad = 0.28_DP*sqrt(kyx_rati*st_geom%cell_lenx(j)**2 +&
+                                    st_geom%cell_leny(j)**2/kyx_rati)/&
+                       (sqrt(kyx_rati) + DONE/sqrt(kyx_rati))
+            loss = log(cell_rad/scrn_rad(s)) +&
+                   (hydk/skin_hyd(s)-DONE)*log(skin_rad(s)/scrn_rad(s))
+            if (loss > DZERO) then
+              hydk = hydk*TWO_PI/loss
+            else
+              bad_scrn = min(bad_scrn, s)
+            end if
+          end if
+        end if
+        st_hydr%abyd_well(k) = hydk*(st_hydr%open_top(k)-st_hydr%open_bott(k))
       end do
+      if (s /= 0 .and. st_schm%well_bott_type == 0) then
+        ! the lowest conductive cell has no bottom so that the whole rate is pumped
+        do k = st_bcnd%well_index(i), st_bcnd%well_index(i-1)+1, -1
+          if (st_hydr%abyd_well(k) > DZERO) then
+            st_hydr%wcell_bott(k) = -huge(DONE)
+            exit
+          end if
+        end do
+      end if
     end do
     !$omp end do
     !$omp end parallel
+    if (bad_scrn /= huge(0)) then
+      allocate(character(get_ilen(scrn_id(bad_scrn))) :: str_id)
+      call conv_i2s(scrn_id(bad_scrn), str_id)
+      call write_err_stop("The head loss is not positive for well "//str_id//". Check the "//&
+                          "radii and the skin conductivity in well screen file.")
+    end if
 
   end subroutine set_wellconn
 
@@ -2911,8 +3088,7 @@ module set_condition
   ! get_calc_col -- Get columns of calculation cells
   !*********************************************************************************************
     ! -- modules
-    use types_module, only: gmap_set
-    use utility_module, only: iheap_sort, gmap_init, gmap_put
+    use utility_module, only: iheap_sort
     ! -- inout
     integer(I4), intent(in) :: cnum
     integer(I4), intent(out) :: col_num
@@ -2958,5 +3134,21 @@ module set_condition
 
   end subroutine get_calc_col
 #endif
+
+  function is_screen_cell(scrn_num, calc_num) result(open_flag)
+  !*********************************************************************************************
+  ! is_screen_cell -- Check whether the well screen is in the cell
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: scrn_num, calc_num
+    ! -- local
+    logical :: open_flag
+    !-------------------------------------------------------------------------------------------
+    open_flag = min(scrn_top(scrn_num), st_geom%cell_top(calc_num)) >&
+                max(scrn_bott(scrn_num), st_geom%cell_bot(calc_num))
+
+  end function is_screen_cell
 
 end module set_condition

@@ -652,6 +652,7 @@ module set_boundary
   !*********************************************************************************************
     ! -- modules
     use open_file, only: open_in_wellf, open_in_wlayf
+    use set_condition, only: read_wellscrn
 #ifdef MPI_MSG
     use mpi_set, only: cals_i4view
 #endif
@@ -722,6 +723,11 @@ module set_boundary
       else if (st_in_type%weke > 0 .and. st_mpi%rank == 0) then
         call write_logf("Ignored well end in timeseries input file.")
       end if
+    end if
+
+    if (st_in_type%scrn == 1) then
+      ! -- Read well screen file (wellscrn)
+        call read_wellscrn(st_in_path%scrn)
     end if
 
     st_bcnd%well_num = 0

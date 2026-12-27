@@ -682,8 +682,8 @@ module calc_function
     real(DP), intent(in) :: infwell(:)
     real(DP), intent(inout) :: welfunc(:)
     ! -- local
-    integer(I4) :: i, j, k
-    real(DP) :: cond_sum, head_ref, head_mean, cond, head_bott, flow
+    integer(I4) :: i, j, k, wcon_top
+    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, head_bott, flow
     logical :: bott_flag
     !-------------------------------------------------------------------------------------------
     if (st_schm%well_head_type == 1) then
@@ -700,11 +700,13 @@ module calc_function
     end if
 
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
-    !$acc   private(j, k, cond_sum, head_ref, head_mean, cond, head_bott, flow, bott_flag)
+    !$acc   private(j, k, wcon_top, well_resi, cond_sum, head_ref, head_mean, cond, head_bott,&
+    !$acc   flow, bott_flag)
     do i = 1, st_bcnd%well_num
       ! -- Calculate well head (well_head)
-        call calc_well_head(i, infwell, cond_sum, head_ref, head_mean, bott_flag)
-      if (cond_sum > DZERO) then
+        call calc_well_head(i, infwell, wcon_top, well_resi, cond_sum, head_ref, head_mean,&
+                            bott_flag)
+      if (cond_sum > DZERO .or. bott_flag) then
         !$acc loop seq
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
@@ -713,10 +715,12 @@ module calc_function
           if (st_schm%well_bott_type == 1) then
             head_bott = max(head_bott, DZERO)
           end if
-          if (bott_flag) then
+          if (k < wcon_top) then
+            flow = cond*(st_hydr%wcell_bott(k)-head_bott)
+          else if (bott_flag) then
             flow = -cond*head_bott
           else
-            flow = st_forc%read_well(i)*(cond/cond_sum) + cond*(head_mean-(head_bott-head_ref))
+            flow = well_resi*(cond/cond_sum) + cond*(head_mean-(head_bott-head_ref))
           end if
           !$acc atomic update
           welfunc(j) = welfunc(j) + flow
@@ -726,7 +730,8 @@ module calc_function
 
   end subroutine func_wellterm
 
-  subroutine calc_well_head(wnum, infwell, cond_sum, head_ref, head_mean, bott_flag)
+  subroutine calc_well_head(wnum, infwell, wcon_top, well_resi, cond_sum, head_ref, head_mean,&
+                            bott_flag)
   !*********************************************************************************************
   ! calc_well_head -- Calculate well head above the well bottom
   !*********************************************************************************************
@@ -735,31 +740,47 @@ module calc_function
     ! -- inout
     integer(I4), intent(in) :: wnum
     real(DP), intent(in) :: infwell(:)
-    real(DP), intent(out) :: cond_sum, head_ref, head_mean
+    integer(I4), intent(out) :: wcon_top
+    real(DP), intent(out) :: well_resi, cond_sum, head_ref, head_mean
     logical, intent(out) :: bott_flag
     ! -- local
-    integer(I4) :: j, k
-    real(DP) :: cond, head_bott
+    integer(I4) :: j, k, sta_wind, end_wind
+    real(DP) :: cond, cond_top, head_bott
     !-------------------------------------------------------------------------------------------
-    cond_sum = DZERO ; head_ref = DZERO ; head_mean = DZERO ; bott_flag = .false.
-    do k = st_bcnd%well_index(wnum-1)+1, st_bcnd%well_index(wnum)
-      j = st_bcnd%well_conn(k)
-      call calc_well_cond(wnum, k, infwell(j), cond)
-      head_bott = infwell(j) - st_forc%well_bott(wnum)
-      if (st_schm%well_bott_type == 1) then
-        head_bott = max(head_bott, DZERO)
+    sta_wind = st_bcnd%well_index(wnum-1) + 1 ; end_wind = st_bcnd%well_index(wnum)
+    wcon_top = sta_wind ; well_resi = st_forc%read_well(wnum) ; bott_flag = .false.
+    do
+      cond_sum = DZERO ; cond_top = DZERO ; head_ref = DZERO ; head_mean = DZERO
+      do k = wcon_top, end_wind
+        j = st_bcnd%well_conn(k)
+        call calc_well_cond(wnum, k, infwell(j), cond)
+        head_bott = infwell(j) - st_forc%well_bott(wnum)
+        if (st_schm%well_bott_type == 1) then
+          head_bott = max(head_bott, DZERO)
+        end if
+        if (k == wcon_top) then
+          head_ref = head_bott ; cond_top = cond
+        end if
+        cond_sum = cond_sum + cond ; head_mean = head_mean + cond*(head_bott-head_ref)
+      end do
+      if (cond_sum <= DZERO) then
+        exit
       end if
-      if (k == st_bcnd%well_index(wnum-1)+1) then
-        head_ref = head_bott
+      head_mean = head_mean/cond_sum
+      if (wcon_top == end_wind) then
+        exit
+      else if (head_ref + head_mean + well_resi/cond_sum >= st_hydr%wcell_bott(wcon_top)) then
+        exit
       end if
-      cond_sum = cond_sum + cond ; head_mean = head_mean + cond*(head_bott-head_ref)
+      ! the well level is below the highest cell, which flows only down to its own bottom
+      well_resi = well_resi + cond_top*(head_ref-st_hydr%wcell_bott(wcon_top))
+      wcon_top = wcon_top + 1
     end do
     if (cond_sum > DZERO) then
-      head_mean = head_mean/cond_sum
       if (st_schm%well_bott_type == 1 .and. st_forc%read_well(wnum) < DZERO) then
-        bott_flag = head_ref + head_mean + st_forc%read_well(wnum)/cond_sum <= DZERO
+        bott_flag = head_ref + head_mean + well_resi/cond_sum <= DZERO
       end if
-    else if (st_bcnd%well_index(wnum) > st_bcnd%well_index(wnum-1)) then
+    else if (end_wind >= sta_wind) then
       bott_flag = st_forc%read_well(wnum) < DZERO
     end if
 
@@ -767,7 +788,7 @@ module calc_function
 
   subroutine calc_well_cond(wnum, wind, head, cond, dcond)
   !*********************************************************************************************
-  ! calc_well_cond -- Calculate well conductance from the wet part of the cell
+  ! calc_well_cond -- Calculate well conductance from the wet part of the open interval
   !*********************************************************************************************
     ! -- modules
     !$acc routine seq
@@ -777,12 +798,11 @@ module calc_function
     real(DP), intent(out) :: cond
     real(DP), intent(out), optional :: dcond
     ! -- local
-    integer(I4) :: c
     real(DP), parameter :: WET_MIN = 1.00E-06_DP
     real(DP) :: thick, wet_rati, wet_low
     !-------------------------------------------------------------------------------------------
-    c = st_bcnd%well_conn(wind) ; thick = st_geom%cell_top(c) - st_geom%cell_bot(c)
-    wet_rati = (head-st_geom%cell_bot(c))/thick
+    thick = st_hydr%open_top(wind) - st_hydr%open_bott(wind)
+    wet_rati = (head-st_hydr%open_bott(wind))/thick
     ! the lowest cell keeps a small part so that a dry well still has a place to flow
     wet_low = merge(WET_MIN, DZERO, wind == st_bcnd%well_index(wnum))
     cond = st_hydr%abyd_well(wind)*min(max(wet_rati, wet_low), DONE)

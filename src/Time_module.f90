@@ -1799,9 +1799,9 @@ module time_module
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, j, k
-    real(DP) :: tot_cond
+    real(DP) :: tot_cond, w2c_flow, well_flow
     real(DP), allocatable :: temp_whead(:)
-    logical :: bott_flag
+    logical :: cut_flag
     !-------------------------------------------------------------------------------------------
     allocate(temp_whead(st_bcnd%well_num))
     !$omp parallel do private(i)
@@ -1812,31 +1812,34 @@ module time_module
 
     cut_num = 0 ; cut_rate = DZERO
     do i = 1, st_bcnd%well_num
-      tot_cond = DZERO
+      tot_cond = DZERO ; well_flow = DZERO ; cut_flag = .false.
       do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
         j = st_bcnd%well_conn(k)
         tot_cond = tot_cond + st_sol%rel_perm(j)*st_hydr%abyd_well(k)
       end do
       if (tot_cond /= DZERO) then
-        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond ; bott_flag = .false.
+        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond
         if (st_schm%well_bott_type == 1 .and. st_forc%read_well(i) < DZERO .and.&
             whead_new(i) < st_forc%well_bott(i)) then
-          bott_flag = .true. ; whead_new(i) = st_forc%well_bott(i)
-          cut_num = cut_num + 1 ; cut_rate = cut_rate - st_forc%read_well(i)
+          cut_flag = .true. ; whead_new(i) = st_forc%well_bott(i)
         end if
 
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
           if (st_forc%read_well(i) > DZERO .or. whead_new(i) > st_forc%well_bott(i) .or.&
               st_sol%head_new(j) > st_forc%well_bott(i)) then
-            st_forc%calc_well(j) = st_forc%calc_well(j) + st_sol%rel_perm(j)*&
-                                   st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
-            if (bott_flag) then
-              cut_rate = cut_rate + st_sol%rel_perm(j)*st_hydr%abyd_well(k)*&
-                                    (whead_new(i)-st_sol%head_new(j))
-            end if
+            w2c_flow = st_sol%rel_perm(j)*st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
+            st_forc%calc_well(j) = st_forc%calc_well(j) + w2c_flow
+            well_flow = well_flow + w2c_flow
+          else
+            cut_flag = .true.
           end if
         end do
+      else if (st_bcnd%well_index(i) > st_bcnd%well_index(i-1)) then
+        cut_flag = .true.
+      end if
+      if (cut_flag .and. well_flow > st_forc%read_well(i)) then
+        cut_num = cut_num + 1 ; cut_rate = cut_rate + well_flow - st_forc%read_well(i)
       end if
     end do
 

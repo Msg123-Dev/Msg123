@@ -322,7 +322,8 @@ module write_output
 
     end if
 
-    if (st_in_type%well >= 0 .and. st_schm%well_bott_type == 1) then
+    if (st_in_type%well >= 0 .and. (st_schm%well_bott_type == 1 .or.&
+        st_schm%well_head_type == 1)) then
       ! -- Write reduced pumping at the well bottom in log file (well_cut)
         call write_well_cut(st_sol)
     end if

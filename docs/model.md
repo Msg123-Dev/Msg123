@@ -160,6 +160,18 @@ with `well_head_type = 1`, and the recharge rejection with `rech_hort_type = 1` 
 v1.5.0, all but the water level came from the initial heads there, so the answer could depend
 on the initial heads.
 
+In a steady-state run, each group of connected cells needs a sea, river or lake boundary.
+Without one, nothing sets the level of its heads, except where water leaves through the ground
+surface. Cells that are not calculated can cut a region into parts, and then each part is such
+a group. A part without a boundary of its own can also be connected by a well to a part that
+has one.
+
+Msg123 checks this at the start, for each region with `calcreg_neib = 0` and for the whole
+calculation domain with `calcreg_neib = 1`. It does not find a part that is cut off inside a
+region. For such a part, the run can stop with
+`Nan detected in the steady state calculation.` It can also end without a message, with heads
+in that part that depend on the initial heads.
+
 ## Surface water
 
 The top calculated cell of each column exchanges water with the ground surface:

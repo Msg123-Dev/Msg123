@@ -342,50 +342,6 @@ module calc_parameter
 
   end subroutine calc_kr_vgm
 
-  function log_one_plus(x_val) result(log_val)
-  !*********************************************************************************************
-  ! log_one_plus -- Calculate log(1+x) without cancellation for small x
-  !*********************************************************************************************
-    ! -- modules
-
-    !$acc routine seq
-    ! -- inout
-    real(DP), intent(in) :: x_val
-    ! -- local
-    real(DP) :: log_val, sum_val
-    !-------------------------------------------------------------------------------------------
-    sum_val = DONE+x_val
-    if (sum_val == DONE) then
-      log_val = x_val
-    else
-      log_val = log(sum_val)*(x_val/(sum_val-DONE))
-    end if
-
-  end function log_one_plus
-
-  function exp_minus_one(x_val) result(dif_val)
-  !*********************************************************************************************
-  ! exp_minus_one -- Calculate exp(x)-1 without cancellation for small x
-  !*********************************************************************************************
-    ! -- modules
-
-    !$acc routine seq
-    ! -- inout
-    real(DP), intent(in) :: x_val
-    ! -- local
-    real(DP) :: dif_val, exp_val
-    !-------------------------------------------------------------------------------------------
-    exp_val = exp(x_val)
-    if (exp_val == DONE) then
-      dif_val = x_val
-    else if (exp_val-DONE == -DONE) then
-      dif_val = -DONE
-    else
-      dif_val = (exp_val-DONE)*x_val/log(exp_val)
-    end if
-
-  end function exp_minus_one
-
   subroutine calc_hyd_geoharm(srato1, srato2, hyd_c1, hyd_c2, d1, d2, hyd_gh)
   !*********************************************************************************************
   ! calc_hyd_geoharm -- Calculate hydradulic conductivity by geometric and harmonic
@@ -500,5 +456,49 @@ module calc_parameter
     hyd_arith = (c1+c2)*d12
 
   end subroutine calc_hyd_arith
+
+  function log_one_plus(x_val) result(log_val)
+  !*********************************************************************************************
+  ! log_one_plus -- Calculate log(1+x) without cancellation for small x
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    real(DP), intent(in) :: x_val
+    ! -- local
+    real(DP) :: log_val, sum_val
+    !-------------------------------------------------------------------------------------------
+    sum_val = DONE+x_val
+    if (sum_val == DONE) then
+      log_val = x_val
+    else
+      log_val = log(sum_val)*(x_val/(sum_val-DONE))
+    end if
+
+  end function log_one_plus
+
+  function exp_minus_one(x_val) result(dif_val)
+  !*********************************************************************************************
+  ! exp_minus_one -- Calculate exp(x)-1 without cancellation for small x
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    real(DP), intent(in) :: x_val
+    ! -- local
+    real(DP) :: dif_val, exp_val
+    !-------------------------------------------------------------------------------------------
+    exp_val = exp(x_val)
+    if (exp_val == DONE) then
+      dif_val = x_val
+    else if (exp_val-DONE == -DONE) then
+      dif_val = -DONE
+    else
+      dif_val = (exp_val-DONE)*x_val/log(exp_val)
+    end if
+
+  end function exp_minus_one
 
 end module calc_parameter

@@ -1663,24 +1663,6 @@ module read_input
 
   end subroutine check_grid_loc
 
-  function diag13_outside(x1, x2, x3, x4, y1, y2, y3, y4) result(outside)
-  !*********************************************************************************************
-  ! diag13_outside -- Check whether diagonal 1-3 runs outside the plan quadrilateral
-  !*********************************************************************************************
-    ! -- modules
-
-    ! -- inout
-    real(DP), intent(in) :: x1, x2, x3, x4, y1, y2, y3, y4
-    ! -- local
-    logical :: outside
-    real(DP) :: a123, a134
-    !-------------------------------------------------------------------------------------------
-    a123 = (x2-x1)*(y3-y1) - (y2-y1)*(x3-x1)
-    a134 = (x3-x1)*(y4-y1) - (y3-y1)*(x4-x1)
-    outside = a123*a134 < DZERO
-
-  end function diag13_outside
-
   subroutine check_tinp(tinp_type, all_type, tinp_path, tinp_name, tinp_unit)
   !*********************************************************************************************
   ! check_tinp -- Check timeseries input file
@@ -2002,5 +1984,23 @@ module read_input
     end do
 
   end function find_nml_name
+
+  function diag13_outside(x1, x2, x3, x4, y1, y2, y3, y4) result(outside)
+  !*********************************************************************************************
+  ! diag13_outside -- Check whether diagonal 1-3 runs outside the plan quadrilateral
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    real(DP), intent(in) :: x1, x2, x3, x4, y1, y2, y3, y4
+    ! -- local
+    logical :: outside
+    real(DP) :: a123, a134
+    !-------------------------------------------------------------------------------------------
+    a123 = (x2-x1)*(y3-y1) - (y2-y1)*(x3-x1)
+    a134 = (x3-x1)*(y4-y1) - (y3-y1)*(x4-x1)
+    outside = a123*a134 < DZERO
+
+  end function diag13_outside
 
 end module read_input

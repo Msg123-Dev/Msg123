@@ -1970,7 +1970,7 @@ module set_condition
     end if
     scrn_miss = max(scrn_miss, miss_num)
 
-    allocate(st_bcnd%well_conn(index_count))
+    allocate(st_bcnd%well_conn(max(index_count,1)))
     !$omp parallel do private(i)
     do i = 1, index_count
       st_bcnd%well_conn(i) = temp_wconn(i)
@@ -2650,22 +2650,21 @@ module set_condition
     integer(I4), intent(in) :: wnum
     real(SP), intent(in) :: wksx(:), wksy(:)
     ! -- local
-    integer(I4) :: i, j, k, s, bad_scrn
+    integer(I4) :: i, j, k, s, bad_scrn, wcell_num
     real(SP) :: cksxy
     real(DP) :: hydk, kyx_rati, cell_rad, loss
     real(DP), parameter :: TWO_PI = 2.0_DP*acos(-1.0_DP)
     character(:), allocatable :: str_id
     !-------------------------------------------------------------------------------------------
-    allocate(st_hydr%abyd_well(st_bcnd%well_index(wnum)))
-    allocate(st_hydr%well_rati(st_bcnd%well_index(wnum)))
-    allocate(st_hydr%deri_well(st_bcnd%well_index(wnum)))
-    allocate(st_hydr%open_top(st_bcnd%well_index(wnum)))
-    allocate(st_hydr%open_bott(st_bcnd%well_index(wnum)))
-    allocate(st_hydr%wcell_bott(st_bcnd%well_index(wnum)))
+    ! the GPU does not find arrays of length 0
+    wcell_num = max(st_bcnd%well_index(wnum), 1)
+    allocate(st_hydr%abyd_well(wcell_num), st_hydr%well_rati(wcell_num))
+    allocate(st_hydr%deri_well(wcell_num), st_hydr%open_top(wcell_num))
+    allocate(st_hydr%open_bott(wcell_num), st_hydr%wcell_bott(wcell_num))
     bad_scrn = huge(0)
     !$omp parallel
     !$omp do private(i)
-    do i = 1, st_bcnd%well_index(wnum)
+    do i = 1, wcell_num
       st_hydr%abyd_well(i) = DZERO ; st_hydr%well_rati(i) = DZERO
       st_hydr%deri_well(i) = DZERO ; st_hydr%open_top(i) = DZERO ; st_hydr%open_bott(i) = DZERO
       st_hydr%wcell_bott(i) = -huge(DONE)

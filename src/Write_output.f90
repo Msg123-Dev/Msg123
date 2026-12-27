@@ -669,6 +669,7 @@ module write_output
       write(mass_fnum,msformat) time_out, (st_msglo%con(i), st_msglo%sto(i),&
             st_msglo%rec(i), st_msglo%wel(i), st_msglo%sur(i), st_msglo%riv(i),&
             st_msglo%lak(i), st_msglo%sea(i), st_msglo%tot(i), i = 1, msout_tnum)
+      flush(mass_fnum)
     end if
 
   end subroutine write_out_massf

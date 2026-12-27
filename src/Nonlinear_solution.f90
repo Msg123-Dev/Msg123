@@ -585,6 +585,7 @@ module nonlinear_solution
 
     if (st_mpi%rank == 0) then
       write(conv_fnum,16) res_l1
+      flush(conv_fnum) ; flush(log_fnum)
     end if
 
     if (.not. st_time%conv_flag .and. st_sim%sim_type /= -1 .and.&

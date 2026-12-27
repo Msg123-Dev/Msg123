@@ -87,7 +87,7 @@ program msg123
   ! -- Allocate solution variable for time step (solvar)
     call allocate_solvar(st_sol, st_matrix)
   ! -- Allocate for calculate function value (calfun)
-    call allocate_calfun(st_matrix)
+    call allocate_calfun()
   ! -- Allocate for matrix and vector (matvec)
     call allocate_matvec(st_matrix, st_coef)
   ! -- Allocate for nonlinear solution work arrays (nonlin)

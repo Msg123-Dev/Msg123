@@ -4,7 +4,7 @@ module nonlinear_solution
   use constval_module, only: BLOCKLEN, DZERO, DONE, DHALF, DTWO, DSMAL
   use types_module, only: sol_set, matrix_set
   use utility_module, only: log_fnum, sum_block, st_mpi, add_sum_block, gpu_now, gpu_run
-  use initial_module, only: st_sim, st_ctrl
+  use initial_module, only: st_sim, st_ctrl, st_schm
   use read_input, only: len_scal, len_scal_inv, z_base
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
@@ -883,10 +883,11 @@ module nonlinear_solution
   !*********************************************************************************************
     ! -- modules
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use calc_function, only: calc_vecjacf
+    use linear_solution, only: calc_matvec, add_wellflow
     use check_simulation, only: calc_res_weight
 #ifdef MPI_MSG
     use mpi_utility, only: mpimax_val
+    use mpi_solve, only: senrec_rvectv
 #endif
     ! -- inout
     integer(I4), intent(in) :: wpass_num
@@ -916,16 +917,20 @@ module nonlinear_solution
     !-------------------------------------------------------------------------------------------
     l2_new2 = l2_new ; lam = DONE ; lam2 = DZERO ; lam_length = DZERO
     maxsf = .false. ; wpass_flag = .false. ; wmode = .false.
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, ncalc
-      jacvec(i) = DZERO
-    end do
-    !$omp end parallel do
-    ! -- Calculate vector by jacobi-free (vecjacf)
-      call calc_vecjacf(1, st_sol%head_change, st_sol%stor_old, st_sol%stor_new,&
-                        st_sol%surf_head, st_sol%head_pre, st_sol%srat_new, st_sol%rel_perm,&
-                        st_sol%surf_rati, pre_f, st_mat, jacvec)
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Send and Receive real vector value (rvectv)
+        call senrec_rvectv(st_sol%head_change)
+    end if
+#endif
+    ! -- Calculate matrix-vector multiplication (matvec)
+      call calc_matvec(ncalc, st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
+                       st_sol%head_change, st_mat%array_var(1)%dmat,&
+                       st_mat%array_var(1)%lumat, jacvec)
+    if (st_schm%well_head_type == 2) then
+      ! -- Add well flow between separate layers (wellflow)
+        call add_wellflow(DONE, st_sol%head_change, jacvec)
+    end if
 
     step_len = pnorm
 
@@ -942,7 +947,7 @@ module nonlinear_solution
       !$acc loop vector reduction(+:slope, l2_jac)
 #endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
-        slope = slope + st_mat%array_var(1)%rhs(i)*jacvec(i)
+        slope = slope - st_mat%array_var(1)%rhs(i)*jacvec(i)
         l2_jac = l2_jac + jacvec(i)*jacvec(i)
       end do
       sum_block(b,1) = slope ; sum_block(b,2) = l2_jac
@@ -1029,7 +1034,7 @@ module nonlinear_solution
             !$acc loop vector reduction(+:slope)
 #endif
             do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
-              slope = slope + res_wgt(i)*res_wgt(i)*st_mat%array_var(1)%rhs(i)*jacvec(i)
+              slope = slope - res_wgt(i)*res_wgt(i)*st_mat%array_var(1)%rhs(i)*jacvec(i)
             end do
             sum_block(b,1) = slope
           end do

@@ -18,7 +18,7 @@ module calc_function
 
   implicit none
   private
-  public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass, calc_vecjacf
+  public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
   public :: calc_rech_geog, calc_well_head, calc_well_cond
@@ -32,19 +32,17 @@ module calc_function
   real(DP), allocatable :: delh_s(:), elev_rati(:)
   real(DP), allocatable :: surf_work(:)
   real(DP), allocatable :: delh_r(:), delh_l(:), seal_flow(:)
-  real(DP), allocatable :: jcvec(:), tempf2(:)
-  real(DP), allocatable :: pert_stor(:), pert_srat(:), pert_rperm(:), pert_surfr(:)
 
   contains
 
-  subroutine allocate_calfun(stmat)
+  subroutine allocate_calfun()
   !*********************************************************************************************
   ! allocate_calfun -- Allocate for calculate function value
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    type(matrix_set), intent(in) :: stmat
+
     ! -- local
     !-------------------------------------------------------------------------------------------
     allocate(stof(ncalc), conf(ncalc), welf(ncalc), seaf(ncalc))
@@ -56,9 +54,6 @@ module calc_function
     allocate(delh_s(ncals), elev_rati(ncals))
     allocate(surf_work(ncals))
     allocate(delh_r(st_bcnd%rive_num), delh_l(st_bcnd%lake_num), seal_flow(st_bcnd%seal_num))
-    allocate(jcvec(stmat%nreg_num), tempf2(ncalc))
-    allocate(pert_stor(stmat%nreg_num), pert_srat(stmat%nreg_num))
-    allocate(pert_rperm(stmat%nreg_num), pert_surfr(ncals))
 
   end subroutine allocate_calfun
 
@@ -74,8 +69,8 @@ module calc_function
 
     !-------------------------------------------------------------------------------------------
     !$acc enter data create(stof, conf, welf, seaf, funcvs, recf, surf, rivf, lakf, stor_work,&
-    !$acc   conn_flow, scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow,&
-    !$acc   jcvec, tempf2, pert_stor, pert_srat, pert_rperm, pert_surfr) if(gpu_run)
+    !$acc   conn_flow, scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow)&
+    !$acc   if(gpu_run)
 
   end subroutine enter_gpu_calfun
 
@@ -1012,139 +1007,5 @@ module calc_function
     !$omp end parallel
 
   end subroutine func_sealterm
-
-  subroutine calc_vecjacf(vj, injv, stold, stnew, surfh, injx, snew, rperm, surfr, injf, stmat,&
-                          outjv)
-  !*********************************************************************************************
-  ! calc_vecjacf -- Calculate vector by jacobi-free
-  !*********************************************************************************************
-    ! -- modules
-#ifdef MPI_MSG
-    use mpi_utility, only: mpisum_val
-#endif
-    ! -- inout
-    integer(I4), intent(in) :: vj
-    real(DP), intent(in) :: injv(:), stold(:), stnew(:), surfh(:), injx(:), snew(:), rperm(:)
-    real(DP), intent(in) :: surfr(:), injf(:)
-    type(matrix_set), intent(in) :: stmat
-    real(DP), intent(out) :: outjv(:)
-    ! -- local
-    integer(I4) :: i, b, block_num
-    integer(I4) :: vj_num, vj_regnum
-    real(DP), parameter :: JFREE_EPS = epsilon(1.00_DP)
-    real(DP) :: eps, eps_inv, l2_x, l2_v, l1_v, sign
-#ifdef MPI_MSG
-    real(DP) :: sum_l2
-#endif
-    !-------------------------------------------------------------------------------------------
-    vj_num = stmat%crs_index(vj)%unknow
-    vj_regnum = size(injx)
-
-    !$omp parallel
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_regnum
-      jcvec(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_num
-      tempf2(i) = DZERO
-    end do
-    !$omp end do
-    !$omp end parallel
-
-    ! Brown and Saad version
-    block_num = (vj_num-1)/BLOCKLEN + 1
-    !$omp parallel do private(b, i, l2_v, l2_x, l1_v)
-    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(l2_v,&
-    !$acc   l2_x, l1_v)
-    do b = 1, block_num
-      l2_v = DZERO ; l2_x = DZERO ; l1_v = DZERO
-#ifdef ACC_ORDERED_SUM
-      !$acc loop seq
-#else
-      !$acc loop vector reduction(+:l2_v, l2_x, l1_v)
-#endif
-      do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, vj_num)
-        l2_v = l2_v + injv(i)*injv(i)
-        l2_x = l2_x + injx(i)*injv(i)
-        l1_v = l1_v + abs(injv(i))
-      end do
-      sum_block(b,1) = l2_v ; sum_block(b,2) = l2_x ; sum_block(b,3) = l1_v
-    end do
-    !$omp end parallel do
-    !$acc update self(sum_block) if(gpu_now)
-    l2_v = add_sum_block(block_num, 1) ; l2_x = add_sum_block(block_num, 2)
-    l1_v = add_sum_block(block_num, 3)
-
-#ifdef MPI_MSG
-    if (st_mpi%totn /= 1) then
-      ! -- Sum value for MPI (val)
-        call mpisum_val(l2_v, "jacobian-free v l2-norm", sum_l2)
-      l2_v = sum_l2
-      ! -- Sum value for MPI (val)
-        call mpisum_val(l2_x, "jacobian-free x l2-norm", sum_l2)
-      l2_x = sum_l2
-      ! -- Sum value for MPI (val)
-        call mpisum_val(l1_v, "jacobian-free v l1-norm", sum_l2)
-      l1_v = sum_l2
-    end if
-#endif
-
-    if (l2_v <= DZERO) then
-      !$omp parallel do private(i)
-      !$acc parallel loop gang vector if(gpu_now) default(present)
-      do i = 1, vj_num
-        outjv(i) = DZERO
-      end do
-      !$omp end parallel do
-      return
-    end if
-
-    if (l2_x < DZERO) then
-      sign = -DONE
-    else
-      sign = DONE
-    end if
-
-    eps = sign*sqrt(JFREE_EPS)*max(abs(l2_x),l1_v)/l2_v
-    eps_inv = DONE/eps
-
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_num
-      jcvec(i) = injx(i) + eps*injv(i)
-    end do
-    !$omp end parallel do
-
-    !$omp parallel
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_regnum
-      pert_stor(i) = stnew(i) ; pert_srat(i) = snew(i) ; pert_rperm(i) = rperm(i)
-    end do
-    !$omp end do
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
-    do i = 1, ncals
-      pert_surfr(i) = surfr(i)
-    end do
-    !$omp end do
-    !$omp end parallel
-
-    ! -- Calculate function value (func)
-      call calc_func(stold, surfh, stmat, pert_stor, jcvec, pert_srat, pert_rperm, pert_surfr,&
-                     tempf2)
-
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_num
-      outjv(i) = -(tempf2(i)-injf(i))*eps_inv
-    end do
-    !$omp end parallel do
-
-  end subroutine calc_vecjacf
 
 end module calc_function

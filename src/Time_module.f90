@@ -8,7 +8,8 @@ module time_module
   use initial_module, only: st_rech, st_prec, st_evap, st_well, st_riwl, st_riwd, st_ribl
   use initial_module, only: st_ride, st_riwi, st_rile, st_ribk, st_ribt, st_lawl, st_lawd
   use initial_module, only: st_labl, st_laar, st_step_flag, st_schm, st_out_step, st_out_unit
-  use initial_module, only: st_labk, st_labt, st_rfra, st_init, conv_unit_sec, conv_sec_unit
+  use initial_module, only: st_labk, st_labt, st_rfra, st_weks, st_weke, st_init
+  use initial_module, only: conv_unit_sec, conv_sec_unit
   use open_file, only: st_intre, st_intpr, st_intev
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
@@ -89,7 +90,8 @@ module time_module
     !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
-    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
+    !$acc   st_hydr%wcell_bott) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -159,7 +161,8 @@ module time_module
     !$acc   st_forc%calc_well, st_forc%well_bott, st_bcnd%rech2cals, st_bcnd%root_num,&
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
-    !$acc   st_hydr%abyd_surf, st_hydr%rech_area) if(gpu_run)
+    !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
+    !$acc   st_hydr%wcell_bott) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
@@ -352,6 +355,8 @@ module time_module
     st_step_flag%labk = merge(1, 0, st_labk%etime <= st_init%rest_time)
     st_step_flag%labt = merge(1, 0, st_labt%etime <= st_init%rest_time)
     st_step_flag%rfra = merge(1, 0, st_rfra%etime <= st_init%rest_time)
+    st_step_flag%weks = merge(1, 0, st_weks%etime <= st_init%rest_time)
+    st_step_flag%weke = merge(1, 0, st_weke%etime <= st_init%rest_time)
 
   end subroutine set_rest_flag
 
@@ -474,12 +479,49 @@ module time_module
         end if
         st_step_flag%well = 0
         st_well%etime = DINFI
-      else
-        deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
-                   st_bcnd%well_index, st_bcnd%well_conn)
-        if (st_bcnd%well_num /= 0) then
-          deallocate(st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well)
+      end if
+    end if
+
+    if (st_step_flag%weks == 1) then
+      bound_name = "well start layer"
+      ! -- Read next time (next)
+        call read_next(st_in_type%weks, st_weks%fnum, st_weks%multi, bound_name, st_weks%totn,&
+                       st_step_flag%weks, st_weks%etime, ierr)
+      if (ierr /= 0) then
+        if (st_mpi%rank == 0) then
+          write(str_time,'(f0.3)') st_time%now_time
+          err_mes = "Read final time step "//bound_name//" file at "//trim(str_time)//&
+                    trim(st_sim%cal_unit)
+          call write_logf(err_mes)
         end if
+        st_step_flag%weks = 0
+        st_weks%etime = DINFI
+      end if
+    end if
+
+    if (st_step_flag%weke == 1) then
+      bound_name = "well end layer"
+      ! -- Read next time (next)
+        call read_next(st_in_type%weke, st_weke%fnum, st_weke%multi, bound_name, st_weke%totn,&
+                       st_step_flag%weke, st_weke%etime, ierr)
+      if (ierr /= 0) then
+        if (st_mpi%rank == 0) then
+          write(str_time,'(f0.3)') st_time%now_time
+          err_mes = "Read final time step "//bound_name//" file at "//trim(str_time)//&
+                    trim(st_sim%cal_unit)
+          call write_logf(err_mes)
+        end if
+        st_step_flag%weke = 0
+        st_weke%etime = DINFI
+      end if
+    end if
+
+    if (max(st_step_flag%well, st_step_flag%weks, st_step_flag%weke) == 1) then
+      deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
+                 st_bcnd%well_index, st_bcnd%well_conn)
+      if (st_bcnd%well_num /= 0) then
+        deallocate(st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%open_top,&
+                   st_hydr%open_bott, st_hydr%wcell_bott)
       end if
     end if
 
@@ -1070,7 +1112,8 @@ module time_module
     min_step = min(st_rech%etime, st_well%etime, st_seal%etime, st_prec%etime, st_evap%etime,&
                    st_riwl%etime, st_riwd%etime, st_ribl%etime, st_ride%etime, st_riwi%etime,&
                    st_rile%etime, st_ribk%etime, st_ribt%etime, st_lawl%etime, st_lawd%etime,&
-                   st_labl%etime, st_laar%etime, st_labk%etime, st_labt%etime, st_rfra%etime)
+                   st_labl%etime, st_laar%etime, st_labk%etime, st_labt%etime, st_rfra%etime,&
+                   st_weks%etime, st_weke%etime)
     endout_flag = min_step /= st_sim%end_time
     if (min_step <= st_time%current_t) then
       min_step = st_sim%end_time
@@ -1175,7 +1218,7 @@ module time_module
       st_step_flag%rech = 1
     end if
 
-    if (st_step_flag%well == 1) then
+    if (max(st_step_flag%well, st_step_flag%weks, st_step_flag%weke) == 1) then
       ! -- Assign well value (wellv)
         call assign_wellv(st_in_type%well, st_in_type%weks, st_in_type%weke, st_bcnd%well_num)
       if (allocated(st_forc%read_well)) then
@@ -1183,7 +1226,7 @@ module time_module
           call check_input_nan(st_forc%read_well, "well", st_time%now_time)
       end if
 
-      st_step_flag%well = 0
+      st_step_flag%well = 0 ; st_step_flag%weks = 0 ; st_step_flag%weke = 0
       if (st_bcnd%well_num /= 0) then
         ! -- Set well connectivity (wellconn)
           call set_wellconn(st_bcnd%well_num, st_hydr%read_hydx, st_hydr%read_hydy)
@@ -1192,6 +1235,12 @@ module time_module
 
     if (st_well%etime == next_time) then
       st_step_flag%well = 1
+    end if
+    if (st_weks%etime == next_time) then
+      st_step_flag%weks = 1
+    end if
+    if (st_weke%etime == next_time) then
+      st_step_flag%weke = 1
     end if
 
     prec_stepflag = 0
@@ -1799,9 +1848,9 @@ module time_module
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, j, k
-    real(DP) :: tot_cond
+    real(DP) :: tot_cond, w2c_flow, well_flow
     real(DP), allocatable :: temp_whead(:)
-    logical :: bott_flag
+    logical :: cut_flag
     !-------------------------------------------------------------------------------------------
     allocate(temp_whead(st_bcnd%well_num))
     !$omp parallel do private(i)
@@ -1812,31 +1861,34 @@ module time_module
 
     cut_num = 0 ; cut_rate = DZERO
     do i = 1, st_bcnd%well_num
-      tot_cond = DZERO
+      tot_cond = DZERO ; well_flow = DZERO ; cut_flag = .false.
       do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
         j = st_bcnd%well_conn(k)
         tot_cond = tot_cond + st_sol%rel_perm(j)*st_hydr%abyd_well(k)
       end do
       if (tot_cond /= DZERO) then
-        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond ; bott_flag = .false.
+        whead_new(i) = temp_whead(i) + st_forc%read_well(i)/tot_cond
         if (st_schm%well_bott_type == 1 .and. st_forc%read_well(i) < DZERO .and.&
             whead_new(i) < st_forc%well_bott(i)) then
-          bott_flag = .true. ; whead_new(i) = st_forc%well_bott(i)
-          cut_num = cut_num + 1 ; cut_rate = cut_rate - st_forc%read_well(i)
+          cut_flag = .true. ; whead_new(i) = st_forc%well_bott(i)
         end if
 
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
           if (st_forc%read_well(i) > DZERO .or. whead_new(i) > st_forc%well_bott(i) .or.&
               st_sol%head_new(j) > st_forc%well_bott(i)) then
-            st_forc%calc_well(j) = st_forc%calc_well(j) + st_sol%rel_perm(j)*&
-                                   st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
-            if (bott_flag) then
-              cut_rate = cut_rate + st_sol%rel_perm(j)*st_hydr%abyd_well(k)*&
-                                    (whead_new(i)-st_sol%head_new(j))
-            end if
+            w2c_flow = st_sol%rel_perm(j)*st_hydr%abyd_well(k)*(whead_new(i)-st_sol%head_new(j))
+            st_forc%calc_well(j) = st_forc%calc_well(j) + w2c_flow
+            well_flow = well_flow + w2c_flow
+          else
+            cut_flag = .true.
           end if
         end do
+      else if (st_bcnd%well_index(i) > st_bcnd%well_index(i-1)) then
+        cut_flag = .true.
+      end if
+      if (cut_flag .and. well_flow > st_forc%read_well(i)) then
+        cut_num = cut_num + 1 ; cut_rate = cut_rate + well_flow - st_forc%read_well(i)
       end if
     end do
 
@@ -1942,6 +1994,12 @@ module time_module
     if (st_step_flag%rfra == 1) then
       write(conv_fnum,cond_format) "Changed root fraction at ", st_time%now_time
     end if
+    if (st_step_flag%weks == 1) then
+      write(conv_fnum,cond_format) "Changed well start layer at ", st_time%now_time
+    end if
+    if (st_step_flag%weke == 1) then
+      write(conv_fnum,cond_format) "Changed well end layer at ", st_time%now_time
+    end if
 
   end subroutine write_bound_change
 
@@ -2036,6 +2094,14 @@ module time_module
     !$omp section
     if (st_step_flag%rfra == 1) then
       st_step_flag%rfra = 0
+    end if
+    !$omp section
+    if (st_step_flag%weks == 1) then
+      st_step_flag%weks = 0
+    end if
+    !$omp section
+    if (st_step_flag%weke == 1) then
+      st_step_flag%weke = 0
     end if
     !$omp end parallel sections
 

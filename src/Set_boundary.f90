@@ -5,14 +5,13 @@ module set_boundary
   use types_module, only: rlbc_set, bfview_set, bound_fview
   use utility_module, only: st_mpi, write_logf, write_err_stop, get_ilen, conv_i2s
   use initial_module, only: in_type, st_in_type, st_rivf_type, st_lakf_type, st_in_path
-  use initial_module, only: st_sim, st_schm, st_grid, st_in_unit, st_well
+  use initial_module, only: st_sim, st_schm, st_grid, st_in_unit
   use read_input, only: len_scal, z_base
-  use open_file, only: st_intwe
   use check_condition, only: check_input_nan
   use set_cell, only: ncalc, ncals, st_conn, check_col_part
   use make_cell, only: st_geom
   use set_condition, only: st_bcnd, st_hydr
-  use assign_boundary, only: assign_surfbv, assign_wellv, assign_rilav, st_forc
+  use assign_boundary, only: assign_surfbv, assign_rilav, st_forc
   use calc_boundary, only: conv_rech2calc, calc_wlbd, calc_blld, calc_blsl, calc_lsurf
 #ifdef MPI_MSG
   use mpi_utility, only: mpisum_val, mpimin_val, bcast_file
@@ -651,13 +650,19 @@ module set_boundary
   ! set_well_info -- Set well information
   !*********************************************************************************************
     ! -- modules
-    use open_file, only: open_in_wellf, open_in_wlayf
+    use initial_module, only: st_step_flag, st_weks, st_weke
+    use open_file, only: open_in_wellf, open_in_wlayf, st_intwe
+    use set_condition, only: read_wellscrn
+    use assign_boundary, only: assign_wellv
 #ifdef MPI_MSG
     use mpi_set, only: cals_i4view
 #endif
     ! -- inout
 
     ! -- local
+#ifdef MPI_MSG
+    integer(I4) :: ks_view, ke_view
+#endif
     integer(I4), allocatable :: all_well_type(:)
     logical, allocatable :: all_well_mask(:)
     !-------------------------------------------------------------------------------------------
@@ -710,12 +715,24 @@ module set_boundary
           call write_err_stop("Specify correct number for well end in timeseries input file.")
         end if
 #ifdef MPI_MSG
+        if (st_mpi%totn /= 1) then
+          ! -- Bcast file (file)
+            call bcast_file(st_in_path%weks, st_in_unit%weks, "well 2d start layer")
+            call bcast_file(st_in_path%weke, st_in_unit%weke, "well 2d end layer")
+        end if
+        ks_view = merge(cals_i4view, cals_r4hview, len_trim(adjustl(st_in_unit%weks)) == 0)
+        ke_view = merge(cals_i4view, cals_r4hview, len_trim(adjustl(st_in_unit%weke)) == 0)
         ! -- Open input well layer file (in_wlayf)
-          call open_in_wlayf(st_in_type%weks, st_in_type%weke, st_in_path%weks,&
-                             st_in_path%weke, cals_i4view)
+          call open_in_wlayf(st_in_type%weks, "well 2d start layer", st_in_path%weks,&
+                             st_in_unit%weks, st_weks, ks_view)
+          call open_in_wlayf(st_in_type%weke, "well 2d end layer", st_in_path%weke,&
+                             st_in_unit%weke, st_weke, ke_view)
 #else
         ! -- Open input well layer file (in_wlayf)
-          call open_in_wlayf(st_in_type%weks, st_in_type%weke, st_in_path%weks, st_in_path%weke)
+          call open_in_wlayf(st_in_type%weks, "well 2d start layer", st_in_path%weks,&
+                             st_in_unit%weks, st_weks)
+          call open_in_wlayf(st_in_type%weke, "well 2d end layer", st_in_path%weke,&
+                             st_in_unit%weke, st_weke)
 #endif
       else if (st_in_type%weks > 0 .and. st_mpi%rank == 0) then
         call write_logf("Ignored well start in timeseries input file.")
@@ -724,13 +741,16 @@ module set_boundary
       end if
     end if
 
+    if (st_in_type%scrn == 1) then
+      ! -- Read well screen file (wellscrn)
+        call read_wellscrn(st_in_path%scrn)
+    end if
+
     st_bcnd%well_num = 0
+    st_step_flag%well = 1 ; st_step_flag%weks = 1 ; st_step_flag%weke = 1
     ! -- Assign well value (wellv)
       call assign_wellv(st_in_type%well, st_in_type%weks, st_in_type%weke, st_bcnd%well_num)
-    if (st_sim%res_type >= 1 .and. st_sim%sim_type == 1) then
-      ! -- Set wells before the restart time (rest_well)
-        call set_rest_well()
-    end if
+    st_step_flag%well = 0 ; st_step_flag%weks = 0 ; st_step_flag%weke = 0
     if (allocated(st_forc%read_well)) then
       ! -- Check input nan (input_nan)
         call check_input_nan(st_forc%read_well, "well")
@@ -739,49 +759,6 @@ module set_boundary
     deallocate(all_well_type, all_well_mask)
 
   end subroutine set_well_info
-
-  subroutine set_rest_well()
-  !*********************************************************************************************
-  ! set_rest_well -- Set wells before the restart time
-  !*********************************************************************************************
-    ! -- modules
-    use initial_module, only: st_init, st_step_flag
-    use read_module, only: read_next, read_intn
-#ifdef MPI_MSG
-    use mpi_read, only: set_real4_fview
-#endif
-    ! -- inout
-
-    ! -- local
-    integer(I4) :: ierr
-    !-------------------------------------------------------------------------------------------
-    do while (st_well%etime <= st_init%rest_time)
-      if (st_in_type%well /= in_type(7)) then
-        ! -- Read next time (next)
-          call read_next(st_in_type%well, st_well%fnum, st_well%multi, "well", st_well%totn,&
-                         st_step_flag%well, st_well%etime, ierr)
-      else
-        ! -- Read next time for time interval file (intn)
-          call read_intn(st_intwe%type, st_intwe%fnum, st_well%multi, st_intwe%step, "well",&
-                         st_well%fnum, st_step_flag%well, ierr, st_well%etime)
-#ifdef MPI_MSG
-        if (ierr == 0 .and. any(st_intwe%type == [in_type(4), in_type(6)])) then
-          ! -- Set real4 file view (real4_fview)
-            call set_real4_fview(st_well%fnum, bfview%well, "well")
-        end if
-#endif
-      end if
-
-      if (ierr /= 0) then
-        exit
-      end if
-      deallocate(st_forc%read_well, st_forc%calc_well, st_forc%well_top, st_forc%well_bott,&
-                 st_bcnd%well_index, st_bcnd%well_conn)
-      ! -- Assign well value (wellv)
-        call assign_wellv(st_in_type%well, st_in_type%weks, st_in_type%weke, st_bcnd%well_num)
-    end do
-
-  end subroutine set_rest_well
 
   subroutine set_prec_info()
   !*********************************************************************************************

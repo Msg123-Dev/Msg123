@@ -322,7 +322,8 @@ module write_output
 
     end if
 
-    if (st_in_type%well >= 0 .and. st_schm%well_bott_type == 1) then
+    if (st_in_type%well >= 0 .and. (st_schm%well_bott_type == 1 .or.&
+        st_schm%well_head_type == 1)) then
       ! -- Write reduced pumping at the well bottom in log file (well_cut)
         call write_well_cut(st_sol)
     end if
@@ -343,9 +344,9 @@ module write_output
     ! -- inout
     type(sol_set), intent(in) :: st_sol
     ! -- local
-    integer(I4) :: i, j, k, step_num
+    integer(I4) :: i, j, k, wcon_top, step_num
     integer(I4), save :: max_num = 0
-    real(DP) :: cond_sum, head_ref, head_mean, cond
+    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, head_bott
     real(DP), save :: cut_vol = DZERO
     logical :: bott_flag
 #ifdef MPI_MSG
@@ -357,13 +358,19 @@ module write_output
       cut_num = 0 ; cut_rate = DZERO
       do i = 1, st_bcnd%well_num
         ! -- Calculate well head (well_head)
-          call calc_well_head(i, st_sol%head_new, cond_sum, head_ref, head_mean, bott_flag)
+          call calc_well_head(i, st_sol%head_new, wcon_top, well_resi, cond_sum, head_ref,&
+                              head_mean, bott_flag)
         if (bott_flag) then
           cut_num = cut_num + 1 ; cut_rate = cut_rate - st_forc%read_well(i)
           do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
             j = st_bcnd%well_conn(k)
             call calc_well_cond(i, k, st_sol%head_new(j), cond)
-            cut_rate = cut_rate - cond*max(st_sol%head_new(j)-st_forc%well_bott(i), DZERO)
+            head_bott = max(st_sol%head_new(j)-st_forc%well_bott(i), DZERO)
+            if (k < wcon_top) then
+              cut_rate = cut_rate - cond*(head_bott-st_hydr%wcell_bott(k))
+            else
+              cut_rate = cut_rate - cond*head_bott
+            end if
           end do
         end if
       end do

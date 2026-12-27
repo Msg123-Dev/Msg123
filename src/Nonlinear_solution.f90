@@ -4,7 +4,7 @@ module nonlinear_solution
   use constval_module, only: BLOCKLEN, DZERO, DONE, DHALF, DTWO, DSMAL
   use types_module, only: sol_set, matrix_set
   use utility_module, only: log_fnum, sum_block, st_mpi, add_sum_block, gpu_now, gpu_run
-  use initial_module, only: st_sim, st_ctrl
+  use initial_module, only: st_sim, st_ctrl, st_schm
   use read_input, only: len_scal, len_scal_inv, z_base
   use check_condition, only: st_out_fnum
   use set_cell, only: ncalc, ncals
@@ -123,14 +123,13 @@ module nonlinear_solution
     !$acc enter data create(st_sol%head_pre, st_sol%head_change, st_coef%temp_rhs,&
     !$acc   st_coef%dstor_dpsi, st_coef%rivd, st_coef%lakd, st_coef%stod, st_coef%sead,&
     !$acc   st_coef%dmats, st_coef%recd, st_coef%dkr_dpsi, st_coef%cond, st_coef%surd,&
-    !$acc   st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon, st_coef%deri_con1,&
-    !$acc   st_coef%deri_con2, st_coef%over_riv, st_coef%deri_r, st_coef%deri_ks_riv,&
-    !$acc   st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv, st_coef%dkr_riv,&
-    !$acc   st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak, st_coef%delh_l,&
-    !$acc   st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur,&
-    !$acc   st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur,&
-    !$acc   st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea,&
-    !$acc   st_coef%tran_sea, st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
+    !$acc   st_coef%over_riv, st_coef%deri_r, st_coef%deri_ks_riv, st_coef%delh_r,&
+    !$acc   st_coef%rel_riv, st_coef%tran_riv, st_coef%dkr_riv, st_coef%over_lak,&
+    !$acc   st_coef%deri_l, st_coef%deri_ks_lak, st_coef%delh_l, st_coef%rel_lak,&
+    !$acc   st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s,&
+    !$acc   st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea,&
+    !$acc   st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea,&
+    !$acc   st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
 #endif
     conv_fnum = st_out_fnum%conv ; eater = DHALF ; maxstep_run = 0
     head_change_flag = .false. ; floor_step_flag = .false.
@@ -181,7 +180,7 @@ module nonlinear_solution
       end if
 
       ! -- Make coefficients matrix and constant vector (matvec)
-        call make_matvec(st_coef, st_sol, st_mat, func_scal, qext_sum)
+        call make_matvec(new_func, func_scal, qext_sum, st_coef, st_sol, st_mat)
 
       if (st_sim%sim_type == -1 .and. st_ctrl%conv_type == 1) then
         if (st_time%out_iter == 1) then
@@ -597,15 +596,14 @@ module nonlinear_solution
     !$acc   st_sol%surf_head, st_sol%surf_rati) delete(st_sol%stor_old, st_sol%head_pre,&
     !$acc   st_sol%head_change, st_coef%temp_rhs, st_coef%dstor_dpsi, st_coef%rivd,&
     !$acc   st_coef%lakd, st_coef%stod, st_coef%sead, st_coef%dmats, st_coef%recd,&
-    !$acc   st_coef%dkr_dpsi, st_coef%cond, st_coef%surd, st_coef%deri_dcon, st_coef%rel_hyd,&
-    !$acc   st_coef%deri_lucon, st_coef%deri_con1, st_coef%deri_con2, st_coef%over_riv,&
-    !$acc   st_coef%deri_r, st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv,&
-    !$acc   st_coef%tran_riv, st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l,&
-    !$acc   st_coef%deri_ks_lak, st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak,&
-    !$acc   st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur,&
-    !$acc   st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea,&
-    !$acc   st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal,&
-    !$acc   st_coef%weld, res_wgt) if(gpu_now)
+    !$acc   st_coef%dkr_dpsi, st_coef%cond, st_coef%surd, st_coef%over_riv, st_coef%deri_r,&
+    !$acc   st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv,&
+    !$acc   st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak,&
+    !$acc   st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak,&
+    !$acc   st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
+    !$acc   st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea,&
+    !$acc   st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal, st_coef%weld,&
+    !$acc   res_wgt) if(gpu_now)
     !$acc exit data delete(st_sol, st_coef) if(gpu_now)
     gpu_now = .false.
 #endif
@@ -885,10 +883,11 @@ module nonlinear_solution
   !*********************************************************************************************
     ! -- modules
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use calc_function, only: calc_vecjacf
+    use linear_solution, only: calc_matvec, add_wellflow
     use check_simulation, only: calc_res_weight
 #ifdef MPI_MSG
     use mpi_utility, only: mpimax_val
+    use mpi_solve, only: senrec_rvectv
 #endif
     ! -- inout
     integer(I4), intent(in) :: wpass_num
@@ -918,16 +917,20 @@ module nonlinear_solution
     !-------------------------------------------------------------------------------------------
     l2_new2 = l2_new ; lam = DONE ; lam2 = DZERO ; lam_length = DZERO
     maxsf = .false. ; wpass_flag = .false. ; wmode = .false.
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, ncalc
-      jacvec(i) = DZERO
-    end do
-    !$omp end parallel do
-    ! -- Calculate vector by jacobi-free (vecjacf)
-      call calc_vecjacf(1, st_sol%head_change, st_sol%stor_old, st_sol%stor_new,&
-                        st_sol%surf_head, st_sol%head_pre, st_sol%srat_new, st_sol%rel_perm,&
-                        st_sol%surf_rati, pre_f, st_mat, jacvec)
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Send and Receive real vector value (rvectv)
+        call senrec_rvectv(st_sol%head_change)
+    end if
+#endif
+    ! -- Calculate matrix-vector multiplication (matvec)
+      call calc_matvec(ncalc, st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
+                       st_sol%head_change, st_mat%array_var(1)%dmat,&
+                       st_mat%array_var(1)%lumat, jacvec)
+    if (st_schm%well_head_type == 2) then
+      ! -- Add well flow between separate layers (wellflow)
+        call add_wellflow(DONE, st_sol%head_change, jacvec)
+    end if
 
     step_len = pnorm
 
@@ -944,7 +947,7 @@ module nonlinear_solution
       !$acc loop vector reduction(+:slope, l2_jac)
 #endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
-        slope = slope + st_mat%array_var(1)%rhs(i)*jacvec(i)
+        slope = slope - st_mat%array_var(1)%rhs(i)*jacvec(i)
         l2_jac = l2_jac + jacvec(i)*jacvec(i)
       end do
       sum_block(b,1) = slope ; sum_block(b,2) = l2_jac
@@ -1031,7 +1034,7 @@ module nonlinear_solution
             !$acc loop vector reduction(+:slope)
 #endif
             do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
-              slope = slope + res_wgt(i)*res_wgt(i)*st_mat%array_var(1)%rhs(i)*jacvec(i)
+              slope = slope - res_wgt(i)*res_wgt(i)*st_mat%array_var(1)%rhs(i)*jacvec(i)
             end do
             sum_block(b,1) = slope
           end do

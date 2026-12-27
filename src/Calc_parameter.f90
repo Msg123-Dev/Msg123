@@ -12,9 +12,11 @@ module calc_parameter
   public :: calc_hyd_harm, calc_hyd_geo, calc_hyd_arith
 
   ! -- local
+  integer(I4), parameter :: GAUS_BLOCK = 1024
+  integer(I4), allocatable :: gaus_cell(:)
   integer(I8), allocatable :: stor_bits(:)
   real(DP), allocatable :: stor_keep(:)
-  !$acc declare create(stor_bits, stor_keep)
+  !$acc declare create(gaus_cell, stor_bits, stor_keep)
 
   contains
 
@@ -33,24 +35,24 @@ module calc_parameter
     real(DP), intent(out), optional :: dkr_dpsi(:)
     real(DP), intent(out), optional :: dstor_dpsi(:)
     ! -- local
-    integer(I4) :: i
+    integer(I4) :: i, b, m, block_num, need_num
     real(DP) :: retm, beta, theta, kr, se, stor_val, srat_val
     real(DP) :: phead, kr_phead, dkr
     real(DP) :: pors_val, resi_val, dtheta_dpsi, dstor_val
-    logical :: stor_hit, stor_need
+    logical :: stor_hit
     !-------------------------------------------------------------------------------------------
     if (st_schm%stor_avg_type == 1 .and. .not. allocated(stor_keep)) then
-      allocate(stor_bits(num), stor_keep(num))
+      allocate(gaus_cell(num), stor_bits(num), stor_keep(num))
       stor_bits(:) = -1_I8 ; stor_keep(:) = DZERO
       !$acc update device(stor_bits, stor_keep) if(gpu_run)
     end if
     !$omp parallel do schedule(dynamic, 1024) &
     !$omp             private(i, pors_val, resi_val, retm, phead, dkr, dstor_val) &
     !$omp             private(beta, se, theta, srat_val, stor_val, dtheta_dpsi, kr_phead, kr) &
-    !$omp             private(stor_hit, stor_need)
+    !$omp             private(stor_hit)
     !$acc parallel loop gang vector if(gpu_now) default(present) private(pors_val, resi_val,&
     !$acc   retm, phead, dkr, dstor_val, beta, se, theta, srat_val, stor_val, dtheta_dpsi,&
-    !$acc   kr_phead, kr, stor_hit, stor_need)
+    !$acc   kr_phead, kr, stor_hit)
     do i = 1, num
       pors_val = st_hydr%read_pors(i) ; resi_val = st_hydr%read_resi(i)
       retm = DONE - DONE/st_hydr%read_vann(i)
@@ -85,15 +87,21 @@ module calc_parameter
       end if
 
       ! -- Storage averaged over the cell thickness given by stor_avg_type
+      if (st_schm%stor_avg_type == 1) then
+        gaus_cell(i) = 0
+      end if
       if (st_schm%stor_avg_type == 1 .and. st_geom%cell_top(i) > st_geom%cell_bot(i)) then
         stor_hit = present(stor) .and. stor_bits(i) == transfer(pres(i), 0_I8)
-        stor_need = present(stor) .and. .not. stor_hit
-        call calc_stor_avg(i, phead, st_geom%cell_top(i)-st_geom%cell_bot(i), stor_need,&
-                           stor_val, dstor_val)
+        ! -- Calculate storage of a saturated cell and storage slope (stor_avg)
+          call calc_stor_avg(i, phead, st_geom%cell_top(i)-st_geom%cell_bot(i), stor_val,&
+                             dstor_val)
         if (stor_hit) then
           stor_val = stor_keep(i)
         else if (present(stor)) then
           stor_bits(i) = transfer(pres(i), 0_I8) ; stor_keep(i) = stor_val
+          if (phead < DZERO) then
+            gaus_cell(i) = i
+          end if
         end if
         if (present(dstor_dpsi)) then
           dstor_dpsi(i) = dstor_val
@@ -124,11 +132,37 @@ module calc_parameter
     end do
     !$omp end parallel do
 
+    if (st_schm%stor_avg_type /= 1 .or. .not. present(stor)) then
+      return
+    end if
+
+    ! -- Gather the cells to integrate in each block and integrate only them
+    block_num = (num-1)/GAUS_BLOCK + 1
+    !$omp parallel do schedule(dynamic) private(b, i, m, need_num, phead, stor_val)
+    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(need_num)
+    do b = 1, block_num
+      need_num = 0
+      !$acc loop seq
+      do i = (b-1)*GAUS_BLOCK+1, min(b*GAUS_BLOCK, num)
+        if (gaus_cell(i) /= 0) then
+          need_num = need_num + 1 ; gaus_cell((b-1)*GAUS_BLOCK+need_num) = i
+        end if
+      end do
+      !$acc loop vector private(i, phead, stor_val)
+      do m = (b-1)*GAUS_BLOCK+1, (b-1)*GAUS_BLOCK+need_num
+        i = gaus_cell(m) ; phead = pres(i) - st_geom%cell_top(i)
+        ! -- Integrate storage over the cell thickness (stor_gaus)
+          call calc_stor_gaus(i, phead, st_geom%cell_top(i)-st_geom%cell_bot(i), stor_val)
+        stor(i) = stor_val ; stor_keep(i) = stor_val
+      end do
+    end do
+    !$omp end parallel do
+
   end subroutine calc_srat_rperm
 
-  subroutine calc_stor_avg(i, ptop, thick, stor_flag, stor, dstor)
+  subroutine calc_stor_avg(i, ptop, thick, stor, dstor)
   !*********************************************************************************************
-  ! calc_stor_avg -- Calculate storage averaged over the cell thickness
+  ! calc_stor_avg -- Calculate storage of a saturated cell and storage slope over the thickness
   !*********************************************************************************************
     ! -- modules
 
@@ -136,29 +170,11 @@ module calc_parameter
     ! -- inout
     integer(I4), intent(in) :: i
     real(DP), intent(in) :: ptop, thick
-    logical, intent(in) :: stor_flag
     real(DP), intent(inout) :: stor
     real(DP), intent(out) :: dstor
     ! -- local
-    integer(I4), parameter :: GAUS_NUM = 16
-    integer(I4) :: k
-    real(DP), parameter :: GAUS_NODE(GAUS_NUM) = [&
-      -9.8940093499164994E-01_DP, -9.4457502307323260E-01_DP, -8.6563120238783164E-01_DP,&
-      -7.5540440835500311E-01_DP, -6.1787624440264377E-01_DP, -4.5801677765722737E-01_DP,&
-      -2.8160355077925892E-01_DP, -9.5012509837637441E-02_DP, 9.5012509837637441E-02_DP,&
-      2.8160355077925892E-01_DP, 4.5801677765722737E-01_DP, 6.1787624440264377E-01_DP,&
-      7.5540440835500311E-01_DP, 8.6563120238783164E-01_DP, 9.4457502307323260E-01_DP,&
-      9.8940093499164994E-01_DP]
-    real(DP), parameter :: GAUS_WGHT(GAUS_NUM) = [&
-      2.7152459411754055E-02_DP, 6.2253523938647609E-02_DP, 9.5158511682492994E-02_DP,&
-      1.2462897125553395E-01_DP, 1.4959598881657665E-01_DP, 1.6915651939500262E-01_DP,&
-      1.8260341504492361E-01_DP, 1.8945061045506859E-01_DP, 1.8945061045506859E-01_DP,&
-      1.8260341504492361E-01_DP, 1.6915651939500262E-01_DP, 1.4959598881657665E-01_DP,&
-      1.2462897125553395E-01_DP, 9.5158511682492994E-02_DP, 6.2253523938647609E-02_DP,&
-      2.7152459411754055E-02_DP]
     real(SP) :: vana, vann, spst
-    real(DP) :: pors_val, resi_val, retm, pbot, punsat, thick_uns, beta, se, theta, elog
-    real(DP) :: stor_bot, stor_sum, slog_arg, slog_rat, slog_bot, slog_mid, slog_half, gsum
+    real(DP) :: pors_val, resi_val, retm, pbot, beta, se, theta, stor_bot
     !-------------------------------------------------------------------------------------------
     vana = st_hydr%read_vana(i) ; vann = st_hydr%read_vann(i) ; spst = st_hydr%read_spst(i)
     pors_val = st_hydr%read_pors(i) ; resi_val = st_hydr%read_resi(i)
@@ -182,45 +198,80 @@ module calc_parameter
         end if
       end if
       dstor = (stor_bot-stor)/thick
-      if (.not. stor_flag) then
-        return
-      end if
-
-      ! -- Saturated part and residual part
-      if (pbot > DZERO) then
-        punsat = DZERO ; thick_uns = -ptop ; stor_sum = pors_val*pbot + spst*DHALF*pbot*pbot
-      else
-        punsat = pbot ; thick_uns = thick ; stor_sum = DZERO
-      end if
-      stor_sum = stor_sum + resi_val*thick_uns
-      if (st_schm%stor_type == 1) then
-        stor_sum = stor_sum + spst*(resi_val/pors_val)*DHALF*thick_uns*(punsat+ptop)
-      end if
-
-      ! -- Effective saturation part by Gauss-Legendre in log(1 - vana*phead)
-      slog_rat = vana*thick_uns/(DONE-vana*punsat) ; slog_arg = DONE + slog_rat
-      if (slog_arg > DONE) then
-        slog_half = DHALF*log(slog_arg)*(slog_rat/(slog_arg-DONE))
-      else
-        slog_half = DHALF*slog_rat
-      end if
-      slog_bot = log(DONE-vana*punsat) ; slog_mid = slog_bot + slog_half
-      gsum = DZERO
-      do k = 1, GAUS_NUM
-        elog = exp(slog_mid+slog_half*GAUS_NODE(k))
-        beta = (elog-DONE)**vann
-        se = (DONE+beta)**(-retm)
-        if (st_schm%stor_type == 1) then
-          gsum = gsum + GAUS_WGHT(k)*se*elog*(DONE+spst*(DONE-elog)/(vana*pors_val))
-        else
-          gsum = gsum + GAUS_WGHT(k)*se*elog
-        end if
-      end do
-      stor_sum = stor_sum + (pors_val-resi_val)*slog_half*gsum/vana
-      stor = stor_sum/thick
     end if
 
   end subroutine calc_stor_avg
+
+  subroutine calc_stor_gaus(i, ptop, thick, stor)
+  !*********************************************************************************************
+  ! calc_stor_gaus -- Integrate storage of an unsaturated cell over the thickness
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: i
+    real(DP), intent(in) :: ptop, thick
+    real(DP), intent(out) :: stor
+    ! -- local
+    integer(I4), parameter :: GAUS_NUM = 16
+    integer(I4) :: k
+    real(DP), parameter :: GAUS_NODE(GAUS_NUM) = [&
+      -9.8940093499164994E-01_DP, -9.4457502307323260E-01_DP, -8.6563120238783164E-01_DP,&
+      -7.5540440835500311E-01_DP, -6.1787624440264377E-01_DP, -4.5801677765722737E-01_DP,&
+      -2.8160355077925892E-01_DP, -9.5012509837637441E-02_DP, 9.5012509837637441E-02_DP,&
+      2.8160355077925892E-01_DP, 4.5801677765722737E-01_DP, 6.1787624440264377E-01_DP,&
+      7.5540440835500311E-01_DP, 8.6563120238783164E-01_DP, 9.4457502307323260E-01_DP,&
+      9.8940093499164994E-01_DP]
+    real(DP), parameter :: GAUS_WGHT(GAUS_NUM) = [&
+      2.7152459411754055E-02_DP, 6.2253523938647609E-02_DP, 9.5158511682492994E-02_DP,&
+      1.2462897125553395E-01_DP, 1.4959598881657665E-01_DP, 1.6915651939500262E-01_DP,&
+      1.8260341504492361E-01_DP, 1.8945061045506859E-01_DP, 1.8945061045506859E-01_DP,&
+      1.8260341504492361E-01_DP, 1.6915651939500262E-01_DP, 1.4959598881657665E-01_DP,&
+      1.2462897125553395E-01_DP, 9.5158511682492994E-02_DP, 6.2253523938647609E-02_DP,&
+      2.7152459411754055E-02_DP]
+    real(SP) :: vana, vann, spst
+    real(DP) :: pors_val, resi_val, retm, pbot, punsat, thick_uns, beta, se, elog
+    real(DP) :: stor_sum, slog_arg, slog_rat, slog_bot, slog_mid, slog_half, gsum
+    !-------------------------------------------------------------------------------------------
+    vana = st_hydr%read_vana(i) ; vann = st_hydr%read_vann(i) ; spst = st_hydr%read_spst(i)
+    pors_val = st_hydr%read_pors(i) ; resi_val = st_hydr%read_resi(i)
+    retm = DONE - DONE/vann
+    pbot = ptop + thick
+    ! -- Saturated part and residual part
+    if (pbot > DZERO) then
+      punsat = DZERO ; thick_uns = -ptop ; stor_sum = pors_val*pbot + spst*DHALF*pbot*pbot
+    else
+      punsat = pbot ; thick_uns = thick ; stor_sum = DZERO
+    end if
+    stor_sum = stor_sum + resi_val*thick_uns
+    if (st_schm%stor_type == 1) then
+      stor_sum = stor_sum + spst*(resi_val/pors_val)*DHALF*thick_uns*(punsat+ptop)
+    end if
+
+    ! -- Effective saturation part by Gauss-Legendre in log(1 - vana*phead)
+    slog_rat = vana*thick_uns/(DONE-vana*punsat) ; slog_arg = DONE + slog_rat
+    if (slog_arg > DONE) then
+      slog_half = DHALF*log(slog_arg)*(slog_rat/(slog_arg-DONE))
+    else
+      slog_half = DHALF*slog_rat
+    end if
+    slog_bot = log(DONE-vana*punsat) ; slog_mid = slog_bot + slog_half
+    gsum = DZERO
+    do k = 1, GAUS_NUM
+      elog = exp(slog_mid+slog_half*GAUS_NODE(k))
+      beta = (elog-DONE)**vann
+      se = (DONE+beta)**(-retm)
+      if (st_schm%stor_type == 1) then
+        gsum = gsum + GAUS_WGHT(k)*se*elog*(DONE+spst*(DONE-elog)/(vana*pors_val))
+      else
+        gsum = gsum + GAUS_WGHT(k)*se*elog
+      end if
+    end do
+    stor_sum = stor_sum + (pors_val-resi_val)*slog_half*gsum/vana
+    stor = stor_sum/thick
+
+  end subroutine calc_stor_gaus
 
   subroutine calc_kr_cell(i, phead, kr, dkr)
   !*********************************************************************************************
@@ -290,50 +341,6 @@ module calc_parameter
     dkr = -(retm*vann/((DONE+beta)*phead))*sqrt(se)*term*(DHALF*term*beta + DTWO*term_rest)
 
   end subroutine calc_kr_vgm
-
-  function log_one_plus(x_val) result(log_val)
-  !*********************************************************************************************
-  ! log_one_plus -- Calculate log(1+x) without cancellation for small x
-  !*********************************************************************************************
-    ! -- modules
-
-    !$acc routine seq
-    ! -- inout
-    real(DP), intent(in) :: x_val
-    ! -- local
-    real(DP) :: log_val, sum_val
-    !-------------------------------------------------------------------------------------------
-    sum_val = DONE+x_val
-    if (sum_val == DONE) then
-      log_val = x_val
-    else
-      log_val = log(sum_val)*(x_val/(sum_val-DONE))
-    end if
-
-  end function log_one_plus
-
-  function exp_minus_one(x_val) result(dif_val)
-  !*********************************************************************************************
-  ! exp_minus_one -- Calculate exp(x)-1 without cancellation for small x
-  !*********************************************************************************************
-    ! -- modules
-
-    !$acc routine seq
-    ! -- inout
-    real(DP), intent(in) :: x_val
-    ! -- local
-    real(DP) :: dif_val, exp_val
-    !-------------------------------------------------------------------------------------------
-    exp_val = exp(x_val)
-    if (exp_val == DONE) then
-      dif_val = x_val
-    else if (exp_val-DONE == -DONE) then
-      dif_val = -DONE
-    else
-      dif_val = (exp_val-DONE)*x_val/log(exp_val)
-    end if
-
-  end function exp_minus_one
 
   subroutine calc_hyd_geoharm(srato1, srato2, hyd_c1, hyd_c2, d1, d2, hyd_gh)
   !*********************************************************************************************
@@ -449,5 +456,49 @@ module calc_parameter
     hyd_arith = (c1+c2)*d12
 
   end subroutine calc_hyd_arith
+
+  function log_one_plus(x_val) result(log_val)
+  !*********************************************************************************************
+  ! log_one_plus -- Calculate log(1+x) without cancellation for small x
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    real(DP), intent(in) :: x_val
+    ! -- local
+    real(DP) :: log_val, sum_val
+    !-------------------------------------------------------------------------------------------
+    sum_val = DONE+x_val
+    if (sum_val == DONE) then
+      log_val = x_val
+    else
+      log_val = log(sum_val)*(x_val/(sum_val-DONE))
+    end if
+
+  end function log_one_plus
+
+  function exp_minus_one(x_val) result(dif_val)
+  !*********************************************************************************************
+  ! exp_minus_one -- Calculate exp(x)-1 without cancellation for small x
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    real(DP), intent(in) :: x_val
+    ! -- local
+    real(DP) :: dif_val, exp_val
+    !-------------------------------------------------------------------------------------------
+    exp_val = exp(x_val)
+    if (exp_val == DONE) then
+      dif_val = x_val
+    else if (exp_val-DONE == -DONE) then
+      dif_val = -DONE
+    else
+      dif_val = (exp_val-DONE)*x_val/log(exp_val)
+    end if
+
+  end function exp_minus_one
 
 end module calc_parameter

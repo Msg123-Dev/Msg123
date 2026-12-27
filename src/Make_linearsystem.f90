@@ -32,18 +32,14 @@ module make_linearsystem
     type(matrix_set), intent(in) :: st_mat
     type(coef_set), intent(inout) :: st_coef
     ! -- local
-    integer(I4) :: tot_ind
-    !-------------------------------------------------------------------------------------------
-    tot_ind = st_mat%crs_index(1)%offind(st_mat%nreg_num)
 
+    !-------------------------------------------------------------------------------------------
     allocate(st_coef%temp_rhs(st_mat%nreg_num), st_coef%dkr_dpsi(st_mat%nreg_num))
     allocate(st_coef%dstor_dpsi(ncalc))
     allocate(st_coef%stod(ncalc), st_coef%cond(st_mat%nreg_num), st_coef%sead(ncalc))
     allocate(st_coef%dmats(ncalc))
     allocate(st_coef%rivd(ncalc), st_coef%lakd(ncalc), st_coef%surd(ncals), st_coef%recd(ncalc))
     allocate(st_coef%weld(ncalc))
-    allocate(st_coef%deri_dcon(tot_ind), st_coef%rel_hyd(tot_ind), st_coef%deri_lucon(tot_ind))
-    allocate(st_coef%deri_con1(tot_ind), st_coef%deri_con2(tot_ind))
     allocate(st_coef%over_riv(st_bcnd%rive_num), st_coef%deri_r(st_bcnd%rive_num))
     allocate(st_coef%deri_ks_riv(st_bcnd%rive_num), st_coef%delh_r(st_bcnd%rive_num))
     allocate(st_coef%rel_riv(st_bcnd%rive_num), st_coef%dkr_riv(st_bcnd%rive_num))
@@ -60,7 +56,7 @@ module make_linearsystem
 
   end subroutine allocate_matvec
 
-  subroutine make_matvec(st_coef, st_sol, st_mat, fscal, qext)
+  subroutine make_matvec(prev_func, fscal, qext, st_coef, st_sol, st_mat)
   !*********************************************************************************************
   ! make_matvec -- Make matrix and vector
   !*********************************************************************************************
@@ -68,24 +64,34 @@ module make_linearsystem
     use calc_function, only: calc_func
     use make_amg_matrix, only: make_amgmat
     ! -- inout
+    real(DP), intent(in) :: prev_func(:)
+    real(DP), intent(inout) :: fscal(:), qext
     type(coef_set), intent(inout) :: st_coef
     type(sol_set), intent(inout) :: st_sol
     type(matrix_set), intent(inout) :: st_mat
-    real(DP), intent(out) :: fscal(:), qext
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, st_mat%nreg_num
-      st_coef%temp_rhs(i) = DZERO
-    end do
-    !$omp end parallel do
-
-    ! -- Calculate function value (func)
-      call calc_func(st_sol%stor_old, st_sol%surf_head, st_mat, st_sol%stor_new,&
-                     st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
-                     st_coef%temp_rhs, fscal, qext)
+    if (st_time%out_iter == 1) then
+      !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
+      do i = 1, st_mat%nreg_num
+        st_coef%temp_rhs(i) = DZERO
+      end do
+      !$omp end parallel do
+      ! -- Calculate function value (func)
+        call calc_func(st_sol%stor_old, st_sol%surf_head, st_mat, st_sol%stor_new,&
+                       st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
+                       st_coef%temp_rhs, fscal, qext)
+    else
+      ! -- Use the function value of the last iteration, which is at the same head
+      !$omp parallel do private(i)
+      !$acc parallel loop gang vector if(gpu_now) default(present)
+      do i = 1, ncalc
+        st_coef%temp_rhs(i) = prev_func(i)
+      end do
+      !$omp end parallel do
+    end if
 
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
@@ -171,9 +177,7 @@ module make_linearsystem
 #endif
 
     ! -- Form connect flow from adjacent cells (connflow)
-      call form_connflow(regn, offind, offrow, st_coef%dkr_dpsi, st_sol, st_coef%cond,&
-                         lumat, st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon,&
-                         st_coef%deri_con1, st_coef%deri_con2)
+      call form_connflow(regn, offind, offrow, st_coef%dkr_dpsi, st_sol, st_coef%cond, lumat)
 
     ! -- Set river boundary dmat (rivebound)
       call set_rivebound(st_coef%dkr_dpsi, st_sol, st_coef%rivd, st_coef%over_riv,&
@@ -265,8 +269,7 @@ module make_linearsystem
 
   end subroutine form_stochn
 
-  subroutine form_connflow(regn, offind, offrow, dkr_dpsi, st_sol, dmat_con, lumat_con,&
-                           deri_dcon, rel_hyd, deri_lucon, deri_con1, deri_con2)
+  subroutine form_connflow(regn, offind, offrow, dkr_dpsi, st_sol, dmat_con, lumat_con)
   !*********************************************************************************************
   ! form_connflow -- Form connect flow from adjacent cells
   !*********************************************************************************************
@@ -279,77 +282,33 @@ module make_linearsystem
     type(sol_set), intent(in) :: st_sol
     real(DP), intent(inout) :: dmat_con(:)
     real(DP), intent(out) :: lumat_con(:)
-    real(DP), intent(out) :: deri_dcon(:), rel_hyd(:), deri_lucon(:), deri_con1(:), deri_con2(:)
     ! -- local
-    integer(I4) :: i, j, k
-    integer(I4) :: tot_ind, sta_ind, end_ind, ind
-    real(DP) :: delhead, relp1, relp2, relat
+    integer(I4) :: i, j, ind, tot_ind
+    real(DP) :: delhead, relat, cond, deri_kr
+    logical :: newton_flag
     !-------------------------------------------------------------------------------------------
-    tot_ind = offind(regn)
-    !$omp parallel
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present)
-    do i = 1, tot_ind
-      deri_dcon(i) = DZERO ; rel_hyd(i) = DZERO ; deri_lucon(i) = DZERO
-      deri_con1(i) = DZERO ; deri_con2(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i, j, k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
+    tot_ind = offind(regn) ; newton_flag = st_time%form_switch == 1
+    !$omp parallel do private(i, j, ind, delhead, relat, cond, deri_kr)
     !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(j,&
-    !$acc   k, sta_ind, end_ind, ind, relat, delhead, relp1, relp2)
+    !$acc   delhead, relat, cond, deri_kr)
     do i = 1, regn
-      sta_ind = offind(i-1) ; end_ind = offind(i)
-      do k = 1, end_ind-sta_ind
-        ind = sta_ind + k ; j = offrow(ind)
-        delhead = st_sol%head_new(j) - st_sol%head_new(i)
-        relp1 = st_sol%rel_perm(i) ; relp2 = st_sol%rel_perm(j)
-
+      !$acc loop seq
+      do ind = offind(i-1)+1, offind(i)
+        j = offrow(ind) ; delhead = st_sol%head_new(j) - st_sol%head_new(i)
         ! -- Calculate hydradulic conductivity by upwind (hyd_upwind)
-          call calc_hyd_upwind(-delhead, relp1, relp2, relat)
-
-        rel_hyd(ind) = st_hydr%hydf_conn(ind)*relat
-        deri_dcon(ind) = -rel_hyd(ind)*st_hydr%abyd_conn(ind)
-        deri_lucon(ind) = rel_hyd(ind)*st_hydr%abyd_conn(ind)
+          call calc_hyd_upwind(-delhead, st_sol%rel_perm(i), st_sol%rel_perm(j), relat)
+        cond = st_hydr%hydf_conn(ind)*relat*st_hydr%abyd_conn(ind)
+        lumat_con(ind) = cond ; dmat_con(i) = dmat_con(i) - cond
+        if (newton_flag .and. delhead <= DZERO) then
+          deri_kr = st_hydr%hydf_conn(ind)*dkr_dpsi(i)*delhead*st_hydr%abyd_conn(ind)
+          dmat_con(i) = dmat_con(i) + deri_kr
+        else if (newton_flag) then
+          deri_kr = st_hydr%hydf_conn(ind)*dkr_dpsi(j)*delhead*st_hydr%abyd_conn(ind)
+          lumat_con(ind) = lumat_con(ind) + deri_kr
+        end if
       end do
     end do
-    !$omp end do
-
-    if (st_time%form_switch == 1) then
-      !$omp do private(i, j, k, sta_ind, end_ind, ind, delhead)
-      !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(j,&
-      !$acc   k, sta_ind, end_ind, ind, delhead)
-      do i = 1, regn
-        sta_ind = offind(i-1)
-        end_ind = offind(i)
-        do k = 1, end_ind-sta_ind
-          ind = sta_ind + k
-          j = offrow(ind)
-
-          delhead = st_sol%head_new(j) - st_sol%head_new(i)
-
-          if (delhead <= DZERO) then
-            deri_con1(ind) = st_hydr%hydf_conn(ind)*dkr_dpsi(i)*delhead*st_hydr%abyd_conn(ind)
-          else
-            deri_con2(ind) = st_hydr%hydf_conn(ind)*dkr_dpsi(j)*delhead*st_hydr%abyd_conn(ind)
-          end if
-        end do
-      end do
-      !$omp end do
-    end if
-
-    !$omp do private(i, k, sta_ind, end_ind, ind)
-    !$acc parallel loop gang vector if(gpu_now .and. tot_ind > 0) default(present) private(k,&
-    !$acc   sta_ind, end_ind, ind)
-    do i = 1, regn
-      sta_ind = offind(i-1) ; end_ind = offind(i)
-      do k = 1, end_ind-sta_ind
-        ind = sta_ind + k
-        lumat_con(ind) = deri_lucon(ind) + deri_con2(ind)
-        dmat_con(i) = dmat_con(i) + deri_dcon(ind) + deri_con1(ind)
-      end do
-    end do
-    !$omp end do
-    !$omp end parallel
+    !$omp end parallel do
 
   end subroutine form_connflow
 
@@ -672,21 +631,24 @@ module make_linearsystem
     type(sol_set), intent(in) :: st_sol
     real(DP), intent(inout) :: dmat_wel(:), lumat_wel(:)
     ! -- local
-    integer(I4) :: i, j, k, n, m, ind, sta_wind, end_wind, down_cell
-    real(DP) :: cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag
+    integer(I4) :: i, j, k, n, m, ind, sta_wind, end_wind, wcon_top, down_cell
+    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati
+    real(DP) :: diag
     logical :: bott_flag, dry_flag
     !-------------------------------------------------------------------------------------------
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
-    !$acc   private(j, k, n, m, ind, sta_wind, end_wind, down_cell, cond_sum, head_ref,&
-    !$acc   head_mean, cond, dcond, head_bott, delh, rati, diag, bott_flag, dry_flag)
+    !$acc   private(j, k, n, m, ind, sta_wind, end_wind, wcon_top, down_cell, well_resi,&
+    !$acc   cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag, bott_flag,&
+    !$acc   dry_flag)
     do i = 1, st_bcnd%well_num
       sta_wind = st_bcnd%well_index(i-1) + 1 ; end_wind = st_bcnd%well_index(i)
       ! -- Calculate well head (well_head)
-        call calc_well_head(i, st_sol%head_new, cond_sum, head_ref, head_mean, bott_flag)
+        call calc_well_head(i, st_sol%head_new, wcon_top, well_resi, cond_sum, head_ref,&
+                            head_mean, bott_flag)
       !$acc loop seq
       do k = sta_wind, end_wind
         st_hydr%well_rati(k) = DZERO ; st_hydr%deri_well(k) = DZERO
-        if (cond_sum > DZERO) then
+        if (cond_sum > DZERO .or. bott_flag) then
           j = st_bcnd%well_conn(k)
           call calc_well_cond(i, k, st_sol%head_new(j), cond, dcond)
           head_bott = st_sol%head_new(j) - st_forc%well_bott(i)
@@ -694,11 +656,13 @@ module make_linearsystem
           if (dry_flag) then
             head_bott = DZERO
           end if
-          if (bott_flag) then
+          if (k < wcon_top) then
+            rati = DZERO ; delh = st_hydr%wcell_bott(k) - head_bott
+          else if (bott_flag) then
             rati = DZERO ; delh = -head_bott
           else
             rati = cond/cond_sum
-            delh = st_forc%read_well(i)/cond_sum + (head_mean-(head_bott-head_ref))
+            delh = well_resi/cond_sum + (head_mean-(head_bott-head_ref))
           end if
           dcond = dcond*delh
           if (st_time%form_switch /= 1 .or. delh >= DZERO) then
@@ -711,7 +675,8 @@ module make_linearsystem
           if (.not. bott_flag .and. (.not. dry_flag .or. st_time%form_switch == 1)) then
             st_hydr%well_rati(k) = rati
           end if
-          if (.not. bott_flag) then
+          ! Picard leaves out the effect of a cell above the well level to stay symmetric
+          if (.not. bott_flag .and. (k >= wcon_top .or. st_time%form_switch == 1)) then
             st_hydr%deri_well(k) = cond - dcond
           end if
           !$acc atomic update

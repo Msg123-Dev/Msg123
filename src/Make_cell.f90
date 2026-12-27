@@ -144,7 +144,7 @@ module make_cell
   ! make_dis_point2face -- Make distance between point and face center
   !*********************************************************************************************
     ! -- modules
-
+    use initial_module, only: st_in_type
     ! -- inout
 
     ! -- local
@@ -172,6 +172,16 @@ module make_cell
     end do
     !$omp end do
     !$omp end parallel
+
+    if (st_in_type%scrn == 1) then
+      allocate(st_geom%cell_lenx(ncalc), st_geom%cell_leny(ncalc))
+      !$omp parallel do private(i)
+      do i = 1, ncalc
+        st_geom%cell_lenx(i) = hypot(fp_xe(i)-fp_xw(i), fp_ye(i)-fp_yw(i))
+        st_geom%cell_leny(i) = hypot(fp_xs(i)-fp_xn(i), fp_ys(i)-fp_yn(i))
+      end do
+      !$omp end parallel do
+    end if
 
     deallocate(fp_xw, fp_yw, fp_xs, fp_ys, fp_xe, fp_ye, fp_xn, fp_yn)
     deallocate(fp_zw, fp_ze, fp_zs, fp_zn)

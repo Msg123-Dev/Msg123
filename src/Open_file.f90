@@ -4,7 +4,7 @@ module open_file
   use constval_module, only: CHALEN, TIMELEN, HOURSEC, SZERO, DZERO, DONE, SINFI
   use utility_module, only: st_mpi, open_new_rtxt, open_new_rbin, open_new_wtxt, close_file
   use utility_module, only: write_logf, write_err_stop, conv_unit
-  use initial_module, only: in_type, st_sim, st_grid, st_step_flag, st_init
+  use initial_module, only: in_type, st_sim, st_grid, st_step_flag
   use read_module, only: skip_file, skip_file_int, read_totn_line
 #ifdef MPI_MSG
   use mpi_utility, only: bcast_val, bcast_file, bcast_extr_set
@@ -18,7 +18,7 @@ module open_file
   public :: open_in_sealf, open_in_rechf, open_in_wellf, open_in_wlayf, open_in_rfraf
   public :: open_in_precf, open_in_evapf, open_in_rivef, open_in_lakef, open_in_massf
   public :: open_out_convf, open_out_binf, open_out_massf
-  integer(I4), public :: wells_fnum, welle_fnum, inmas_fnum
+  integer(I4), public :: inmas_fnum
 
   type, public :: intf_set
     integer(I4) :: type, fnum
@@ -473,6 +473,7 @@ module open_file
   ! open_in_initf -- Open input initial file
   !*********************************************************************************************
     ! -- modules
+    use initial_module, only: st_init
 #ifdef MPI_MSG
     use mpi_read, only: set_real8_fview
 #endif
@@ -912,7 +913,7 @@ module open_file
     integer(I4) :: temp_view
     integer(I4) :: intwe_fnum, intwe_type
     integer(I4), allocatable :: txt_well_type(:), bin_well_type(:)
-    real(DP) :: intwe_step, intwe_end, rest_time
+    real(DP) :: intwe_step, intwe_end
     character(CHALEN) :: intwep
     character(:), allocatable :: vname, err_mes
     logical, allocatable :: txt_well_mask(:), bin_well_mask(:)
@@ -1019,13 +1020,6 @@ module open_file
 
     st_well%totn = st_grid%nxyz
 
-    rest_time = st_init%rest_time
-    if (all([well_type, st_intwe%type] /= in_type(5)) .and.&
-        all([well_type, st_intwe%type] /= in_type(6))) then
-      ! wells of point and 2D files keep their cells, so they are read from the first block
-      st_init%rest_time = -DONE
-    end if
-
     if (st_well%multi /= SINFI) then
       if (well_type == in_type(7)) then
 #ifdef MPI_MSG
@@ -1087,8 +1081,6 @@ module open_file
       end if
     end if
 
-    st_init%rest_time = rest_time
-
     ! -- Check the unused time series (steady_etime)
       call check_steady_etime(st_well%etime, vname)
 
@@ -1100,81 +1092,79 @@ module open_file
 
   end subroutine open_in_wellf
 
-  subroutine open_in_wlayf(weks_type, weke_type, wells_path, welle_path, wlay_view)
+  subroutine open_in_wlayf(wlay_type, vname, wlay_path, wlay_unit, st_wlay, wlay_view)
   !*********************************************************************************************
   ! open_in_wlayf -- Open input well layer file
   !*********************************************************************************************
     ! -- modules
-#ifdef MPI_MSG
-    use mpi_utility, only: bcast_file
-#endif
+    use types_module, only: well_set
     ! -- inout
-    integer(I4), intent(in) :: weks_type, weke_type
-    character(*), intent(inout) :: wells_path, welle_path
+    integer(I4), intent(in) :: wlay_type
+    character(*), intent(in) :: vname
+    character(*), intent(inout) :: wlay_path, wlay_unit
+    type(well_set), intent(inout) :: st_wlay
     integer(I4), intent(in), optional :: wlay_view
     ! -- local
     integer(I4) :: temp_view
-    character(:), allocatable :: vname
     !-------------------------------------------------------------------------------------------
     temp_view = 0
     if (present(wlay_view)) then
       temp_view = wlay_view
     end if
 
-    allocate(character(0) :: vname)
-    vname = "well 2d"
-
-#ifdef MPI_MSG
-    if (st_mpi%totn /= 1) then
-      ! -- Bcast file (file)
-        call bcast_file(wells_path, vname//" start layer")
-        call bcast_file(welle_path, vname//" end layer")
-    end if
-#endif
-
-    if (weks_type == in_type(3)) then
+    if (wlay_type == in_type(3)) then
       if (st_mpi%rank == 0) then
         ! -- Open new read text file (new_rtxt)
-          call open_new_rtxt(1, 1, wells_path, "input "//vname//" start layer", wells_fnum)
+          call open_new_rtxt(1, 1, wlay_path, "input "//vname, st_wlay%fnum)
       end if
+    else if (wlay_type == in_type(4)) then
+#ifdef MPI_MSG
+      ! -- Open mpi read file (mpi_read_file)
+        call open_mpi_read_file(1, 1, wlay_path, "input "//vname, st_wlay%fnum)
+#else
+      ! -- Open new read binary file (new_rbin)
+        call open_new_rbin(1, 1, wlay_path, "input "//vname, st_wlay%fnum)
+#endif
     end if
 
-    if (weke_type == in_type(3)) then
+    if (len_trim(adjustl(wlay_unit)) == 0) then
       if (st_mpi%rank == 0) then
-        ! -- Open new read text file (new_rtxt)
-          call open_new_rtxt(1, 1, welle_path, "input "//vname//" end layer", welle_fnum)
+        call write_logf("Not specified "//vname//" time unit. Same value is used in simulation")
       end if
-    end if
-
-    if (weks_type == in_type(4)) then
+      st_wlay%multi = SINFI ; st_wlay%etime = SINFI
 #ifdef MPI_MSG
-      ! -- Open mpi read file (mpi_read_file)
-        call open_mpi_read_file(1, 1, wells_path, "input "//vname//" start layer", wells_fnum)
-      ! -- Set int4 file view (int4_fview)
-        call set_int4_fview(wells_fnum, temp_view, "input "//vname//" start layer")
+      if (wlay_type == in_type(4)) then
+        ! -- Set int4 file view (int4_fview)
+          call set_int4_fview(st_wlay%fnum, temp_view, "input "//vname)
+      end if
+#endif
+    else
+      ! -- Convert unit (unit)
+        call conv_unit(st_mpi%rank, wlay_unit, "input "//vname, st_wlay%multi)
+      if (wlay_type == in_type(3)) then
+        if (st_mpi%rank == 0) then
+          call skip_file(wlay_type, st_wlay%fnum, st_wlay%multi, vname, st_wlay%etime,&
+                         st_wlay%totn)
+        end if
+      else if (wlay_type == in_type(4)) then
+#ifdef MPI_MSG
+        call skip_mpi_file(wlay_type, st_wlay%fnum, temp_view, st_wlay%multi, vname,&
+                           st_wlay%etime)
 #else
-      ! -- Open new read binary file (new_rbin)
-        call open_new_rbin(1, 1, wells_path, "input "//vname//" start layer", wells_fnum)
+        call skip_file(wlay_type, st_wlay%fnum, st_wlay%multi, vname, st_wlay%etime,&
+                       st_wlay%totn)
+#endif
+      end if
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Bcast scalar value (val)
+          call bcast_val(st_wlay%etime, vname//" end time value")
+      end if
 #endif
     end if
 
-    if (weke_type == in_type(4)) then
-#ifdef MPI_MSG
-      ! -- Open mpi read file (mpi_read_file)
-        call open_mpi_read_file(1, 1, welle_path, "input "//vname//" end layer", welle_fnum)
-      ! -- Set int4 file view (int4_fview)
-        call set_int4_fview(welle_fnum, temp_view, "input "//vname//" end layer")
-#else
-      temp_view = 0
-      if (present(wlay_view)) then
-        temp_view = wlay_view
-      end if
-      ! -- Open new read binary file (new_rbin)
-        call open_new_rbin(1, 1, welle_path, "input "//vname//" end layer", welle_fnum)
-#endif
-    end if
-
-    deallocate(vname)
+    ! -- Check the unused time series (steady_etime)
+      call check_steady_etime(st_wlay%etime, vname)
 
   end subroutine open_in_wlayf
 

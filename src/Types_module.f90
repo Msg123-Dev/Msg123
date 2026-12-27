@@ -71,6 +71,7 @@ module types_module
     real(DP), allocatable :: cell_bot(:)
     integer(I4), allocatable :: cell_down(:)
     real(DP), allocatable :: dis2face(:,:), face_area(:,:), area_r(:)
+    real(DP), allocatable :: cell_lenx(:), cell_leny(:)
   end type geom_set
 
   type :: time_set
@@ -88,7 +89,7 @@ module types_module
   type :: ftype_in
     integer(I4) :: grid, retn, parm, geog, init
     integer(I4) :: seal, rech, well, weks, weke, rive, lake
-    integer(I4) :: prec, evap, mass, rfra
+    integer(I4) :: prec, evap, mass, rfra, scrn
   end type ftype_in
 
   type :: retn_in
@@ -114,7 +115,7 @@ module types_module
   type :: path_in
     character(:), allocatable :: grid, retn, parm, geog, init
     character(:), allocatable :: seal, rech, well, weks, weke, rive, lake
-    character(:), allocatable :: prec, evap, mass, rfra
+    character(:), allocatable :: prec, evap, mass, rfra, scrn
   end type path_in
 
   type :: retn_path
@@ -142,7 +143,7 @@ module types_module
   end type geog_fnum
 
   type :: unit_in
-    character(:), allocatable :: init, seal, rech, well, prec, evap, rfra
+    character(:), allocatable :: init, seal, rech, well, weks, weke, prec, evap, rfra
   end type unit_in
 
   type :: clas_set
@@ -205,7 +206,7 @@ module types_module
 
   type :: step_flag
     integer(I4) :: seal, rech, well, prec, evap, riwl, riwd, ribl, ride, riwi, rile, ribk, ribt
-    integer(I4) :: lawl, lawd, labl, laar, labk, labt, rfra
+    integer(I4) :: lawl, lawd, labl, laar, labk, labt, rfra, weks, weke
   end type step_flag
 
   type :: ftype_out
@@ -247,6 +248,7 @@ module types_module
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
     real(DP), allocatable :: well_rati(:), deri_well(:)
+    real(DP), allocatable :: open_top(:), open_bott(:), wcell_bott(:)
     real(DP), allocatable :: area_dis(:), conn_dis(:), surf_area(:), rech_area(:)
     real(DP), allocatable :: surf_net(:), rech_net(:)
     real(DP), allocatable :: sea_hydf(:), sea_dis(:), sea_abyd(:), sea_krpos(:)
@@ -332,7 +334,6 @@ module types_module
     real(DP), allocatable :: temp_rhs(:)
     real(DP), allocatable :: stod(:), cond(:), sead(:), dmats(:)
     real(DP), allocatable :: rivd(:), lakd(:), surd(:), recd(:), weld(:)
-    real(DP), allocatable :: deri_dcon(:), rel_hyd(:), deri_lucon(:), deri_con1(:), deri_con2(:)
     real(DP), allocatable :: over_riv(:), deri_r(:), deri_ks_riv(:), delh_r(:)
     real(DP), allocatable :: rel_riv(:), tran_riv(:), dkr_riv(:)
     real(DP), allocatable :: over_lak(:), deri_l(:), deri_ks_lak(:), delh_l(:)

@@ -20,7 +20,7 @@ module read_input
   integer(I4) :: grid_check, grid_xnum, grid_ynum, grid_znum, grid_tnum
   integer(I4) :: nml_addn = 0
   integer(I4), parameter :: MAIN_MAXN = 32, ADD_MAXN = 1
-  integer(I4), parameter :: NML_MUSTN = 9, NML_OPTN = 7
+  integer(I4), parameter :: NML_MUSTN = 9, NML_OPTN = 8
   character(VARLEN) :: main_name(MAIN_MAXN)
   character(VARLEN) :: nml_add(ADD_MAXN)
   character(VARLEN), parameter :: NML_MUST(NML_MUSTN) = [character(VARLEN) :: &
@@ -29,7 +29,7 @@ module read_input
                                   "set_init", "set_time_input", "set_out_vari"]
   character(VARLEN), parameter :: NML_OPT(NML_OPTN) = [character(VARLEN) :: &
                                   "set_amg", "set_scheme", "set_geog", "set_wtab", &
-                                  "set_mass", "set_out_unit", "set_out_time"]
+                                  "set_mass", "set_out_unit", "set_out_time", "set_well"]
 
   contains
 
@@ -216,6 +216,9 @@ module read_input
 
     ! -- Read timeseries input name list (tinp_list)
       call read_tinp_list(trim(adjustl(time_input_file)))
+
+    ! -- Read well name list (well_list)
+      call read_well_list()
 
     ! -- Read geography name list (geog_list)
       call read_geog_list()
@@ -1180,12 +1183,14 @@ module read_input
     integer(I4), allocatable :: all_tinp_type(:)
     character(CHALEN) :: seal_path, rech_path, well_path, weks_path, weke_path
     character(CHALEN) :: rive_path, lake_path, prec_path, evap_path, rfra_path
-    character(TIMELEN) :: seal_unit, rech_unit, well_unit, prec_unit, evap_unit, rfra_unit
+    character(TIMELEN) :: seal_unit, rech_unit, well_unit, weks_unit, weke_unit, prec_unit
+    character(TIMELEN) :: evap_unit, rfra_unit
     namelist/tinp_type/seal_type, rech_type, well_type, weks_type, weke_type,&
                        rive_type, lake_type, prec_type, evap_type, rfra_type
     namelist/tinp_path/seal_path, rech_path, well_path, weks_path, weke_path,&
                        rive_path, lake_path, prec_path, evap_path, rfra_path
-    namelist/tinp_unit/seal_unit, rech_unit, well_unit, prec_unit, evap_unit, rfra_unit
+    namelist/tinp_unit/seal_unit, rech_unit, well_unit, weks_unit, weke_unit, prec_unit,&
+                       evap_unit, rfra_unit
     !-------------------------------------------------------------------------------------------
     ! -- Open new read text file (new_rtxt)
       call open_new_rtxt(1, 1, file_path, "timeseries input", tinp_fnum)
@@ -1205,8 +1210,8 @@ module read_input
       call write_err_stop("While reading file path section in timeseries input file.")
     end if
 
-    seal_unit = "" ; rech_unit = "" ; well_unit = "" ; prec_unit = "" ; evap_unit = ""
-    rfra_unit = ""
+    seal_unit = "" ; rech_unit = "" ; well_unit = "" ; weks_unit = "" ; weke_unit = ""
+    prec_unit = "" ; evap_unit = "" ; rfra_unit = ""
     read(unit=tinp_fnum,nml=tinp_unit,iostat=ierr)
     if (ierr /= 0) then
       call write_err_stop("While reading file unit section in timeseries input file.")
@@ -1266,14 +1271,18 @@ module read_input
         allocate(all_tinp_type(2))
         all_tinp_type(:) = [in_type(3:4)]
         ! -- Check timeseries input file (tinp)
-          call check_tinp(weks_type, all_tinp_type, trim(adjustl(weks_path)), "well start")
+          call check_tinp(weks_type, all_tinp_type, trim(adjustl(weks_path)), "well start",&
+                          weks_unit)
 
         st_in_type%weks = weks_type ; st_in_path%weks = trim(adjustl(weks_path))
+        st_in_unit%weks = weks_unit
 
         ! -- Check timeseries input file (tinp)
-          call check_tinp(weke_type, all_tinp_type, trim(adjustl(weke_path)), "well end")
+          call check_tinp(weke_type, all_tinp_type, trim(adjustl(weke_path)), "well end",&
+                          weke_unit)
 
         st_in_type%weke = weke_type ; st_in_path%weke = trim(adjustl(weke_path))
+        st_in_unit%weke = weke_unit
         deallocate(all_tinp_type)
       end if
     else
@@ -1350,6 +1359,40 @@ module read_input
     deallocate(all_tinp_type)
 
   end subroutine read_tinp_list
+
+  subroutine read_well_list()
+  !*********************************************************************************************
+  ! read_well_list -- Read well name list
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+
+    ! -- local
+    integer(I4) :: ierr
+    integer(I4) :: screen_type
+    character(CHALEN) :: screen_file
+    namelist/set_well/screen_type, screen_file
+    !-------------------------------------------------------------------------------------------
+    ierr = 0 ; screen_type = 0 ; screen_file = ""
+    rewind(unit=main_fnum)
+    read(unit=main_fnum,nml=set_well,iostat=ierr)
+
+    if (ierr /= 0 .and. find_nml_name("set_well", main_name(1:main_namen))) then
+      call write_err_stop("While reading well section in main file.")
+    else if (screen_type < 0 .or. screen_type > 1) then
+      call write_err_stop("Input a valid value for well screen type.")
+    else if (screen_type == 1 .and. len_trim(adjustl(screen_file)) == 0) then
+      call write_err_stop("Specify well screen file path in main file.")
+    else if (screen_type == 1 .and. st_in_type%well /= in_type(2)) then
+      call write_err_stop("Set well_type to 2 to use the well screen file.")
+    else if (screen_type == 1 .and. st_schm%well_head_type /= 2) then
+      call write_err_stop("Set well_head_type to 2 to use the well screen file.")
+    end if
+
+    st_in_type%scrn = screen_type ; st_in_path%scrn = trim(adjustl(screen_file))
+
+  end subroutine read_well_list
 
   subroutine read_geog_list()
   !*********************************************************************************************
@@ -1619,24 +1662,6 @@ module read_input
     !$omp end parallel
 
   end subroutine check_grid_loc
-
-  function diag13_outside(x1, x2, x3, x4, y1, y2, y3, y4) result(outside)
-  !*********************************************************************************************
-  ! diag13_outside -- Check whether diagonal 1-3 runs outside the plan quadrilateral
-  !*********************************************************************************************
-    ! -- modules
-
-    ! -- inout
-    real(DP), intent(in) :: x1, x2, x3, x4, y1, y2, y3, y4
-    ! -- local
-    logical :: outside
-    real(DP) :: a123, a134
-    !-------------------------------------------------------------------------------------------
-    a123 = (x2-x1)*(y3-y1) - (y2-y1)*(x3-x1)
-    a134 = (x3-x1)*(y4-y1) - (y3-y1)*(x4-x1)
-    outside = a123*a134 < DZERO
-
-  end function diag13_outside
 
   subroutine check_tinp(tinp_type, all_type, tinp_path, tinp_name, tinp_unit)
   !*********************************************************************************************
@@ -1959,5 +1984,23 @@ module read_input
     end do
 
   end function find_nml_name
+
+  function diag13_outside(x1, x2, x3, x4, y1, y2, y3, y4) result(outside)
+  !*********************************************************************************************
+  ! diag13_outside -- Check whether diagonal 1-3 runs outside the plan quadrilateral
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    real(DP), intent(in) :: x1, x2, x3, x4, y1, y2, y3, y4
+    ! -- local
+    logical :: outside
+    real(DP) :: a123, a134
+    !-------------------------------------------------------------------------------------------
+    a123 = (x2-x1)*(y3-y1) - (y2-y1)*(x3-x1)
+    a134 = (x3-x1)*(y4-y1) - (y3-y1)*(x4-x1)
+    outside = a123*a134 < DZERO
+
+  end function diag13_outside
 
 end module read_input

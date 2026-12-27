@@ -18,7 +18,7 @@ module calc_function
 
   implicit none
   private
-  public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass, calc_vecjacf
+  public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
   public :: calc_rech_geog, calc_well_head, calc_well_cond
@@ -32,19 +32,17 @@ module calc_function
   real(DP), allocatable :: delh_s(:), elev_rati(:)
   real(DP), allocatable :: surf_work(:)
   real(DP), allocatable :: delh_r(:), delh_l(:), seal_flow(:)
-  real(DP), allocatable :: jcvec(:), tempf2(:)
-  real(DP), allocatable :: pert_stor(:), pert_srat(:), pert_rperm(:), pert_surfr(:)
 
   contains
 
-  subroutine allocate_calfun(stmat)
+  subroutine allocate_calfun()
   !*********************************************************************************************
   ! allocate_calfun -- Allocate for calculate function value
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    type(matrix_set), intent(in) :: stmat
+
     ! -- local
     !-------------------------------------------------------------------------------------------
     allocate(stof(ncalc), conf(ncalc), welf(ncalc), seaf(ncalc))
@@ -56,9 +54,6 @@ module calc_function
     allocate(delh_s(ncals), elev_rati(ncals))
     allocate(surf_work(ncals))
     allocate(delh_r(st_bcnd%rive_num), delh_l(st_bcnd%lake_num), seal_flow(st_bcnd%seal_num))
-    allocate(jcvec(stmat%nreg_num), tempf2(ncalc))
-    allocate(pert_stor(stmat%nreg_num), pert_srat(stmat%nreg_num))
-    allocate(pert_rperm(stmat%nreg_num), pert_surfr(ncals))
 
   end subroutine allocate_calfun
 
@@ -74,8 +69,8 @@ module calc_function
 
     !-------------------------------------------------------------------------------------------
     !$acc enter data create(stof, conf, welf, seaf, funcvs, recf, surf, rivf, lakf, stor_work,&
-    !$acc   conn_flow, scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow,&
-    !$acc   jcvec, tempf2, pert_stor, pert_srat, pert_rperm, pert_surfr) if(gpu_run)
+    !$acc   conn_flow, scal_work, delh_s, elev_rati, surf_work, delh_r, delh_l, seal_flow)&
+    !$acc   if(gpu_run)
 
   end subroutine enter_gpu_calfun
 
@@ -687,8 +682,8 @@ module calc_function
     real(DP), intent(in) :: infwell(:)
     real(DP), intent(inout) :: welfunc(:)
     ! -- local
-    integer(I4) :: i, j, k
-    real(DP) :: cond_sum, head_ref, head_mean, cond, head_bott, flow
+    integer(I4) :: i, j, k, wcon_top
+    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, head_bott, flow
     logical :: bott_flag
     !-------------------------------------------------------------------------------------------
     if (st_schm%well_head_type == 1) then
@@ -705,11 +700,13 @@ module calc_function
     end if
 
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
-    !$acc   private(j, k, cond_sum, head_ref, head_mean, cond, head_bott, flow, bott_flag)
+    !$acc   private(j, k, wcon_top, well_resi, cond_sum, head_ref, head_mean, cond, head_bott,&
+    !$acc   flow, bott_flag)
     do i = 1, st_bcnd%well_num
       ! -- Calculate well head (well_head)
-        call calc_well_head(i, infwell, cond_sum, head_ref, head_mean, bott_flag)
-      if (cond_sum > DZERO) then
+        call calc_well_head(i, infwell, wcon_top, well_resi, cond_sum, head_ref, head_mean,&
+                            bott_flag)
+      if (cond_sum > DZERO .or. bott_flag) then
         !$acc loop seq
         do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           j = st_bcnd%well_conn(k)
@@ -718,10 +715,12 @@ module calc_function
           if (st_schm%well_bott_type == 1) then
             head_bott = max(head_bott, DZERO)
           end if
-          if (bott_flag) then
+          if (k < wcon_top) then
+            flow = cond*(st_hydr%wcell_bott(k)-head_bott)
+          else if (bott_flag) then
             flow = -cond*head_bott
           else
-            flow = st_forc%read_well(i)*(cond/cond_sum) + cond*(head_mean-(head_bott-head_ref))
+            flow = well_resi*(cond/cond_sum) + cond*(head_mean-(head_bott-head_ref))
           end if
           !$acc atomic update
           welfunc(j) = welfunc(j) + flow
@@ -731,7 +730,8 @@ module calc_function
 
   end subroutine func_wellterm
 
-  subroutine calc_well_head(wnum, infwell, cond_sum, head_ref, head_mean, bott_flag)
+  subroutine calc_well_head(wnum, infwell, wcon_top, well_resi, cond_sum, head_ref, head_mean,&
+                            bott_flag)
   !*********************************************************************************************
   ! calc_well_head -- Calculate well head above the well bottom
   !*********************************************************************************************
@@ -740,31 +740,47 @@ module calc_function
     ! -- inout
     integer(I4), intent(in) :: wnum
     real(DP), intent(in) :: infwell(:)
-    real(DP), intent(out) :: cond_sum, head_ref, head_mean
+    integer(I4), intent(out) :: wcon_top
+    real(DP), intent(out) :: well_resi, cond_sum, head_ref, head_mean
     logical, intent(out) :: bott_flag
     ! -- local
-    integer(I4) :: j, k
-    real(DP) :: cond, head_bott
+    integer(I4) :: j, k, sta_wind, end_wind
+    real(DP) :: cond, cond_top, head_bott
     !-------------------------------------------------------------------------------------------
-    cond_sum = DZERO ; head_ref = DZERO ; head_mean = DZERO ; bott_flag = .false.
-    do k = st_bcnd%well_index(wnum-1)+1, st_bcnd%well_index(wnum)
-      j = st_bcnd%well_conn(k)
-      call calc_well_cond(wnum, k, infwell(j), cond)
-      head_bott = infwell(j) - st_forc%well_bott(wnum)
-      if (st_schm%well_bott_type == 1) then
-        head_bott = max(head_bott, DZERO)
+    sta_wind = st_bcnd%well_index(wnum-1) + 1 ; end_wind = st_bcnd%well_index(wnum)
+    wcon_top = sta_wind ; well_resi = st_forc%read_well(wnum) ; bott_flag = .false.
+    do
+      cond_sum = DZERO ; cond_top = DZERO ; head_ref = DZERO ; head_mean = DZERO
+      do k = wcon_top, end_wind
+        j = st_bcnd%well_conn(k)
+        call calc_well_cond(wnum, k, infwell(j), cond)
+        head_bott = infwell(j) - st_forc%well_bott(wnum)
+        if (st_schm%well_bott_type == 1) then
+          head_bott = max(head_bott, DZERO)
+        end if
+        if (k == wcon_top) then
+          head_ref = head_bott ; cond_top = cond
+        end if
+        cond_sum = cond_sum + cond ; head_mean = head_mean + cond*(head_bott-head_ref)
+      end do
+      if (cond_sum <= DZERO) then
+        exit
       end if
-      if (k == st_bcnd%well_index(wnum-1)+1) then
-        head_ref = head_bott
+      head_mean = head_mean/cond_sum
+      if (wcon_top == end_wind) then
+        exit
+      else if (head_ref + head_mean + well_resi/cond_sum >= st_hydr%wcell_bott(wcon_top)) then
+        exit
       end if
-      cond_sum = cond_sum + cond ; head_mean = head_mean + cond*(head_bott-head_ref)
+      ! the well level is below the highest cell, which flows only down to its own bottom
+      well_resi = well_resi + cond_top*(head_ref-st_hydr%wcell_bott(wcon_top))
+      wcon_top = wcon_top + 1
     end do
     if (cond_sum > DZERO) then
-      head_mean = head_mean/cond_sum
       if (st_schm%well_bott_type == 1 .and. st_forc%read_well(wnum) < DZERO) then
-        bott_flag = head_ref + head_mean + st_forc%read_well(wnum)/cond_sum <= DZERO
+        bott_flag = head_ref + head_mean + well_resi/cond_sum <= DZERO
       end if
-    else if (st_bcnd%well_index(wnum) > st_bcnd%well_index(wnum-1)) then
+    else if (end_wind >= sta_wind) then
       bott_flag = st_forc%read_well(wnum) < DZERO
     end if
 
@@ -772,7 +788,7 @@ module calc_function
 
   subroutine calc_well_cond(wnum, wind, head, cond, dcond)
   !*********************************************************************************************
-  ! calc_well_cond -- Calculate well conductance from the wet part of the cell
+  ! calc_well_cond -- Calculate well conductance from the wet part of the open interval
   !*********************************************************************************************
     ! -- modules
     !$acc routine seq
@@ -782,12 +798,11 @@ module calc_function
     real(DP), intent(out) :: cond
     real(DP), intent(out), optional :: dcond
     ! -- local
-    integer(I4) :: c
     real(DP), parameter :: WET_MIN = 1.00E-06_DP
     real(DP) :: thick, wet_rati, wet_low
     !-------------------------------------------------------------------------------------------
-    c = st_bcnd%well_conn(wind) ; thick = st_geom%cell_top(c) - st_geom%cell_bot(c)
-    wet_rati = (head-st_geom%cell_bot(c))/thick
+    thick = st_hydr%open_top(wind) - st_hydr%open_bott(wind)
+    wet_rati = (head-st_hydr%open_bott(wind))/thick
     ! the lowest cell keeps a small part so that a dry well still has a place to flow
     wet_low = merge(WET_MIN, DZERO, wind == st_bcnd%well_index(wnum))
     cond = st_hydr%abyd_well(wind)*min(max(wet_rati, wet_low), DONE)
@@ -1012,139 +1027,5 @@ module calc_function
     !$omp end parallel
 
   end subroutine func_sealterm
-
-  subroutine calc_vecjacf(vj, injv, stold, stnew, surfh, injx, snew, rperm, surfr, injf, stmat,&
-                          outjv)
-  !*********************************************************************************************
-  ! calc_vecjacf -- Calculate vector by jacobi-free
-  !*********************************************************************************************
-    ! -- modules
-#ifdef MPI_MSG
-    use mpi_utility, only: mpisum_val
-#endif
-    ! -- inout
-    integer(I4), intent(in) :: vj
-    real(DP), intent(in) :: injv(:), stold(:), stnew(:), surfh(:), injx(:), snew(:), rperm(:)
-    real(DP), intent(in) :: surfr(:), injf(:)
-    type(matrix_set), intent(in) :: stmat
-    real(DP), intent(out) :: outjv(:)
-    ! -- local
-    integer(I4) :: i, b, block_num
-    integer(I4) :: vj_num, vj_regnum
-    real(DP), parameter :: JFREE_EPS = epsilon(1.00_DP)
-    real(DP) :: eps, eps_inv, l2_x, l2_v, l1_v, sign
-#ifdef MPI_MSG
-    real(DP) :: sum_l2
-#endif
-    !-------------------------------------------------------------------------------------------
-    vj_num = stmat%crs_index(vj)%unknow
-    vj_regnum = size(injx)
-
-    !$omp parallel
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_regnum
-      jcvec(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_num
-      tempf2(i) = DZERO
-    end do
-    !$omp end do
-    !$omp end parallel
-
-    ! Brown and Saad version
-    block_num = (vj_num-1)/BLOCKLEN + 1
-    !$omp parallel do private(b, i, l2_v, l2_x, l1_v)
-    !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(l2_v,&
-    !$acc   l2_x, l1_v)
-    do b = 1, block_num
-      l2_v = DZERO ; l2_x = DZERO ; l1_v = DZERO
-#ifdef ACC_ORDERED_SUM
-      !$acc loop seq
-#else
-      !$acc loop vector reduction(+:l2_v, l2_x, l1_v)
-#endif
-      do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, vj_num)
-        l2_v = l2_v + injv(i)*injv(i)
-        l2_x = l2_x + injx(i)*injv(i)
-        l1_v = l1_v + abs(injv(i))
-      end do
-      sum_block(b,1) = l2_v ; sum_block(b,2) = l2_x ; sum_block(b,3) = l1_v
-    end do
-    !$omp end parallel do
-    !$acc update self(sum_block) if(gpu_now)
-    l2_v = add_sum_block(block_num, 1) ; l2_x = add_sum_block(block_num, 2)
-    l1_v = add_sum_block(block_num, 3)
-
-#ifdef MPI_MSG
-    if (st_mpi%totn /= 1) then
-      ! -- Sum value for MPI (val)
-        call mpisum_val(l2_v, "jacobian-free v l2-norm", sum_l2)
-      l2_v = sum_l2
-      ! -- Sum value for MPI (val)
-        call mpisum_val(l2_x, "jacobian-free x l2-norm", sum_l2)
-      l2_x = sum_l2
-      ! -- Sum value for MPI (val)
-        call mpisum_val(l1_v, "jacobian-free v l1-norm", sum_l2)
-      l1_v = sum_l2
-    end if
-#endif
-
-    if (l2_v <= DZERO) then
-      !$omp parallel do private(i)
-      !$acc parallel loop gang vector if(gpu_now) default(present)
-      do i = 1, vj_num
-        outjv(i) = DZERO
-      end do
-      !$omp end parallel do
-      return
-    end if
-
-    if (l2_x < DZERO) then
-      sign = -DONE
-    else
-      sign = DONE
-    end if
-
-    eps = sign*sqrt(JFREE_EPS)*max(abs(l2_x),l1_v)/l2_v
-    eps_inv = DONE/eps
-
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_num
-      jcvec(i) = injx(i) + eps*injv(i)
-    end do
-    !$omp end parallel do
-
-    !$omp parallel
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_regnum
-      pert_stor(i) = stnew(i) ; pert_srat(i) = snew(i) ; pert_rperm(i) = rperm(i)
-    end do
-    !$omp end do
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
-    do i = 1, ncals
-      pert_surfr(i) = surfr(i)
-    end do
-    !$omp end do
-    !$omp end parallel
-
-    ! -- Calculate function value (func)
-      call calc_func(stold, surfh, stmat, pert_stor, jcvec, pert_srat, pert_rperm, pert_surfr,&
-                     tempf2)
-
-    !$omp parallel do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, vj_num
-      outjv(i) = -(tempf2(i)-injf(i))*eps_inv
-    end do
-    !$omp end parallel do
-
-  end subroutine calc_vecjacf
 
 end module calc_function

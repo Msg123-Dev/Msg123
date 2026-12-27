@@ -125,6 +125,10 @@ Written only at the end (the time step is not cut): srat.
   `Succeed!! Open msg123 log file as file number -10.`
 - the start date and time of the run
 - notes on the input, with `Caution!!` or `Warning!!` in front
+- a warning when the rivers and lakes in a cell have together an area more than 0.2 % larger
+  than the top of the cell. The run goes on. The warning can come again later in the run, when
+  the number of such cells grows:
+  `Warning!! The river and lake area is larger than the cell area in 21 cell(s). The largest ratio is 1.004.`
 - the notes on output timing (see [Output timing](#output-timing))
 - in a GPU build (`ACC=on`), one line that says whether the Newton iteration runs on the GPU.
   See [parallel.md](parallel.md)
@@ -156,6 +160,10 @@ Written only at the end (the time step is not cut): srat.
   ```
 
   The first line appears only if some steps were accepted without convergence.
+
+The log and the convergence file are written to disk at every time step, and the
+mass-balance file at every output. So they are complete up to that point even if the run is
+killed.
 
 When the run stops on an error, the last line of the log starts with `Error!!`, and the
 terminal shows `ERROR STOP 1`. See [namelist.md](namelist.md#errors-in-the-main-file).

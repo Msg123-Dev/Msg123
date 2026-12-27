@@ -404,11 +404,20 @@ A point file (`well_type = 2`) lists one well per line:
 
 With 2D well files (types 3 and 4, or type 7 with 2D files inside), give the screen layers
 in two more files, `weks` and `weke` (types 3 or 4). Every column where both layers are
-positive has a well, even if its rate is 0. In a binary file (type 4) the layers are int32.
-If they are written as real32, the run does not stop, but the wells are wrong or missing.
+positive has a well, even if its rate is 0. In a binary file (type 4) the layers are int32,
+not real32.
 
 The screen layers can change in time. Give the unit of their times in `weks_unit` and
 `weke_unit`. If a unit is empty, that layer is the same for the whole run.
+
+The run stops if the top layer of a well is below its bottom layer, or if a layer is not in
+the grid. With 2D files, only the columns where both layers are positive are checked. The
+error depends on the type of the file:
+
+- Point file, with `i`, `j`, the top layer and the bottom layer:
+  `Error!! Point 1 has a wrong position: 2, 1, 6, 1. Check well.txt.`
+- 2D files, with the top layer and the bottom layer:
+  `Error!! The well at x = 1, y = 1 has wrong layers: 5, 2. Check the well start and end layer files.`
 
 With 3D well files, the layers are not needed; if you give them, they are ignored and the
 log says so.
@@ -597,11 +606,16 @@ line also has the time (see [Time series](#time-series)).
 ```
 
 The number of rows and the time, then one row per entry. `-1` in place of an index means
-every value of that index. The columns depend on the item:
+every value of that index, except for wells, where it is an error. The columns depend on the
+item:
 
 - Sea level: `i, j, k, value`
 - River and lake quantities: `i, j, value`
 - Wells: `number, i, j, top layer, bottom layer, rate`
+
+An index outside the grid stops the run, for example with
+`Error!! Point 1 has a wrong position: 1, 9. Check lake.lawl.` The number after `Point` is
+the place of the row in its block, counted from 1. For a well it is not the well number.
 
 Blank lines before the count line are skipped. A row with three or more numbers where the
 count line should be stops the run with `The total number line is missing in <name> file.`

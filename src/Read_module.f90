@@ -139,6 +139,8 @@ module read_module
       read(unit=fnum,fmt=*,iostat=ierr) p_i(i), p_j(i), targ_val(i)
       if (ierr /= 0) then
         call write_err_read(fnum)
+      else if (is_out_grid(p_i(i), p_j(i), 1, .true.)) then
+        call write_err_point(fnum, i, [p_i(i), p_j(i)])
       end if
     end do
 
@@ -163,6 +165,8 @@ module read_module
       read(unit=fnum,fmt=*,iostat=ierr) p_i(i), p_j(i), p_k(i), targ_val(i)
       if (ierr /= 0) then
         call write_err_read(fnum)
+      else if (is_out_grid(p_i(i), p_j(i), p_k(i), .true.)) then
+        call write_err_point(fnum, i, [p_i(i), p_j(i), p_k(i)])
       end if
     end do
 
@@ -187,6 +191,8 @@ module read_module
       read(unit=fnum,fmt=*,iostat=ierr) p_i(i), p_j(i), p_k(i), targ_val(i)
       if (ierr /= 0) then
         call write_err_read(fnum)
+      else if (is_out_grid(p_i(i), p_j(i), p_k(i), .true.)) then
+        call write_err_point(fnum, i, [p_i(i), p_j(i), p_k(i)])
       end if
     end do
 
@@ -211,10 +217,31 @@ module read_module
       read(unit=fnum,fmt=*,iostat=ierr) pid(i), pi(i), pj(i), pks(i), pke(i), pval(i)
       if (ierr /= 0) then
         call write_err_read(fnum)
+      else if (is_out_grid(pi(i), pj(i), pks(i), .false.) .or. pks(i) > pke(i) .or.&
+               is_out_grid(pi(i), pj(i), pke(i), .false.)) then
+        call write_err_point(fnum, i, [pi(i), pj(i), pks(i), pke(i)])
       end if
     end do
 
   end subroutine read_wpointf
+
+  subroutine write_err_point(fnum, point_num, pos_val)
+  !*********************************************************************************************
+  ! write_err_point -- Write error for the position of a point
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: fnum, point_num
+    integer(I4), intent(in) :: pos_val(:)
+    ! -- local
+    character(CHALEN) :: file_name, str_pos
+    !-------------------------------------------------------------------------------------------
+    file_name = "" ; inquire(unit=fnum,name=file_name)
+    write(str_pos,'(i0,a,*(i0,:,", "))') point_num, " has a wrong position: ", pos_val(:)
+    call write_err_stop("Point "//trim(str_pos)//". Check "//trim(file_name)//".")
+
+  end subroutine write_err_point
 
   subroutine read_2d_i4txt(fnum, inx, iny, array_val)
   !*********************************************************************************************
@@ -1379,5 +1406,30 @@ module read_module
     deallocate(array_read)
 
   end subroutine read_3d_calcreg
+
+  function is_out_grid(x_num, y_num, z_num, all_flag) result(out_flag)
+  !*********************************************************************************************
+  ! is_out_grid -- Check whether a position is outside the grid
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: x_num, y_num, z_num
+    logical, intent(in) :: all_flag
+    ! -- local
+    integer(I4) :: i
+    integer(I4) :: pos_val(3), grid_num(3)
+    logical :: out_flag
+    !-------------------------------------------------------------------------------------------
+    pos_val = [x_num, y_num, z_num] ; grid_num = [st_grid%nx, st_grid%ny, st_grid%nz]
+    out_flag = .false.
+    do i = 1, 3
+      ! -1 gives all cells of the direction
+      if (.not. (all_flag .and. pos_val(i) == -1)) then
+        out_flag = out_flag .or. pos_val(i) < 1 .or. pos_val(i) > grid_num(i)
+      end if
+    end do
+
+  end function is_out_grid
 
 end module read_module

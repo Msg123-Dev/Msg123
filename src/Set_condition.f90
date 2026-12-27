@@ -1,14 +1,14 @@
 module set_condition
   ! -- modules
   use kind_module, only: I4, SP, DP
-  use constval_module, only: SZERO, SNOVAL, SINFI, DZERO, DONE
+  use constval_module, only: CHALEN, SZERO, SNOVAL, SINFI, DZERO, DONE
   use types_module, only: hydr_set, bcnd_set, gmap_set
   use utility_module, only: st_mpi, gmap_init, gmap_put, gmap_get, gmap_free, close_file
   use utility_module, only: write_err_stop, get_ilen, conv_i2s, log_fnum
   use initial_module, only: in_type, st_grid, st_well, st_schm, st_clas
   use read_module, only: read_2dtxt, read_2dbin, read_3dtxt, read_3dbin, flat_2dto2d
   use read_module, only: flat_2dto3d, flat_3dto3d
-  use set_cell, only: ncalc, ncals, neib_ncalc, st_conn
+  use set_cell, only: ncalc, ncals, neib_ncalc, st_conn, get_cals_grid
   use make_cell, only: st_geom
 #ifdef MPI_MSG
   use mpi_utility, only: mpisum_val
@@ -1684,10 +1684,18 @@ module set_condition
     integer(I4), intent(inout) :: s2w(:)
     integer(I4), intent(out) :: wij(:)
     ! -- local
-    integer(I4) :: i
+    integer(I4) :: i, xn, yn
+    character(CHALEN) :: str_pos
     !-------------------------------------------------------------------------------------------
     do i = 1, ncals
       if (wks(i) > 0 .and. wke(i) > 0) then
+        if (wks(i) > wke(i) .or. wke(i) > st_grid%nz) then
+          call get_cals_grid(i, xn, yn)
+          write(str_pos,'(2(a,i0),2(a,i0))') "x = ", xn, ", y = ", yn, " has wrong layers: ",&
+                                             wks(i), ", ", wke(i)
+          call write_err_stop("The well at "//trim(str_pos)//". Check the well start and "//&
+                              "end layer files.")
+        end if
         wij(i) = st_conn%loc2glo_ij(i)
         if (s2w(i) == 0) then
           wnum = wnum + 1

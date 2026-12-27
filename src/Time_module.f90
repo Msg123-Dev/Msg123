@@ -1168,7 +1168,7 @@ module time_module
     ! -- modules
     use constval_module, only: SNOVAL
     use check_condition, only: check_input_nan
-    use set_condition, only: set_srabyd, set_chabyd, set_wellconn
+    use set_condition, only: set_srabyd, set_chabyd, check_surfw_area, set_wellconn
     use assign_boundary, only: assign_sealv, assign_surfbv, assign_wellv, assign_rilav
     use assign_boundary, only: assign_rfrav
     use calc_boundary, only: calc_reprev, conv_rech2calc, count_rivecalc, count_lakecalc
@@ -1709,6 +1709,8 @@ module time_module
     if (rive_stepflag > 0 .or. lake_stepflag > 0) then
       ! -- Set charge area by distance (chabyd)
         call set_chabyd()
+      ! -- Check river and lake area against cell area (surfw_area)
+        call check_surfw_area()
     end if
 
     if (root_stepflag > 0 .and. st_schm%rech_root_type /= 0) then

@@ -4,13 +4,14 @@ module set_condition
   use constval_module, only: SZERO, SNOVAL, SINFI, DZERO, DONE
   use types_module, only: hydr_set, bcnd_set, gmap_set
   use utility_module, only: st_mpi, gmap_init, gmap_put, gmap_get, gmap_free, close_file
-  use utility_module, only: write_err_stop, get_ilen, conv_i2s
+  use utility_module, only: write_err_stop, get_ilen, conv_i2s, log_fnum
   use initial_module, only: in_type, st_grid, st_well, st_schm, st_clas
   use read_module, only: read_2dtxt, read_2dbin, read_3dtxt, read_3dbin, flat_2dto2d
   use read_module, only: flat_2dto3d, flat_3dto3d
   use set_cell, only: ncalc, ncals, neib_ncalc, st_conn
   use make_cell, only: st_geom
 #ifdef MPI_MSG
+  use mpi_utility, only: mpisum_val
   use mpi_read, only: read_mpi_file, read_dist_file
   use mpi_set, only: scatter_xyval, scatter_xyzval
 #endif
@@ -23,7 +24,7 @@ module set_condition
   public :: set_2dfile2cals, set_2dfile2calc, set_3dfile2calc
   public :: set_point2well, set_2dwell, set_3dfile2well
   public :: read_wellscrn, set_well2index, set_well3d2index, set_wellprop
-  public :: set_connect, set_srabyd, set_chabyd, set_wellconn
+  public :: set_connect, set_srabyd, set_chabyd, check_surfw_area, set_wellconn
 
   interface set_clas2calc
     module procedure set_clas2calc_r4
@@ -1889,10 +1890,6 @@ module set_condition
   !*********************************************************************************************
     ! -- modules
     use set_cell, only: check_col_part
-    use utility_module, only: log_fnum
-#ifdef MPI_MSG
-    use mpi_utility, only: mpisum_val
-#endif
     ! -- inout
     integer(I4), intent(in) :: wnum
     ! -- local
@@ -2791,6 +2788,58 @@ module set_condition
     !$omp end parallel do
 
   end subroutine set_chabyd
+
+  subroutine check_surfw_area()
+  !*********************************************************************************************
+  ! check_surfw_area -- Check river and lake area against cell area
+  !*********************************************************************************************
+    ! -- modules
+#ifdef MPI_MSG
+    use mpi_utility, only: mpimax_val
+#endif
+    ! -- inout
+
+    ! -- local
+    integer(I4) :: i, over_num
+    integer(I4), save :: max_over = 0
+    real(DP), parameter :: AREA_LIMIT = 1.002_DP
+    real(DP) :: water_area, cell_area, area_rati, max_rati
+#ifdef MPI_MSG
+    integer(I4) :: sum_over
+    real(DP) :: all_rati
+#endif
+    !-------------------------------------------------------------------------------------------
+    over_num = 0 ; max_rati = DZERO
+    !$omp parallel do private(i, water_area, cell_area, area_rati) reduction(+:over_num)&
+    !$omp    reduction(max:max_rati)
+    do i = 1, ncals
+      ! the area of the sloped cell top is left in surf_net and the flat area in rech_net
+      water_area = st_geom%area_r(i) - st_hydr%rech_net(i)
+      cell_area = max(st_hydr%surf_net(i)+water_area, st_geom%area_r(i))
+      area_rati = water_area/cell_area
+      if (area_rati > AREA_LIMIT) then
+        over_num = over_num + 1 ; max_rati = max(max_rati, area_rati)
+      end if
+    end do
+    !$omp end parallel do
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Sum value for MPI (val)
+        call mpisum_val(over_num, "river and lake area over number", sum_over)
+      ! -- Max value for MPI (val)
+        call mpimax_val(max_rati, "river and lake area ratio", all_rati)
+      over_num = sum_over ; max_rati = all_rati
+    end if
+#endif
+    if (over_num > max_over .and. st_mpi%rank == 0) then
+      write(log_fnum,'(a,i0,a,f0.3,a)') "Warning!! The river and lake area is larger than "//&
+                                        "the cell area in ", over_num, " cell(s). The "//&
+                                        "largest ratio is ", max_rati, "."
+      flush(log_fnum)
+    end if
+    max_over = max(max_over, over_num)
+
+  end subroutine check_surfw_area
 
   subroutine set_dis_adj(dir, bf, targc, adjac, d1, d2, d12)
   !*********************************************************************************************

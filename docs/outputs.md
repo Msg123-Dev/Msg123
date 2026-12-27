@@ -129,6 +129,10 @@ Written only at the end (the time step is not cut): srat.
   than the top of the cell. The run goes on. The warning can come again later in the run, when
   the number of such cells grows:
   `Warning!! The river and lake area is larger than the cell area in 21 cell(s). The largest ratio is 1.004.`
+- a warning when wells from a point file or from 2D files have no calculated cell. These wells
+  are not used, and the run goes on. The warning comes again only when the number of such
+  wells is larger than before:
+  `Warning!! 2 well(s) have no calculated cell. They are not used.`
 - the notes on output timing (see [Output timing](#output-timing))
 - in a GPU build (`ACC=on`), one line that says whether the Newton iteration runs on the GPU.
   See [parallel.md](parallel.md)

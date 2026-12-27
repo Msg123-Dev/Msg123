@@ -355,6 +355,15 @@ Items and the file types they accept:
 
 `&tinp_unit` has no river or lake entry. Their units are in the river and lake files.
 
+Note: some inputs act only on columns whose top cell (`k = 1`) is calculated. In a column
+whose top cell is an inactive cell or a sea cell (see
+[namelist.md](namelist.md#set_calc_reg)), these inputs are not used, even if there are
+calculated cells below. The log does not say so:
+
+- recharge, also when it is computed from precipitation and evapotranspiration
+- wells from 2D files. Wells from a point file or from 3D files are used
+- rivers and lakes
+
 ### Sea level
 
 Sea cells have a fixed total head, the sea level. The value is the head in metres, not a
@@ -418,6 +427,12 @@ error depends on the type of the file:
   `Error!! Point 1 has a wrong position: 2, 1, 6, 1. Check well.txt.`
 - 2D files, with the top layer and the bottom layer:
   `Error!! The well at x = 1, y = 1 has wrong layers: 5, 2. Check the well start and end layer files.`
+
+Layers of a well that are not calculated are skipped, and the well is made of the other
+layers. A well with no calculated cell is not used, and the run goes on. The log then says
+`Warning!! <n> well(s) have no calculated cell. They are not used.` This is the same for a
+point file and for 2D files. But a 2D well in a column whose top cell is not calculated is
+left out without this warning (see [Time-series list](#time-series-list)).
 
 With 3D well files, the layers are not needed; if you give them, they are ignored and the
 log says so.

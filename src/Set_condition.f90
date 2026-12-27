@@ -57,7 +57,7 @@ module set_condition
   !$acc declare create(st_hydr, st_bcnd)
 
   ! -- local
-  integer(I4) :: scrn_miss = 0
+  integer(I4) :: scrn_miss = 0, nocell_wnum = 0, nocell_wmax = 0
   integer(I4), allocatable :: well_nflag(:), well_scrn(:), scrn_id(:)
   real(DP), allocatable :: scrn_top(:), scrn_bott(:), scrn_rad(:), skin_rad(:), skin_hyd(:)
   real(DP), allocatable :: reg_dis(:,:)
@@ -1496,7 +1496,7 @@ module set_condition
     integer(I4), intent(in) :: mw_fnum
     integer(I4), intent(out) :: mw_totn
     ! -- local
-    integer(I4) :: i, c_num, s_num, rwn, locwn, cwn, l_num
+    integer(I4) :: i, k, c_num, s_num, rwn, locwn, cwn, l_num
     integer(I4), allocatable :: rw_id(:), rw_i(:), rw_j(:), rw_ks(:), rw_ke(:)
     integer(I4), allocatable :: w_id(:), w_ij(:), w_ks(:), w_ke(:)
     real(SP), allocatable :: rw_val(:), w_val(:)
@@ -1529,14 +1529,23 @@ module set_condition
 
     cwn = 0
     do i = 1, locwn
-      c_num = st_grid%nx*(st_grid%ny*(rw_ks(i)-1) + (rw_j(i)-1)) + rw_i(i)
-      l_num = 0 ; l_num = gmap_get(st_conn%glo2loc_map, c_num)
-      if (l_num /= 0 .and. l_num <= ncalc) then
-        cwn = cwn + 1 ; s_num = st_grid%nx*(rw_j(i)-1) + rw_i(i)
-        w_id(cwn) = rw_id(i) ; w_ij(cwn) = s_num
-        w_ks(cwn) = rw_ks(i) ; w_ke(cwn) = rw_ke(i) ; w_val(cwn) = rw_val(i)
-      end if
+      s_num = st_grid%nx*(rw_j(i)-1) + rw_i(i)
+      do k = rw_ks(i), rw_ke(i)
+        c_num = st_grid%nx*st_grid%ny*(k-1) + s_num
+        l_num = gmap_get(st_conn%glo2loc_map, c_num)
+        if (l_num /= 0 .and. l_num <= ncalc) then
+          cwn = cwn + 1 ; w_id(cwn) = rw_id(i) ; w_ij(cwn) = s_num
+          w_ks(cwn) = rw_ks(i) ; w_ke(cwn) = rw_ke(i) ; w_val(cwn) = rw_val(i)
+          exit
+        end if
+      end do
     end do
+
+    ! each well is on one rank, so the sum of all ranks is the number without a calculated cell
+    nocell_wnum = -cwn
+    if (st_mpi%rank == 0) then
+      nocell_wnum = rwn - cwn
+    end if
 
     deallocate(rw_id, rw_i, rw_j, rw_ks, rw_ke, rw_val)
 
@@ -1600,7 +1609,7 @@ module set_condition
     end do
     !$omp end parallel do
 
-    mw_totn = 0
+    mw_totn = 0 ; nocell_wnum = 0
     call set_cals2well(w_ks, w_ke, mw_totn, cals2well, w_ij)
 
     if (allocated(well_nflag)) then
@@ -1961,14 +1970,25 @@ module set_condition
         end if
       end do
       st_bcnd%well_index(i) = index_count
+      if (index_count == st_bcnd%well_index(i-1)) then
+        nocell_wnum = nocell_wnum + 1
+      end if
     end do
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
       ! -- Sum value for MPI (val)
         call mpisum_val(miss_num, "well screen miss number", sum_miss)
       miss_num = sum_miss
+      ! -- Sum value for MPI (val)
+        call mpisum_val(nocell_wnum, "well without cell number", sum_miss)
+      nocell_wnum = sum_miss
     end if
 #endif
+    if (nocell_wnum > nocell_wmax .and. st_mpi%rank == 0) then
+      write(log_fnum,'(a,i0,a)') "Warning!! ", nocell_wnum, " well(s) have no calculated "//&
+                                 "cell. They are not used."
+    end if
+    nocell_wmax = max(nocell_wmax, nocell_wnum)
     if (miss_num > scrn_miss .and. st_mpi%rank == 0) then
       write(log_fnum,'(a,i0,a)') "Warning!! The screens of ", miss_num, " well(s) are "//&
                                  "outside their cells. The cell thickness is used for them."

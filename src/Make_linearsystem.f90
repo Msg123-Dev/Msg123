@@ -665,7 +665,7 @@ module make_linearsystem
             delh = well_resi/cond_sum + (head_mean-(head_bott-head_ref))
           end if
           dcond = dcond*delh
-          if (st_time%form_switch /= 1 .or. delh >= DZERO) then
+          if (st_time%form_switch /= 1) then
             dcond = DZERO
           end if
           if (dry_flag) then

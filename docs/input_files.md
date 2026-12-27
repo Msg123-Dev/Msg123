@@ -20,6 +20,7 @@ msg123.main                     main file (fixed name)
  │   ├─ sea level, recharge, wells, precipitation, evapotranspiration, root fraction
  │   ├─ river file              .comp   rive_type = 0
  │   └─ lake file               .comp   lake_type = 0
+ ├─ well screen file                    named in &set_well (optional)
  ├─ geography file              .comp   named in &set_geog (optional)
  └─ mass-balance region file            named in &set_mass (optional)
 ```
@@ -397,25 +398,71 @@ A point file (`well_type = 2`) lists one well per line:
 ```
 
 - First line: the number of wells, and the end time of this block (see
-  [Time series](#time-series))
+  [Time series](#time-series)). A block can have 0 wells
 - Then per well: well number, `i`, `j`, top layer of the screen, bottom layer of the screen,
   rate (m³/day). A negative rate takes water out
 
 With 2D well files (types 3 and 4, or type 7 with 2D files inside), give the screen layers
-in two more files, `weks` and `weke` (types 3 or 4). Only the columns where these layers are
-set have wells. With 3D well files, the layers are not needed; if you give them, they are
-ignored and the log says so.
+in two more files, `weks` and `weke` (types 3 or 4). Every column where both layers are
+positive has a well, even if its rate is 0. In a binary file (type 4) the layers are int32.
+If they are written as real32, the run does not stop, but the wells are wrong or missing.
 
-With point files and 2D files, a well is known by its number (in a 2D file, by its column).
-It keeps the position and the screen of the block where it first appears for the whole run.
-A different position given in a later block is ignored, and only the rate changes. A well
-that first appears in a later block starts to pump from that block. A well that is not in a
-block has the rate 0 in that block.
+The screen layers can change in time. Give the unit of their times in `weks_unit` and
+`weke_unit`. If a unit is empty, that layer is the same for the whole run.
+
+With 3D well files, the layers are not needed; if you give them, they are ignored and the
+log says so.
+
+With point files and 2D files, the wells are made again in each block from the data of that
+block:
+
+- The position, the screen layers and the rate are those of the block
+- A well that is not in the block does not exist in that block
+- A well in the block with the rate 0 stays, and water can flow through it from one layer to
+  another
+
+Before v1.6.0, a well kept the position and the screen layers of the block where it first
+appeared, and a well that was not in a block stayed with the rate 0.
 
 With 3D well files (types 5 and 6, or type 7 with 3D files inside), the wells are made again
 in each block from the cells with a value other than 0, so they can move from block to
 block. Every value other than 0, including −9999, makes a well. Use 0 for a cell without a
 well.
+
+With a point file, a well screen file can give the elevations of the screens, the radii of
+the wells and the skin around them. It is named in `&set_well` (see
+[namelist.md](namelist.md#set_well)):
+
+```
+2
+1,-12.0,-28.5,0.15,0.30,1.0E-05
+2,-40.0,-55.0,0.10,0.10,1.0E-04
+```
+
+- First line: the number of wells in the file
+- Then per well: well number, top of the screen (m), bottom of the screen (m), radius of the
+  well (m), outer radius of the skin (m), hydraulic conductivity of the skin (m/s)
+
+The top and the bottom are elevations, not depths. The values hold for the whole run. For a
+well without a skin, give the radius of the well as the outer radius of the skin.
+
+The well number links a line to the well with the same number in the point file. Of the
+layers given in the point file, only the cells that the screen overlaps are connected to the
+well. These wells are open over the whole thickness of their cells, with no head loss, as
+without a screen file:
+
+- A well that is not in the screen file
+- A well whose screen overlaps none of its cells. The log then says
+  `Warning!! The screens of <n> well(s) are outside their cells. The cell thickness is used for them.`
+
+The run stops with an error in these cases:
+
+- a well number is not positive, or appears twice
+- the top of the screen is not above the bottom
+- the radius of the well is not positive, or the skin radius is smaller than it
+- the conductivity of the skin is not positive
+- the head loss from the radii and the skin is not positive (see [model.md](model.md#wells)):
+  `Error!! The head loss is not positive for well <number>. Check the radii and the skin conductivity in well screen file.`
 
 ### Rivers
 
@@ -567,7 +614,7 @@ separated by commas or blanks.
 ### 2D binary (type 4)
 
 `nx × ny` real32 values with no header and no record markers (stream access). `i` runs
-fastest, then `j`.
+fastest, then `j`. The well screen layers (`weks` and `weke`) are int32 instead of real32.
 
 ### 3D text (type 5)
 

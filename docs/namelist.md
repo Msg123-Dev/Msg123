@@ -513,6 +513,8 @@ screen cells.
 the bottom of its lowest screen cell.
 
 - `0`: the head in the well can go below the bottom, and the pumping is not limited there.
+  With `well_head_type = 1` a well can still take less than its rate; see
+  [model.md](model.md#wells).
   With `well_head_type = 2` the well always takes its full rate. If the aquifer cannot give
   that much, the heads fall far below the well, and the run can stop with
   `Error!! Time Step is too small.`
@@ -609,6 +611,26 @@ time_input_file='model.list'
 
 `time_input_file` (text, no default): the time-series list, which names the forcing files.
 See [input_files.md](input_files.md#time-series-list).
+
+## &set_well
+
+Optional. Added in v1.6.0.
+
+```fortran
+&set_well
+screen_type=1
+screen_file='model.screen'
+/
+```
+
+`screen_type` (integer, default 0): whether the well screens are read from a file.
+
+- `0`: no screen file. A well is open over the whole thickness of its cells
+- `1`: read `screen_file`. This needs `well_type = 2` in the time-series list and
+  `well_head_type = 2` in `&set_scheme`. Otherwise the run stops with an error
+
+`screen_file` (text): the well screen file. No default when `screen_type = 1`. See
+[input_files.md](input_files.md#wells). For the equations, see [model.md](model.md#wells).
 
 ## &set_geog
 

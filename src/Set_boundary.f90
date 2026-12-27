@@ -49,7 +49,7 @@ module set_boundary
   !*********************************************************************************************
     ! -- modules
     use open_file, only: open_in_rivef, open_in_lakef
-    use set_condition, only: set_connect, set_srabyd, set_chabyd, set_wellconn
+    use set_condition, only: set_connect, set_srabyd, set_chabyd, check_surfw_area, set_wellconn
     use calc_boundary, only: calc_reprev, count_rivecalc, count_lakecalc, calc_rivea
 #ifdef MPI_MSG
    use mpi_set, only: bcast_bound_ftype, bcast_solval
@@ -330,6 +330,8 @@ module set_boundary
 
     ! -- Set charge area by distance (chabyd)
       call set_chabyd()
+    ! -- Check river and lake area against cell area (surfw_area)
+      call check_surfw_area()
 
     allocate(st_forc%read_head(ncalc))
     !$omp parallel

@@ -332,7 +332,6 @@ module types_module
     real(DP), allocatable :: temp_rhs(:)
     real(DP), allocatable :: stod(:), cond(:), sead(:), dmats(:)
     real(DP), allocatable :: rivd(:), lakd(:), surd(:), recd(:), weld(:)
-    real(DP), allocatable :: deri_dcon(:), rel_hyd(:), deri_lucon(:), deri_con1(:), deri_con2(:)
     real(DP), allocatable :: over_riv(:), deri_r(:), deri_ks_riv(:), delh_r(:)
     real(DP), allocatable :: rel_riv(:), tran_riv(:), dkr_riv(:)
     real(DP), allocatable :: over_lak(:), deri_l(:), deri_ks_lak(:), delh_l(:)

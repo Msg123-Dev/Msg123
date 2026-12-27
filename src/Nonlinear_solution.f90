@@ -123,14 +123,13 @@ module nonlinear_solution
     !$acc enter data create(st_sol%head_pre, st_sol%head_change, st_coef%temp_rhs,&
     !$acc   st_coef%dstor_dpsi, st_coef%rivd, st_coef%lakd, st_coef%stod, st_coef%sead,&
     !$acc   st_coef%dmats, st_coef%recd, st_coef%dkr_dpsi, st_coef%cond, st_coef%surd,&
-    !$acc   st_coef%deri_dcon, st_coef%rel_hyd, st_coef%deri_lucon, st_coef%deri_con1,&
-    !$acc   st_coef%deri_con2, st_coef%over_riv, st_coef%deri_r, st_coef%deri_ks_riv,&
-    !$acc   st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv, st_coef%dkr_riv,&
-    !$acc   st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak, st_coef%delh_l,&
-    !$acc   st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur,&
-    !$acc   st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur,&
-    !$acc   st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea,&
-    !$acc   st_coef%tran_sea, st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
+    !$acc   st_coef%over_riv, st_coef%deri_r, st_coef%deri_ks_riv, st_coef%delh_r,&
+    !$acc   st_coef%rel_riv, st_coef%tran_riv, st_coef%dkr_riv, st_coef%over_lak,&
+    !$acc   st_coef%deri_l, st_coef%deri_ks_lak, st_coef%delh_l, st_coef%rel_lak,&
+    !$acc   st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s,&
+    !$acc   st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea,&
+    !$acc   st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea,&
+    !$acc   st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
 #endif
     conv_fnum = st_out_fnum%conv ; eater = DHALF ; maxstep_run = 0
     head_change_flag = .false. ; floor_step_flag = .false.
@@ -597,15 +596,14 @@ module nonlinear_solution
     !$acc   st_sol%surf_head, st_sol%surf_rati) delete(st_sol%stor_old, st_sol%head_pre,&
     !$acc   st_sol%head_change, st_coef%temp_rhs, st_coef%dstor_dpsi, st_coef%rivd,&
     !$acc   st_coef%lakd, st_coef%stod, st_coef%sead, st_coef%dmats, st_coef%recd,&
-    !$acc   st_coef%dkr_dpsi, st_coef%cond, st_coef%surd, st_coef%deri_dcon, st_coef%rel_hyd,&
-    !$acc   st_coef%deri_lucon, st_coef%deri_con1, st_coef%deri_con2, st_coef%over_riv,&
-    !$acc   st_coef%deri_r, st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv,&
-    !$acc   st_coef%tran_riv, st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l,&
-    !$acc   st_coef%deri_ks_lak, st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak,&
-    !$acc   st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur,&
-    !$acc   st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea,&
-    !$acc   st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal,&
-    !$acc   st_coef%weld, res_wgt) if(gpu_now)
+    !$acc   st_coef%dkr_dpsi, st_coef%cond, st_coef%surd, st_coef%over_riv, st_coef%deri_r,&
+    !$acc   st_coef%deri_ks_riv, st_coef%delh_r, st_coef%rel_riv, st_coef%tran_riv,&
+    !$acc   st_coef%dkr_riv, st_coef%over_lak, st_coef%deri_l, st_coef%deri_ks_lak,&
+    !$acc   st_coef%delh_l, st_coef%rel_lak, st_coef%tran_lak, st_coef%dkr_lak,&
+    !$acc   st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
+    !$acc   st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea,&
+    !$acc   st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal, st_coef%weld,&
+    !$acc   res_wgt) if(gpu_now)
     !$acc exit data delete(st_sol, st_coef) if(gpu_now)
     gpu_now = .false.
 #endif

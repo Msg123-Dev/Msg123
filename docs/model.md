@@ -363,12 +363,47 @@ $$
 - With `well_bott_type = 1`, $H_w$ is set to $z_w$ when a pumping well would have it below
   $z_w$
 - In a pumping well, a cell has no flow when both $H_w$ and $h_j$ are at or below $z_w$. So a
-  well can take less than its rate with `well_bott_type = 0` too. The log file does not report
-  that case
+  well can take less than its rate with `well_bott_type = 0` too
 - When the well puts water in ($Q_w > 0$), the whole rate enters
+
+When a pumping well takes less than its rate, the log file says so; see
+[outputs.md](outputs.md#log-file).
 
 In a steady-state run, `well_head_type = 1` is the same as `2`. A well with the rate 0 still
 lets water flow between its screen cells.
+
+With a well screen file (`screen_type = 1`; see [input_files.md](input_files.md#wells)), the
+head loss between the cell and the well is included. It needs `well_head_type = 2`. Only the
+cells that the screen overlaps are screen cells. Their conductance $T_j$ is replaced by
+
+$$
+C_j = \frac{2 \pi K_j b_j}
+{\ln \dfrac{r_0}{r_w} + \left( \dfrac{K_j}{K_s} - 1 \right) \ln \dfrac{r_s}{r_w}},
+\qquad K_j = \sqrt{K_{x,j} K_{y,j}}
+$$
+
+where $b_j$ is the length of the screen inside the cell, $r_w$ the radius of the well, $r_s$
+the outer radius of the skin and $K_s$ the conductivity of the skin. $r_0$ is the distance
+from the well where the head equals the head of the cell (Peaceman, 1983):
+
+$$
+r_0 = 0.28 \, \frac{\sqrt{ \left( K_y / K_x \right)^{1/2} \Delta x^2
++ \left( K_x / K_y \right)^{1/2} \Delta y^2 }}
+{\left( K_y / K_x \right)^{1/4} + \left( K_x / K_y \right)^{1/4}}
+$$
+
+where $\Delta x$ and $\Delta y$ are the lengths of the cell along $i$ and $j$. The run stops
+if the denominator of $C_j$ is not positive.
+
+The equations for `well_head_type = 2` then hold with these changes:
+
+- $c_j = w_j C_j$, and $w_j$ is the wet part of the screen inside the cell, not of the whole
+  cell
+- When $H_w$ is below the bottom $z_j$ of a cell, that cell flows only down to its own
+  bottom: $Q_j^{well} = c_j ( z_j - h'_j )$. The rest of the rate is split between the
+  cells below, and $H_w$ is computed again from them
+- With `well_bott_type = 0`, the lowest screen cell has no such limit, so the flows still add
+  up to $Q_w$
 
 ## Sea boundary
 
@@ -409,6 +444,9 @@ all cells, divided by the sum of the absolute external flows. See
   Survey Techniques and Methods*, book 6, chap. A55.
 - Mualem, Y. (1976). A new model for predicting the hydraulic conductivity of unsaturated
   porous media. *Water Resources Research*, 12(3), 513–522.
+- Peaceman, D. W. (1983). Interpretation of well-block pressures in numerical reservoir
+  simulation with nonsquare grid blocks and anisotropic permeability. *SPE Journal*, 23(3),
+  531–543.
 - Richards, L. A. (1931). Capillary conduction of liquids through porous mediums.
   *Physics*, 1(5), 318–333.
 - van Genuchten, M. Th. (1980). A closed-form equation for predicting the hydraulic

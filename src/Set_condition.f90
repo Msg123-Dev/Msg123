@@ -1496,7 +1496,7 @@ module set_condition
     integer(I4), intent(in) :: mw_fnum
     integer(I4), intent(out) :: mw_totn
     ! -- local
-    integer(I4) :: i, c_num, s_num, rwn, locwn, cwn, l_num
+    integer(I4) :: i, k, c_num, s_num, rwn, locwn, cwn, l_num
     integer(I4), allocatable :: rw_id(:), rw_i(:), rw_j(:), rw_ks(:), rw_ke(:)
     integer(I4), allocatable :: w_id(:), w_ij(:), w_ks(:), w_ke(:)
     real(SP), allocatable :: rw_val(:), w_val(:)
@@ -1529,13 +1529,16 @@ module set_condition
 
     cwn = 0
     do i = 1, locwn
-      c_num = st_grid%nx*(st_grid%ny*(rw_ks(i)-1) + (rw_j(i)-1)) + rw_i(i)
-      l_num = 0 ; l_num = gmap_get(st_conn%glo2loc_map, c_num)
-      if (l_num /= 0 .and. l_num <= ncalc) then
-        cwn = cwn + 1 ; s_num = st_grid%nx*(rw_j(i)-1) + rw_i(i)
-        w_id(cwn) = rw_id(i) ; w_ij(cwn) = s_num
-        w_ks(cwn) = rw_ks(i) ; w_ke(cwn) = rw_ke(i) ; w_val(cwn) = rw_val(i)
-      end if
+      s_num = st_grid%nx*(rw_j(i)-1) + rw_i(i)
+      do k = rw_ks(i), rw_ke(i)
+        c_num = st_grid%nx*st_grid%ny*(k-1) + s_num
+        l_num = gmap_get(st_conn%glo2loc_map, c_num)
+        if (l_num /= 0 .and. l_num <= ncalc) then
+          cwn = cwn + 1 ; w_id(cwn) = rw_id(i) ; w_ij(cwn) = s_num
+          w_ks(cwn) = rw_ks(i) ; w_ke(cwn) = rw_ke(i) ; w_val(cwn) = rw_val(i)
+          exit
+        end if
+      end do
     end do
 
     deallocate(rw_id, rw_i, rw_j, rw_ks, rw_ke, rw_val)

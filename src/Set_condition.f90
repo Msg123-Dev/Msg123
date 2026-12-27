@@ -1,7 +1,7 @@
 module set_condition
   ! -- modules
   use kind_module, only: I4, SP, DP
-  use constval_module, only: SZERO, SNOVAL, DZERO, DONE
+  use constval_module, only: SZERO, SNOVAL, SINFI, DZERO, DONE
   use types_module, only: hydr_set, bcnd_set, gmap_set
   use utility_module, only: st_mpi, gmap_init, gmap_put, gmap_get, gmap_free, close_file
   use utility_module, only: write_err_stop, get_ilen, conv_i2s
@@ -1560,75 +1560,47 @@ module set_condition
   ! set_2dwell -- Set well from 2d file
   !*********************************************************************************************
     ! -- modules
-    use open_file, only: wells_fnum, welle_fnum
-#ifdef MPI_MSG
-    use mpi_read, only: close_mpi_file
-#endif
+    use initial_module, only: st_step_flag, st_weks, st_weke
     ! -- inout
     integer(I4), intent(in) :: wfnum, wf_ftype, wf_int_ft, ws_ftype, we_ftype
     integer(I4), intent(inout) :: mw_totn
     ! -- local
     integer(I4) :: i, w
-    integer(I4), save :: wswe_flag = 0
     integer(I4), allocatable :: w_ij(:), cals2well(:)
     integer(I4), allocatable, save :: w_ks(:), w_ke(:)
-    real(SP), allocatable :: w_val(:)
+    real(SP), allocatable, save :: w_val(:)
     !-------------------------------------------------------------------------------------------
-    allocate(w_ij(ncals), w_val(ncals))
-    !$omp parallel do private(i)
-    do i = 1, ncals
-      w_ij(i) = 0 ; w_val(i) = SZERO
-    end do
-    !$omp end parallel do
-
-    call set_2dfile2cals(wfnum, wf_ftype, wf_int_ft, SZERO, w_val)
-
-    if (wswe_flag == 0) then
-      allocate(w_ks(ncals), w_ke(ncals))
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        w_ks(i) = 0 ; w_ke(i) = 0
-      end do
-      !$omp end parallel do
-      if (ws_ftype == in_type(3) .or. ws_ftype == in_type(4)) then
-        call set_2dfile2cals(wells_fnum, ws_ftype, 0, 0, w_ks)
-      end if
-
-      if (we_ftype == in_type(3) .or. we_ftype == in_type(4)) then
-        call set_2dfile2cals(welle_fnum, we_ftype, 0, 0, w_ke)
-      end if
-
-      if (ws_ftype == in_type(3) .and. st_mpi%rank == 0) then
-        call close_file(wells_fnum)
-      else if (ws_ftype == in_type(4)) then
-#ifdef MPI_MSG
-        call close_mpi_file(wells_fnum)
-#else
-        call close_file(wells_fnum)
-#endif
-      end if
-      if (we_ftype == in_type(3) .and. st_mpi%rank == 0) then
-        call close_file(welle_fnum)
-      else if (we_ftype == in_type(4)) then
-#ifdef MPI_MSG
-        call close_mpi_file(welle_fnum)
-#else
-        call close_file(welle_fnum)
-#endif
-      end if
-
-      wswe_flag = 1
+    if (.not. allocated(w_val)) then
+      allocate(w_ks(ncals), w_ke(ncals), w_val(ncals))
     end if
 
-    allocate(cals2well(ncals))
+    if (st_step_flag%well == 1) then
+      !$omp parallel do private(i)
+      do i = 1, ncals
+        w_val(i) = SZERO
+      end do
+      !$omp end parallel do
+      call set_2dfile2cals(wfnum, wf_ftype, wf_int_ft, SZERO, w_val)
+    end if
+
+    if (st_step_flag%weks == 1) then
+      ! -- Set well layer (well_layer)
+        call set_well_layer(ws_ftype, st_weks, w_ks)
+    end if
+    if (st_step_flag%weke == 1) then
+      ! -- Set well layer (well_layer)
+        call set_well_layer(we_ftype, st_weke, w_ke)
+    end if
+
+    allocate(w_ij(ncals), cals2well(ncals))
     !$omp parallel do private(i)
     do i = 1, ncals
-      cals2well(i) = 0
+      w_ij(i) = 0 ; cals2well(i) = 0
     end do
     !$omp end parallel do
 
     mw_totn = 0
-    call set_cals2well(w_ks, w_ke, w_val, mw_totn, cals2well, w_ij)
+    call set_cals2well(w_ks, w_ke, mw_totn, cals2well, w_ij)
 
     if (allocated(well_nflag)) then
       deallocate(well_nflag, st_well%ij, st_well%ks, st_well%ke)
@@ -1655,11 +1627,51 @@ module set_condition
     !$omp end do
     !$omp end parallel
 
-    deallocate(w_ij, w_val, cals2well)
+    deallocate(w_ij, cals2well)
 
   end subroutine set_2dwell
 
-  subroutine set_cals2well(wks, wke, wval, wnum, s2w, wij)
+  subroutine set_well_layer(lay_ftype, st_wlay, w_lay)
+  !*********************************************************************************************
+  ! set_well_layer -- Set well layer from 2d file
+  !*********************************************************************************************
+    ! -- modules
+    use types_module, only: well_set
+#ifdef MPI_MSG
+    use mpi_read, only: close_mpi_file
+#endif
+    ! -- inout
+    integer(I4), intent(in) :: lay_ftype
+    type(well_set), intent(inout) :: st_wlay
+    integer(I4), intent(out) :: w_lay(:)
+    ! -- local
+    integer(I4) :: i
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel do private(i)
+    do i = 1, ncals
+      w_lay(i) = 0
+    end do
+    !$omp end parallel do
+
+    if (st_wlay%multi /= SINFI) then
+      call set_2dfile2cals(st_wlay%fnum, lay_ftype, lay_ftype, 0, w_lay)
+      return
+    end if
+
+    call set_2dfile2cals(st_wlay%fnum, lay_ftype, 0, 0, w_lay)
+    if (lay_ftype == in_type(3) .and. st_mpi%rank == 0) then
+      call close_file(st_wlay%fnum)
+    else if (lay_ftype == in_type(4)) then
+#ifdef MPI_MSG
+      call close_mpi_file(st_wlay%fnum)
+#else
+      call close_file(st_wlay%fnum)
+#endif
+    end if
+
+  end subroutine set_well_layer
+
+  subroutine set_cals2well(wks, wke, wnum, s2w, wij)
   !*********************************************************************************************
   ! set_cals2well -- Set relationship between cals and well
   !*********************************************************************************************
@@ -1667,7 +1679,6 @@ module set_condition
 
     ! -- inout
     integer(I4), intent(in) :: wks(:), wke(:)
-    real(SP), intent(in) :: wval(:)
     integer(I4), intent(inout) :: wnum
     integer(I4), intent(inout) :: s2w(:)
     integer(I4), intent(out) :: wij(:)
@@ -1675,7 +1686,7 @@ module set_condition
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     do i = 1, ncals
-      if (wval(i) /= SZERO .and. wks(i) /= 0 .and. wke(i) /= 0) then
+      if (wks(i) > 0 .and. wke(i) > 0) then
         wij(i) = st_conn%loc2glo_ij(i)
         if (s2w(i) == 0) then
           wnum = wnum + 1

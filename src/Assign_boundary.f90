@@ -255,7 +255,7 @@ module assign_boundary
   ! assign_wellv -- Assign well value
   !*********************************************************************************************
     ! -- modules
-    use initial_module, only: st_well
+    use initial_module, only: st_well, st_step_flag
     use open_file, only: st_intwe
     use set_condition, only: set_point2well, set_2dwell, set_3dfile2well, set_well2index
     use set_condition, only: set_well3d2index, set_wellprop
@@ -299,16 +299,18 @@ module assign_boundary
           ! -- Set well value from 3d text file (3dfile2well)
             call set_3dfile2well(st_well%fnum, well_ftype, intwe_type, well2calc, num_well)
         end if
-        if (intwe_type == in_type(3) .or. intwe_type == in_type(5)) then
-          if (st_mpi%rank == 0) then
-            call close_file(st_well%fnum)
-          end if
-        else if (intwe_type == in_type(4) .or. intwe_type == in_type(6)) then
+        if (st_step_flag%well == 1) then
+          if (intwe_type == in_type(3) .or. intwe_type == in_type(5)) then
+            if (st_mpi%rank == 0) then
+              call close_file(st_well%fnum)
+            end if
+          else if (intwe_type == in_type(4) .or. intwe_type == in_type(6)) then
 #ifdef MPI_MSG
-          call close_mpi_file(st_well%fnum)
+            call close_mpi_file(st_well%fnum)
 #else
-          call close_file(st_well%fnum)
+            call close_file(st_well%fnum)
 #endif
+          end if
         end if
       end if
 

@@ -143,7 +143,7 @@ module types_module
   end type geog_fnum
 
   type :: unit_in
-    character(:), allocatable :: init, seal, rech, well, prec, evap, rfra
+    character(:), allocatable :: init, seal, rech, well, weks, weke, prec, evap, rfra
   end type unit_in
 
   type :: clas_set
@@ -206,7 +206,7 @@ module types_module
 
   type :: step_flag
     integer(I4) :: seal, rech, well, prec, evap, riwl, riwd, ribl, ride, riwi, rile, ribk, ribt
-    integer(I4) :: lawl, lawd, labl, laar, labk, labt, rfra
+    integer(I4) :: lawl, lawd, labl, laar, labk, labt, rfra, weks, weke
   end type step_flag
 
   type :: ftype_out

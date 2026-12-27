@@ -1183,12 +1183,14 @@ module read_input
     integer(I4), allocatable :: all_tinp_type(:)
     character(CHALEN) :: seal_path, rech_path, well_path, weks_path, weke_path
     character(CHALEN) :: rive_path, lake_path, prec_path, evap_path, rfra_path
-    character(TIMELEN) :: seal_unit, rech_unit, well_unit, prec_unit, evap_unit, rfra_unit
+    character(TIMELEN) :: seal_unit, rech_unit, well_unit, weks_unit, weke_unit, prec_unit
+    character(TIMELEN) :: evap_unit, rfra_unit
     namelist/tinp_type/seal_type, rech_type, well_type, weks_type, weke_type,&
                        rive_type, lake_type, prec_type, evap_type, rfra_type
     namelist/tinp_path/seal_path, rech_path, well_path, weks_path, weke_path,&
                        rive_path, lake_path, prec_path, evap_path, rfra_path
-    namelist/tinp_unit/seal_unit, rech_unit, well_unit, prec_unit, evap_unit, rfra_unit
+    namelist/tinp_unit/seal_unit, rech_unit, well_unit, weks_unit, weke_unit, prec_unit,&
+                       evap_unit, rfra_unit
     !-------------------------------------------------------------------------------------------
     ! -- Open new read text file (new_rtxt)
       call open_new_rtxt(1, 1, file_path, "timeseries input", tinp_fnum)
@@ -1208,8 +1210,8 @@ module read_input
       call write_err_stop("While reading file path section in timeseries input file.")
     end if
 
-    seal_unit = "" ; rech_unit = "" ; well_unit = "" ; prec_unit = "" ; evap_unit = ""
-    rfra_unit = ""
+    seal_unit = "" ; rech_unit = "" ; well_unit = "" ; weks_unit = "" ; weke_unit = ""
+    prec_unit = "" ; evap_unit = "" ; rfra_unit = ""
     read(unit=tinp_fnum,nml=tinp_unit,iostat=ierr)
     if (ierr /= 0) then
       call write_err_stop("While reading file unit section in timeseries input file.")
@@ -1269,14 +1271,18 @@ module read_input
         allocate(all_tinp_type(2))
         all_tinp_type(:) = [in_type(3:4)]
         ! -- Check timeseries input file (tinp)
-          call check_tinp(weks_type, all_tinp_type, trim(adjustl(weks_path)), "well start")
+          call check_tinp(weks_type, all_tinp_type, trim(adjustl(weks_path)), "well start",&
+                          weks_unit)
 
         st_in_type%weks = weks_type ; st_in_path%weks = trim(adjustl(weks_path))
+        st_in_unit%weks = weks_unit
 
         ! -- Check timeseries input file (tinp)
-          call check_tinp(weke_type, all_tinp_type, trim(adjustl(weke_path)), "well end")
+          call check_tinp(weke_type, all_tinp_type, trim(adjustl(weke_path)), "well end",&
+                          weke_unit)
 
         st_in_type%weke = weke_type ; st_in_path%weke = trim(adjustl(weke_path))
+        st_in_unit%weke = weke_unit
         deallocate(all_tinp_type)
       end if
     else

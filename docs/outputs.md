@@ -145,9 +145,11 @@ Written only at the end (the time step is not cut): srat.
   [numerics.md](numerics.md#preconditioners)
 - a warning for each step accepted without convergence (`noconv_type = 1`):
   `Warning!! Non-converged step accepted at time <time>`
-- with `well_bott_type = 1` or `well_head_type = 1`, two warnings when pumping is reduced
-  because the head in a well reached the well bottom. The first is written once, at the first
-  step with a reduction. The second is written at the end:
+- with `well_bott_type = 1` or `2`, or with `well_head_type = 1`, two warnings when pumping is
+  reduced because the head in a well reached the well bottom. With `well_bott_type = 2` the text
+  is the same, but the pumping is reduced only when the screen cells are almost dry; see
+  [model.md](model.md#wells). The first warning is written once, at the first step with a
+  reduction. The second is written at the end:
 
   ```
   Warning!! Pumping is reduced from time  1.00000E-03 (YEA) because the head in 999 well(s) reached the well bottom.

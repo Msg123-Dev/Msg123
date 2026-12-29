@@ -363,7 +363,7 @@ c_j = w_j T_j
 $$
 
 where $z_j$ is the bottom of cell $j$. In the lowest screen cell only, $w_j$ is never less
-than $10^{-6}$. Then
+than $10^{-6}$, except in a pumping well with `well_bott_type = 2`. Then
 
 $$
 H_w = \frac{\sum_j c_j h'_j + Q_w}{\sum_j c_j}, \qquad
@@ -375,6 +375,33 @@ $$
   than its rate
 - `well_bott_type = 0`: $h'_j = h_j$, and $H_w$ has no lower limit. The flows always add up
   to $Q_w$
+- `well_bott_type = 2`: as `0`, until a pumping well cannot get its rate with $H_w$ at the
+  bottom. Then the equations below are used
+
+With `well_bott_type = 2`, a pumping well first gets what the cells give when the water level
+in the well is as low as it can be. The part of the rate that is still missing is
+
+$$
+Q^{lack} = -Q_w - \sum_j c_j \left( h_j - e_j \right)
+$$
+
+where $e_j$ is the lowest water level in the well for cell $j$: $z_j$ for a well with a screen
+from the well screen file (see below), and $z_w$ for the other wells. When
+$Q^{lack} \le 0$, the flows are those of `well_bott_type = 0`. When $Q^{lack} > 0$, the missing
+part is split between the cells by their $c_j$, so a dry cell gives nothing:
+
+$$
+Q_j^{well} = -c_j \left( h_j - e_j \right) - F \, Q^{lack} \, \frac{c_j}{\sum_j c_j}
+$$
+
+$$
+F = x^2 \left( 3 - 2x \right), \qquad
+x = \min\left( \frac{\sum_j c_j}{0.05 \, \sum_j T_j}, 1 \right)
+$$
+
+While $\sum_j c_j$ is at least 5 % of its value in full cells, $F = 1$ and the well takes its
+full rate. Below that, $F$ falls to 0 as the cells run dry, and the pumping is reduced by
+$(1 - F) \, Q^{lack}$. When all the cells are dry, the well takes nothing.
 
 With `well_head_type = 1`, the heads and the relative permeabilities at the start of the step
 are used, and the flows are fixed for the whole step:
@@ -422,12 +449,13 @@ if the denominator of $C_j$ is not positive.
 The equations for `well_head_type = 2` then hold with these changes:
 
 - $c_j = w_j C_j$, and $w_j$ is the wet part of the screen inside the cell, not of the whole
-  cell
+  cell. $C_j$ also replaces $T_j$ in $x$
 - When $H_w$ is below the bottom $z_j$ of a cell, that cell flows only down to its own
   bottom: $Q_j^{well} = c_j ( z_j - h'_j )$. The rest of the rate is split between the
   cells below, and $H_w$ is computed again from them
 - With `well_bott_type = 0`, the lowest screen cell has no such limit, so the flows still add
   up to $Q_w$
+- With `well_bott_type = 2` and $Q^{lack} > 0$, the equation with $F$ is used for all the cells
 
 ## Sea boundary
 

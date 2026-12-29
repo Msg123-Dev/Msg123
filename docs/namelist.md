@@ -520,6 +520,11 @@ the bottom of its lowest screen cell.
   `Error!! Time Step is too small.`
 - `1`: the head in the well stays at the bottom, and the pumping is reduced. The log file
   says so; see [outputs.md](outputs.md#log-file)
+- `2`: the missing part of the rate is taken from the screen cells that still have water, and
+  dry cells give nothing. The pumping is reduced only when the last water in the screen cells
+  runs out. The log file says so, as for `1`. Added in v1.7.0. It needs `well_head_type = 2`.
+  Otherwise the run stops with
+  `Error!! Set well_head_type to 2 to use well_bott_type 2.`
 
 Any other value of `well_head_type` or `well_bott_type` stops the run. For the equations, see
 [model.md](model.md#wells).

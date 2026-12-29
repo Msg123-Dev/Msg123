@@ -11,7 +11,7 @@ module set_condition
   use set_cell, only: ncalc, ncals, neib_ncalc, st_conn, get_cals_grid
   use make_cell, only: st_geom
 #ifdef MPI_MSG
-  use mpi_utility, only: mpisum_val
+  use mpi_utility, only: mpisum_val, mpimin_val
   use mpi_read, only: read_mpi_file, read_dist_file
   use mpi_set, only: scatter_xyval, scatter_xyzval
 #endif
@@ -58,6 +58,7 @@ module set_condition
 
   ! -- local
   integer(I4) :: scrn_miss = 0, nocell_wnum = 0, nocell_wmax = 0
+  character(CHALEN) :: nocell_wpos = ""
   integer(I4), allocatable :: well_nflag(:), well_scrn(:), scrn_id(:)
   real(DP), allocatable :: scrn_top(:), scrn_bott(:), scrn_rad(:), skin_rad(:), skin_hyd(:)
   real(DP), allocatable :: reg_dis(:,:)
@@ -1497,16 +1498,20 @@ module set_condition
     integer(I4), intent(out) :: mw_totn
     ! -- local
     integer(I4) :: i, k, c_num, s_num, rwn, locwn, cwn, l_num
-    integer(I4), allocatable :: rw_id(:), rw_i(:), rw_j(:), rw_ks(:), rw_ke(:)
+    integer(I4), allocatable :: rw_id(:), rw_i(:), rw_j(:), rw_ks(:), rw_ke(:), rw_cell(:)
     integer(I4), allocatable :: w_id(:), w_ij(:), w_ks(:), w_ke(:)
     real(SP), allocatable :: rw_val(:), w_val(:)
+#ifdef MPI_MSG
+    integer(I4), allocatable :: sum_cell(:)
+#endif
     !-------------------------------------------------------------------------------------------
     rwn = st_well%totn
     allocate(rw_id(rwn), rw_i(rwn), rw_j(rwn), rw_ks(rwn), rw_ke(rwn))
-    allocate(rw_val(rwn))
+    allocate(rw_cell(rwn), rw_val(rwn))
     !$omp parallel do private(i)
     do i = 1, rwn
-      rw_id(i) = 0 ; rw_i(i) = 0 ; rw_j(i) = 0 ; rw_ks(i) = 0 ; rw_ke(i) = 0 ; rw_val(i) = SZERO
+      rw_id(i) = 0 ; rw_i(i) = 0 ; rw_j(i) = 0 ; rw_ks(i) = 0 ; rw_ke(i) = 0 ; rw_cell(i) = 0
+      rw_val(i) = SZERO
     end do
     !$omp end parallel do
 
@@ -1536,18 +1541,35 @@ module set_condition
         if (l_num /= 0 .and. l_num <= ncalc) then
           cwn = cwn + 1 ; w_id(cwn) = rw_id(i) ; w_ij(cwn) = s_num
           w_ks(cwn) = rw_ks(i) ; w_ke(cwn) = rw_ke(i) ; w_val(cwn) = rw_val(i)
+          rw_cell(i) = 1
           exit
         end if
       end do
     end do
 
-    ! each well is on one rank, so the sum of all ranks is the number without a calculated cell
-    nocell_wnum = -cwn
+#ifdef MPI_MSG
+    allocate(sum_cell(rwn))
+    ! -- Sum value for MPI (val)
+      call mpisum_val(rw_cell, "well with calculated cell", sum_cell)
+    rw_cell(:) = sum_cell(:)
+    deallocate(sum_cell)
+#endif
+
+    ! only rank 0 has the number, set_well2index sums it over the ranks
+    nocell_wnum = 0
     if (st_mpi%rank == 0) then
-      nocell_wnum = rwn - cwn
+      do i = 1, rwn
+        if (rw_cell(i) == 0) then
+          nocell_wnum = nocell_wnum + 1
+          if (nocell_wnum == 1) then
+            write(nocell_wpos,'(5(a,i0))') "well ", rw_id(i), " at x = ", rw_i(i), ", y = ",&
+                                           rw_j(i), ", layers ", rw_ks(i), " to ", rw_ke(i)
+          end if
+        end if
+      end do
     end if
 
-    deallocate(rw_id, rw_i, rw_j, rw_ks, rw_ke, rw_val)
+    deallocate(rw_id, rw_i, rw_j, rw_ks, rw_ke, rw_cell, rw_val)
 
     if (allocated(well_nflag)) then
       deallocate(well_nflag, st_well%ij, st_well%ks, st_well%ke)
@@ -1910,11 +1932,11 @@ module set_condition
     ! -- inout
     integer(I4), intent(in) :: wnum
     ! -- local
-    integer(I4) :: i, k, s, index_count, c_num, l_num, miss_num
+    integer(I4) :: i, k, s, index_count, c_num, l_num, miss_num, low_ij
     integer(I4), allocatable :: temp_wconn(:)
     logical :: open_flag
 #ifdef MPI_MSG
-    integer(I4) :: sum_miss
+    integer(I4) :: sum_miss, min_ij
 #endif
     !-------------------------------------------------------------------------------------------
     ! -- Check the column partition (col_part)
@@ -1939,7 +1961,7 @@ module set_condition
       deallocate(well_scrn)
     end if
     allocate(well_scrn(wnum))
-    index_count = 0 ; miss_num = 0
+    index_count = 0 ; miss_num = 0 ; low_ij = huge(low_ij)
     do i = 1, wnum
       s = 0 ; open_flag = .false.
       if (allocated(scrn_top)) then
@@ -1971,7 +1993,7 @@ module set_condition
       end do
       st_bcnd%well_index(i) = index_count
       if (index_count == st_bcnd%well_index(i-1)) then
-        nocell_wnum = nocell_wnum + 1
+        nocell_wnum = nocell_wnum + 1 ; low_ij = min(low_ij, st_well%ij(i))
       end if
     end do
 #ifdef MPI_MSG
@@ -1982,11 +2004,19 @@ module set_condition
       ! -- Sum value for MPI (val)
         call mpisum_val(nocell_wnum, "well without cell number", sum_miss)
       nocell_wnum = sum_miss
+      ! -- Minimum value for MPI (val)
+        call mpimin_val(low_ij, "well without cell position", min_ij)
+      low_ij = min_ij
     end if
 #endif
+    if (low_ij /= huge(low_ij)) then
+      write(nocell_wpos,'(2(a,i0))') "at x = ", mod(low_ij-1, st_grid%nx)+1, ", y = ",&
+                                     (low_ij-1)/st_grid%nx+1
+    end if
     if (nocell_wnum > nocell_wmax .and. st_mpi%rank == 0) then
       write(log_fnum,'(a,i0,a)') "Warning!! ", nocell_wnum, " well(s) have no calculated "//&
-                                 "cell. They are not used."
+                                 "cell. They are not used. The first is "//&
+                                 trim(nocell_wpos)//"."
     end if
     nocell_wmax = max(nocell_wmax, nocell_wnum)
     if (miss_num > scrn_miss .and. st_mpi%rank == 0) then

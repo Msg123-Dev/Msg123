@@ -21,7 +21,7 @@ module calc_function
   public :: allocate_calfun, enter_gpu_calfun, calc_func, calc_mass
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
-  public :: calc_rech_geog, calc_well_head, calc_well_cond
+  public :: calc_rech_geog, calc_well_head, calc_well_lack, calc_well_cond
   ! -- local
   real(DP), allocatable :: stof(:), conf(:), welf(:), seaf(:)
   real(DP), allocatable :: funcvs(:)
@@ -684,7 +684,8 @@ module calc_function
     ! -- local
     integer(I4) :: i, j, k, wcon_top
     real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, head_bott, flow
-    logical :: bott_flag
+    real(DP) :: lack, pump_rati
+    logical :: bott_flag, lack_flag
     !-------------------------------------------------------------------------------------------
     if (st_schm%well_head_type == 1) then
       !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
@@ -701,8 +702,25 @@ module calc_function
 
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
     !$acc   private(j, k, wcon_top, well_resi, cond_sum, head_ref, head_mean, cond, head_bott,&
-    !$acc   flow, bott_flag)
+    !$acc   flow, lack, pump_rati, bott_flag, lack_flag)
     do i = 1, st_bcnd%well_num
+      ! -- Calculate rate that a well lacks at the layer bottoms (well_lack)
+        call calc_well_lack(i, infwell, lack, pump_rati, cond_sum, lack_flag)
+      if (lack_flag) then
+        !$acc loop seq
+        do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+          j = st_bcnd%well_conn(k)
+          call calc_well_cond(i, k, infwell(j), cond)
+          head_bott = infwell(j) - st_forc%well_bott(i)
+          if (cond > DZERO) then
+            flow = cond*(max(st_hydr%wcell_bott(k), DZERO)-head_bott) -&
+                   lack*pump_rati*(cond/cond_sum)
+            !$acc atomic update
+            welfunc(j) = welfunc(j) + flow
+          end if
+        end do
+        cycle
+      end if
       ! -- Calculate well head (well_head)
         call calc_well_head(i, infwell, wcon_top, well_resi, cond_sum, head_ref, head_mean,&
                             bott_flag)
@@ -730,8 +748,7 @@ module calc_function
 
   end subroutine func_wellterm
 
-  subroutine calc_well_head(wnum, infwell, wcon_top, well_resi, cond_sum, head_ref, head_mean,&
-                            bott_flag)
+  subroutine calc_well_head(wnum, inhead, top_wind, w_resi, c_sum, h_ref, h_mean, b_flag)
   !*********************************************************************************************
   ! calc_well_head -- Calculate well head above the well bottom
   !*********************************************************************************************
@@ -739,52 +756,96 @@ module calc_function
     !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: wnum
-    real(DP), intent(in) :: infwell(:)
-    integer(I4), intent(out) :: wcon_top
-    real(DP), intent(out) :: well_resi, cond_sum, head_ref, head_mean
-    logical, intent(out) :: bott_flag
+    real(DP), intent(in) :: inhead(:)
+    integer(I4), intent(out) :: top_wind
+    real(DP), intent(out) :: w_resi, c_sum, h_ref, h_mean
+    logical, intent(out) :: b_flag
     ! -- local
     integer(I4) :: j, k, sta_wind, end_wind
     real(DP) :: cond, cond_top, head_bott
     !-------------------------------------------------------------------------------------------
     sta_wind = st_bcnd%well_index(wnum-1) + 1 ; end_wind = st_bcnd%well_index(wnum)
-    wcon_top = sta_wind ; well_resi = st_forc%read_well(wnum) ; bott_flag = .false.
+    top_wind = sta_wind ; w_resi = st_forc%read_well(wnum) ; b_flag = .false.
     do
-      cond_sum = DZERO ; cond_top = DZERO ; head_ref = DZERO ; head_mean = DZERO
-      do k = wcon_top, end_wind
+      c_sum = DZERO ; cond_top = DZERO ; h_ref = DZERO ; h_mean = DZERO
+      do k = top_wind, end_wind
         j = st_bcnd%well_conn(k)
-        call calc_well_cond(wnum, k, infwell(j), cond)
-        head_bott = infwell(j) - st_forc%well_bott(wnum)
+        call calc_well_cond(wnum, k, inhead(j), cond)
+        head_bott = inhead(j) - st_forc%well_bott(wnum)
         if (st_schm%well_bott_type == 1) then
           head_bott = max(head_bott, DZERO)
         end if
-        if (k == wcon_top) then
-          head_ref = head_bott ; cond_top = cond
+        if (k == top_wind) then
+          h_ref = head_bott ; cond_top = cond
         end if
-        cond_sum = cond_sum + cond ; head_mean = head_mean + cond*(head_bott-head_ref)
+        c_sum = c_sum + cond ; h_mean = h_mean + cond*(head_bott-h_ref)
       end do
-      if (cond_sum <= DZERO) then
+      if (c_sum <= DZERO) then
         exit
       end if
-      head_mean = head_mean/cond_sum
-      if (wcon_top == end_wind) then
+      h_mean = h_mean/c_sum
+      if (top_wind == end_wind) then
         exit
-      else if (head_ref + head_mean + well_resi/cond_sum >= st_hydr%wcell_bott(wcon_top)) then
+      else if (h_ref + h_mean + w_resi/c_sum >= st_hydr%wcell_bott(top_wind)) then
         exit
       end if
       ! the well level is below the highest cell, which flows only down to its own bottom
-      well_resi = well_resi + cond_top*(head_ref-st_hydr%wcell_bott(wcon_top))
-      wcon_top = wcon_top + 1
+      w_resi = w_resi + cond_top*(h_ref-st_hydr%wcell_bott(top_wind))
+      top_wind = top_wind + 1
     end do
-    if (cond_sum > DZERO) then
+    if (c_sum > DZERO) then
       if (st_schm%well_bott_type == 1 .and. st_forc%read_well(wnum) < DZERO) then
-        bott_flag = head_ref + head_mean + well_resi/cond_sum <= DZERO
+        b_flag = h_ref + h_mean + w_resi/c_sum <= DZERO
       end if
     else if (end_wind >= sta_wind) then
-      bott_flag = st_forc%read_well(wnum) < DZERO
+      b_flag = st_forc%read_well(wnum) < DZERO
     end if
 
   end subroutine calc_well_head
+
+  subroutine calc_well_lack(wnum, inhead, l_rate, p_rati, c_sum, l_flag, dp_rati)
+  !*********************************************************************************************
+  ! calc_well_lack -- Calculate rate that a well lacks when its level is at the layer bottoms
+  !*********************************************************************************************
+    ! -- modules
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: wnum
+    real(DP), intent(in) :: inhead(:)
+    real(DP), intent(out) :: l_rate, p_rati, c_sum
+    logical, intent(out) :: l_flag
+    real(DP), intent(out), optional :: dp_rati
+    ! -- local
+    integer(I4) :: j, k
+    real(DP), parameter :: WET_FULL = 5.00E-02_DP
+    real(DP) :: cond, cond_full, wet_rati
+    !-------------------------------------------------------------------------------------------
+    l_rate = DZERO ; p_rati = DZERO ; c_sum = DZERO ; l_flag = .false.
+    if (present(dp_rati)) then
+      dp_rati = DZERO
+    end if
+    if (st_schm%well_bott_type /= 2 .or. st_forc%read_well(wnum) >= DZERO) then
+      return
+    end if
+    l_rate = -st_forc%read_well(wnum) ; cond_full = DZERO
+    do k = st_bcnd%well_index(wnum-1)+1, st_bcnd%well_index(wnum)
+      j = st_bcnd%well_conn(k)
+      call calc_well_cond(wnum, k, inhead(j), cond)
+      c_sum = c_sum + cond ; cond_full = cond_full + st_hydr%abyd_well(k)
+      l_rate = l_rate - cond*(inhead(j)-st_forc%well_bott(wnum)-&
+                              max(st_hydr%wcell_bott(k), DZERO))
+    end do
+    l_flag = l_rate > DZERO
+    if (l_flag .and. c_sum > DZERO) then
+      ! the lacking rate falls to zero while the last 5 % of the screens run dry
+      wet_rati = min(c_sum/(WET_FULL*cond_full), DONE)
+      p_rati = wet_rati*wet_rati*(3.0_DP-2.0_DP*wet_rati)
+      if (present(dp_rati)) then
+        dp_rati = 6.0_DP*wet_rati*(DONE-wet_rati)/(WET_FULL*cond_full)
+      end if
+    end if
+
+  end subroutine calc_well_lack
 
   subroutine calc_well_cond(wnum, wind, head, cond, dcond)
   !*********************************************************************************************
@@ -804,7 +865,8 @@ module calc_function
     thick = st_hydr%open_top(wind) - st_hydr%open_bott(wind)
     wet_rati = (head-st_hydr%open_bott(wind))/thick
     ! the lowest cell keeps a small part so that a dry well still has a place to flow
-    wet_low = merge(WET_MIN, DZERO, wind == st_bcnd%well_index(wnum))
+    wet_low = merge(WET_MIN, DZERO, wind == st_bcnd%well_index(wnum) .and.&
+                    (st_schm%well_bott_type /= 2 .or. st_forc%read_well(wnum) >= DZERO))
     cond = st_hydr%abyd_well(wind)*min(max(wet_rati, wet_low), DONE)
     if (present(dcond)) then
       dcond = DZERO

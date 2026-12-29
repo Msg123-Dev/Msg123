@@ -763,7 +763,7 @@ module read_input
       call write_err_stop("Set surfw_type to 1, 2 or 3 to use horton or dunne rejection.")
     else if (st_schm%well_head_type < 1 .or. st_schm%well_head_type > 2) then
       call write_err_stop("Input a valid value for well head type.")
-    else if (st_schm%well_bott_type < 0 .or. st_schm%well_bott_type > 1) then
+    else if (st_schm%well_bott_type < 0 .or. st_schm%well_bott_type > 2) then
       call write_err_stop("Input a valid value for well bottom type.")
     end if
 
@@ -779,6 +779,9 @@ module read_input
       if (st_schm%rech_dunn_type == 1) then
         st_schm%rech_dunn_type = 2
       end if
+    end if
+    if (st_schm%well_bott_type == 2 .and. st_schm%well_head_type /= 2) then
+      call write_err_stop("Set well_head_type to 2 to use well_bott_type 2.")
     end if
 
   end subroutine read_schm_list

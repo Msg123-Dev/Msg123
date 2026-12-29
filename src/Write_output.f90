@@ -322,7 +322,7 @@ module write_output
 
     end if
 
-    if (st_in_type%well >= 0 .and. (st_schm%well_bott_type == 1 .or.&
+    if (st_in_type%well >= 0 .and. (st_schm%well_bott_type /= 0 .or.&
         st_schm%well_head_type == 1)) then
       ! -- Write reduced pumping at the well bottom in log file (well_cut)
         call write_well_cut(st_sol)
@@ -336,7 +336,7 @@ module write_output
   !*********************************************************************************************
     ! -- modules
     use utility_module, only: log_fnum
-    use calc_function, only: calc_well_head, calc_well_cond
+    use calc_function, only: calc_well_head, calc_well_lack, calc_well_cond
     use time_module, only: cut_num, cut_rate
 #ifdef MPI_MSG
     use mpi_utility, only: mpisum_val
@@ -346,9 +346,9 @@ module write_output
     ! -- local
     integer(I4) :: i, j, k, wcon_top, step_num
     integer(I4), save :: max_num = 0
-    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, head_bott
+    real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, head_bott, lack, pump_rati
     real(DP), save :: cut_vol = DZERO
-    logical :: bott_flag
+    logical :: bott_flag, lack_flag
 #ifdef MPI_MSG
     integer(I4) :: sum_num
     real(DP) :: sum_vol
@@ -357,6 +357,14 @@ module write_output
     if (st_schm%well_head_type == 2) then
       cut_num = 0 ; cut_rate = DZERO
       do i = 1, st_bcnd%well_num
+        ! -- Calculate rate that a well lacks at the layer bottoms (well_lack)
+          call calc_well_lack(i, st_sol%head_new, lack, pump_rati, cond_sum, lack_flag)
+        if (lack_flag) then
+          if (pump_rati < DONE) then
+            cut_num = cut_num + 1 ; cut_rate = cut_rate + lack*(DONE-pump_rati)
+          end if
+          cycle
+        end if
         ! -- Calculate well head (well_head)
           call calc_well_head(i, st_sol%head_new, wcon_top, well_resi, cond_sum, head_ref,&
                               head_mean, bott_flag)

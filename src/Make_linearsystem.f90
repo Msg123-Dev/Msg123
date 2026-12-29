@@ -625,7 +625,7 @@ module make_linearsystem
   ! set_wellbound -- Set well boundary to dmat
   !*********************************************************************************************
     ! -- modules
-    use calc_function, only: calc_well_head, calc_well_cond
+    use calc_function, only: calc_well_head, calc_well_lack, calc_well_cond
     ! -- inout
     integer(I4), intent(in) :: offind(0:), offrow(:)
     type(sol_set), intent(in) :: st_sol
@@ -633,22 +633,43 @@ module make_linearsystem
     ! -- local
     integer(I4) :: i, j, k, n, m, ind, sta_wind, end_wind, wcon_top, down_cell
     real(DP) :: well_resi, cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati
-    real(DP) :: diag
-    logical :: bott_flag, dry_flag
+    real(DP) :: diag, lack, pump_rati, dpump
+    logical :: bott_flag, dry_flag, lack_flag
     !-------------------------------------------------------------------------------------------
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%well_num > 0) default(present)&
     !$acc   private(j, k, n, m, ind, sta_wind, end_wind, wcon_top, down_cell, well_resi,&
-    !$acc   cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag, bott_flag,&
-    !$acc   dry_flag)
+    !$acc   cond_sum, head_ref, head_mean, cond, dcond, head_bott, delh, rati, diag, lack,&
+    !$acc   pump_rati, dpump, bott_flag, dry_flag, lack_flag)
     do i = 1, st_bcnd%well_num
       sta_wind = st_bcnd%well_index(i-1) + 1 ; end_wind = st_bcnd%well_index(i)
-      ! -- Calculate well head (well_head)
-        call calc_well_head(i, st_sol%head_new, wcon_top, well_resi, cond_sum, head_ref,&
-                            head_mean, bott_flag)
+      ! -- Calculate rate that a well lacks at the layer bottoms (well_lack)
+        call calc_well_lack(i, st_sol%head_new, lack, pump_rati, cond_sum, lack_flag, dpump)
+      if (.not. lack_flag) then
+        ! -- Calculate well head (well_head)
+          call calc_well_head(i, st_sol%head_new, wcon_top, well_resi, cond_sum, head_ref,&
+                              head_mean, bott_flag)
+      end if
       !$acc loop seq
       do k = sta_wind, end_wind
         st_hydr%well_rati(k) = DZERO ; st_hydr%deri_well(k) = DZERO
-        if (cond_sum > DZERO .or. bott_flag) then
+        if (lack_flag) then
+          j = st_bcnd%well_conn(k)
+          call calc_well_cond(i, k, st_sol%head_new(j), cond, dcond)
+          if (cond > DZERO) then
+            if (st_time%form_switch /= 1) then
+              dcond = DZERO
+            end if
+            rati = cond/cond_sum
+            delh = st_sol%head_new(j) - st_forc%well_bott(i) - max(st_hydr%wcell_bott(k), DZERO)
+            diag = cond + dcond*(delh+lack*pump_rati/cond_sum)
+            st_hydr%well_rati(k) = rati
+            ! the cut of the lacking rate changes with the head too
+            st_hydr%deri_well(k) = diag - (DONE-pump_rati)*(cond+dcond*delh) - lack*dpump*dcond
+            diag = rati*st_hydr%deri_well(k) - diag
+            !$acc atomic update
+            dmat_wel(j) = dmat_wel(j) + diag
+          end if
+        else if (cond_sum > DZERO .or. bott_flag) then
           j = st_bcnd%well_conn(k)
           call calc_well_cond(i, k, st_sol%head_new(j), cond, dcond)
           head_bott = st_sol%head_new(j) - st_forc%well_bott(i)

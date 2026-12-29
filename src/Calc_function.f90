@@ -2,7 +2,7 @@ module calc_function
   ! -- modules
   use kind_module, only: I4, DP
   use constval_module, only: BLOCKLEN, DZERO, DONE
-  use types_module, only: matrix_set
+  use types_module, only: matrix_set, sol_set
   use utility_module, only: sum_block, add_sum_block, gpu_now, gpu_run
   use initial_module, only: st_sim, st_schm
   use make_cell, only: st_geom
@@ -238,61 +238,59 @@ module calc_function
 
   end subroutine calc_func
 
-  subroutine calc_mass(sfla, stold, surf_old, stmat, hnew, stom, conm, seam, welm, recm, surm,&
-                       rivm, lakm, snew, rperm, surfr)
+  subroutine calc_mass(sfla, stmat, stom, conm, seam, welm, recm, surm, rivm, lakm, st_sol)
   !*********************************************************************************************
   ! calc_mass -- Calculate function value for massbalance
   !*********************************************************************************************
     ! -- modules
     ! -- inout
     integer(I4), intent(in) :: sfla
-    real(DP), intent(in) :: stold(:), surf_old(:)
     type(matrix_set), intent(in) :: stmat
-    real(DP), intent(inout) :: hnew(:)
     real(DP), intent(inout) :: stom(:), conm(:), seam(:), welm(:)
     real(DP), intent(inout) :: recm(:), surm(:), rivm(:), lakm(:)
-    real(DP), intent(inout) :: snew(:), rperm(:), surfr(:)
+    type(sol_set), intent(inout) :: st_sol
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     ! -- Calculate saturation and relative permeability (srat_rperm)
-      call calc_srat_rperm(ncalc, hnew, snew, rperm, stor_work)
+      call calc_srat_rperm(ncalc, st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, stor_work)
 
     if (st_sim%sim_type >= 0) then
       ! -- Function storage change (stochn)
-        call func_stochn(stor_work, stold, stom)
+        call func_stochn(stor_work, st_sol%stor_old, stom)
     end if
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
       ! -- Send and Receive real vector value (rvectv)
-        call senrec_rvectv(hnew)
-        call senrec_rvectv(rperm)
+        call senrec_rvectv(st_sol%head_new)
+        call senrec_rvectv(st_sol%rel_perm)
     end if
 #endif
 
     ! -- Function connect flow from adjacent cells (connflow)
-      call func_connflow(stmat%crs_index(1)%offind, stmat%crs_index(1)%offrow, hnew, rperm,&
-                         .false., conm)
+      call func_connflow(stmat%crs_index(1)%offind, stmat%crs_index(1)%offrow,&
+                         st_sol%head_new, st_sol%rel_perm, .false., conm)
 
     ! -- Function recharge term (rechterm)
-      call func_rechterm(hnew, recm)
+      call func_rechterm(st_sol%head_new, recm)
 
     ! -- Function well term (wellterm)
-      call func_wellterm(hnew, welm)
+      call func_wellterm(st_sol%head_new, welm)
 
     if (sfla == 0) then
       ! -- Function surface term (surfterm)
-        call func_surfterm(hnew, surf_old, rperm, surm, surfr)
+        call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surm,&
+                           st_sol%surf_rati)
     end if
 
     ! -- Function river term (riveterm)
-      call func_riveterm(hnew, rperm, rivm)
+      call func_riveterm(st_sol%head_new, st_sol%rel_perm, rivm)
 
     ! -- Function lake term (laketerm)
-      call func_laketerm(hnew, rperm, lakm)
+      call func_laketerm(st_sol%head_new, st_sol%rel_perm, lakm)
 
     ! -- Function sea level term (sealterm)
-      call func_sealterm(hnew, rperm, seam)
+      call func_sealterm(st_sol%head_new, st_sol%rel_perm, seam)
 
     if (st_sim%sim_type >= 0) then
       !$omp parallel

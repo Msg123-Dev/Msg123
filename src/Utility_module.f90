@@ -42,8 +42,7 @@ module utility_module
 
   end subroutine get_file_stat
 
-  subroutine open_new_rtxt(stop_flag, write_flag, file_name, err_mes, file_num, file_ierr,&
-                           reuse_flag)
+  subroutine open_new_rtxt(stop_flag, write_flag, f_name, err_mes, f_num, f_ierr, reuse_flag)
   !*********************************************************************************************
   ! open_new_rtxt -- Open new read text file
   !*********************************************************************************************
@@ -51,43 +50,42 @@ module utility_module
 
     ! -- inout
     integer(I4), intent(in) :: stop_flag, write_flag
-    character(*), intent(in) :: file_name, err_mes
-    integer(I4), intent(out) :: file_num
-    integer(I4), intent(out), optional :: file_ierr
+    character(*), intent(in) :: f_name, err_mes
+    integer(I4), intent(out) :: f_num
+    integer(I4), intent(out), optional :: f_ierr
     integer(I4), intent(in), optional :: reuse_flag
     ! -- local
     integer(I4) :: ierr
     logical :: is_opened
     !-------------------------------------------------------------------------------------------
     ! -- Get file state (file_stat)
-      call get_file_stat(file_name, file_num, is_opened)
+      call get_file_stat(f_name, f_num, is_opened)
 
     if (present(reuse_flag)) then
       if (reuse_flag == 1 .and. is_opened) then
-        if (write_flag == 1) call write_success("Open "//err_mes//" file", file_num)
-        if (present(file_ierr)) file_ierr = 0
+        if (write_flag == 1) call write_success("Open "//err_mes//" file", f_num)
+        if (present(f_ierr)) f_ierr = 0
         return
       end if
     end if
 
     ierr = 0
-    open(newunit=file_num, file=file_name, form='formatted',&
+    open(newunit=f_num, file=f_name, form='formatted',&
          access='sequential', status='old', action='read', iostat=ierr)
 
     if (ierr == 0 .and. write_flag == 1) then
-      call write_success("Open "//err_mes//" file", file_num)
+      call write_success("Open "//err_mes//" file", f_num)
     else if (ierr /= 0 .and. stop_flag == 1) then
       call write_err_stop("Open "//err_mes//" file.")
     end if
 
-    if (present(file_ierr)) then
-      file_ierr = ierr
+    if (present(f_ierr)) then
+      f_ierr = ierr
     end if
 
   end subroutine open_new_rtxt
 
-  subroutine open_new_rbin(stop_flag, write_flag, file_name, err_mes, file_num, file_ierr,&
-                           reuse_flag)
+  subroutine open_new_rbin(stop_flag, write_flag, f_name, err_mes, f_num, f_ierr, reuse_flag)
   !*********************************************************************************************
   ! open_new_rbin -- Open new read binary file
   !*********************************************************************************************
@@ -95,37 +93,37 @@ module utility_module
 
     ! -- inout
     integer(I4), intent(in) :: stop_flag, write_flag
-    character(*), intent(in) :: file_name, err_mes
-    integer(I4), intent(out) :: file_num
-    integer(I4), intent(out), optional :: file_ierr
+    character(*), intent(in) :: f_name, err_mes
+    integer(I4), intent(out) :: f_num
+    integer(I4), intent(out), optional :: f_ierr
     integer(I4), intent(in), optional :: reuse_flag
     ! -- local
     integer(I4) :: ierr
     logical :: is_opened
     !-------------------------------------------------------------------------------------------
     ! -- Get file state (file_stat)
-      call get_file_stat(file_name, file_num, is_opened)
+      call get_file_stat(f_name, f_num, is_opened)
 
     if (present(reuse_flag)) then
       if (reuse_flag == 1 .and. is_opened) then
-        if (write_flag == 1) call write_success("Open "//err_mes//" file", file_num)
-        if (present(file_ierr)) file_ierr = 0
+        if (write_flag == 1) call write_success("Open "//err_mes//" file", f_num)
+        if (present(f_ierr)) f_ierr = 0
         return
       end if
     end if
 
     ierr = 0
-    open(newunit=file_num, file=file_name, form='unformatted',&
+    open(newunit=f_num, file=f_name, form='unformatted',&
          access='stream', status='old', action='read', iostat=ierr)
 
     if (ierr == 0 .and. write_flag == 1) then
-      call write_success("Open "//err_mes//" file", file_num)
+      call write_success("Open "//err_mes//" file", f_num)
     else if (ierr /= 0 .and. stop_flag == 1) then
       call write_err_stop("Open "//err_mes//" file.")
     end if
 
-    if (present(file_ierr)) then
-      file_ierr = ierr
+    if (present(f_ierr)) then
+      f_ierr = ierr
     end if
 
   end subroutine open_new_rbin

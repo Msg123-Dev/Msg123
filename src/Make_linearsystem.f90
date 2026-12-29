@@ -312,20 +312,17 @@ module make_linearsystem
 
   end subroutine form_connflow
 
-  subroutine set_rivebound(dkr_dpsi, st_sol, dmat_riv, over_riv, deri_r, deri_ks_riv, delh_r,&
-                           rel_riv, tran_riv, dkr_riv)
+  subroutine set_rivebound(dkr, st_sol, dmat, over, deri, deri_ks, delh, rel, tran, dkr_r)
   !*********************************************************************************************
   ! set_rivebound -- Set river boundary to dmat
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    real(DP), intent(in) :: dkr_dpsi(:)
+    real(DP), intent(in) :: dkr(:)
     type(sol_set), intent(in) :: st_sol
-    real(DP), intent(inout) :: dmat_riv(:)
-    real(DP), intent(out) :: over_riv(:), deri_r(:), deri_ks_riv(:), delh_r(:)
-    real(DP), intent(out) :: rel_riv(:), tran_riv(:)
-    real(DP), intent(out) :: dkr_riv(:)
+    real(DP), intent(inout) :: dmat(:)
+    real(DP), intent(out) :: over(:), deri(:), deri_ks(:), delh(:), rel(:), tran(:), dkr_r(:)
     ! -- local
     integer(I4) :: i, c
     real(DP) :: head_eff, bott_eff
@@ -334,8 +331,8 @@ module make_linearsystem
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)
     do i = 1, st_bcnd%rive_num
-      over_riv(i) = DZERO ; deri_r(i) = DZERO ; deri_ks_riv(i) = DZERO
-      delh_r(i) = DZERO ; rel_riv(i) = DZERO ; tran_riv(i) = DZERO
+      over(i) = DZERO ; deri(i) = DZERO ; deri_ks(i) = DZERO
+      delh(i) = DZERO ; rel(i) = DZERO ; tran(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, head_eff, bott_eff)
@@ -343,26 +340,26 @@ module make_linearsystem
     !$acc   private(c, head_eff, bott_eff)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
-      rel_riv(i) = st_sol%rel_perm(c)
-      dkr_riv(i) = dkr_dpsi(c)
+      rel(i) = st_sol%rel_perm(c)
+      dkr_r(i) = dkr(c)
       head_eff = max(st_forc%rive_head(i), st_forc%rive_bott(i))
       if (st_forc%rive_head(i) > st_forc%rive_bott(i)) then
         bott_eff = st_forc%rive_bott(i) - st_forc%rive_bedt(i)
       else
         bott_eff = st_forc%rive_bott(i)
       end if
-      tran_riv(i) = st_forc%rive_hydk(i)*st_forc%abyd_rive(i)
+      tran(i) = st_forc%rive_hydk(i)*st_forc%abyd_rive(i)
       if (st_forc%rive_bedt(i) > DZERO) then
-        rel_riv(i) = DONE ; dkr_riv(i) = DZERO
+        rel(i) = DONE ; dkr_r(i) = DZERO
       end if
       if (st_sol%head_new(c) >= bott_eff) then
-        delh_r(i) = head_eff - st_sol%head_new(c)
-        over_riv(i) = DONE
-        deri_r(i) = -tran_riv(i)*rel_riv(i)
+        delh(i) = head_eff - st_sol%head_new(c)
+        over(i) = DONE
+        deri(i) = -tran(i)*rel(i)
       else
-        delh_r(i) = head_eff - bott_eff
-        over_riv(i) = DZERO
-        deri_r(i) = DZERO
+        delh(i) = head_eff - bott_eff
+        over(i) = DZERO
+        deri(i) = DZERO
       end if
     end do
     !$omp end do
@@ -371,7 +368,7 @@ module make_linearsystem
       !$omp do private(i)
       !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)
       do i = 1, st_bcnd%rive_num
-        deri_ks_riv(i) = dkr_riv(i)*delh_r(i)*tran_riv(i)
+        deri_ks(i) = dkr_r(i)*delh(i)*tran(i)
       end do
       !$omp end do
     end if
@@ -381,27 +378,24 @@ module make_linearsystem
     !$acc   private(c)
     do i = 1, st_bcnd%rive_num
       c = st_bcnd%rive2calc(i)
-      dmat_riv(c) = deri_r(i) + deri_ks_riv(i)
+      dmat(c) = deri(i) + deri_ks(i)
     end do
     !$omp end do
     !$omp end parallel
 
   end subroutine set_rivebound
 
-  subroutine set_lakebound(dkr_dpsi, st_sol, dmat_lak, over_lak, deri_l, deri_ks_lak, delh_l,&
-                           rel_lak, tran_lak, dkr_lak)
+  subroutine set_lakebound(dkr, st_sol, dmat, over, deri, deri_ks, delh, rel, tran, dkr_l)
   !*********************************************************************************************
   ! set_lakebound -- Set lake boundary to dmat
   !*********************************************************************************************
     ! -- modules
 
     ! -- inout
-    real(DP), intent(in) :: dkr_dpsi(:)
+    real(DP), intent(in) :: dkr(:)
     type(sol_set), intent(in) :: st_sol
-    real(DP), intent(inout) :: dmat_lak(:)
-    real(DP), intent(out) :: over_lak(:), deri_l(:), deri_ks_lak(:), delh_l(:)
-    real(DP), intent(out) :: rel_lak(:), tran_lak(:)
-    real(DP), intent(out) :: dkr_lak(:)
+    real(DP), intent(inout) :: dmat(:)
+    real(DP), intent(out) :: over(:), deri(:), deri_ks(:), delh(:), rel(:), tran(:), dkr_l(:)
     ! -- local
     integer(I4) :: i, c
     real(DP) :: head_eff, bott_eff
@@ -410,8 +404,8 @@ module make_linearsystem
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)
     do i = 1, st_bcnd%lake_num
-      over_lak(i) = DZERO ; deri_l(i) = DZERO ; deri_ks_lak(i) = DZERO
-      delh_l(i) = DZERO ; rel_lak(i) = DZERO ; tran_lak(i) = DZERO
+      over(i) = DZERO ; deri(i) = DZERO ; deri_ks(i) = DZERO
+      delh(i) = DZERO ; rel(i) = DZERO ; tran(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, head_eff, bott_eff)
@@ -419,26 +413,26 @@ module make_linearsystem
     !$acc   private(c, head_eff, bott_eff)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
-      rel_lak(i) = st_sol%rel_perm(c)
-      dkr_lak(i) = dkr_dpsi(c)
+      rel(i) = st_sol%rel_perm(c)
+      dkr_l(i) = dkr(c)
       head_eff = max(st_forc%lake_head(i), st_forc%lake_bott(i))
       if (st_forc%lake_head(i) > st_forc%lake_bott(i)) then
         bott_eff = st_forc%lake_bott(i) - st_forc%lake_bedt(i)
       else
         bott_eff = st_forc%lake_bott(i)
       end if
-      tran_lak(i) = st_forc%lake_hydk(i)*st_forc%abyd_lake(i)
+      tran(i) = st_forc%lake_hydk(i)*st_forc%abyd_lake(i)
       if (st_forc%lake_bedt(i) > DZERO) then
-        rel_lak(i) = DONE ; dkr_lak(i) = DZERO
+        rel(i) = DONE ; dkr_l(i) = DZERO
       end if
       if (st_sol%head_new(c) >= bott_eff) then
-        delh_l(i) = head_eff - st_sol%head_new(c)
-        over_lak(i) = DONE
-        deri_l(i) = -tran_lak(i)*rel_lak(i)
+        delh(i) = head_eff - st_sol%head_new(c)
+        over(i) = DONE
+        deri(i) = -tran(i)*rel(i)
       else
-        delh_l(i) = head_eff - bott_eff
-        over_lak(i) = DZERO
-        deri_l(i) = DZERO
+        delh(i) = head_eff - bott_eff
+        over(i) = DZERO
+        deri(i) = DZERO
       end if
     end do
     !$omp end do
@@ -447,7 +441,7 @@ module make_linearsystem
       !$omp do private(i)
       !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)
       do i = 1, st_bcnd%lake_num
-        deri_ks_lak(i) = dkr_lak(i)*delh_l(i)*tran_lak(i)
+        deri_ks(i) = dkr_l(i)*delh(i)*tran(i)
       end do
       !$omp end do
     end if
@@ -457,24 +451,23 @@ module make_linearsystem
     !$acc   private(c)
     do i = 1, st_bcnd%lake_num
       c = st_bcnd%lake2calc(i)
-      dmat_lak(c) = deri_l(i) + deri_ks_lak(i)
+      dmat(c) = deri(i) + deri_ks(i)
     end do
     !$omp end do
     !$omp end parallel
 
   end subroutine set_lakebound
 
-  subroutine set_surfbound(dkr_dpsi, st_sol, dmat_sur, over_sur, deri_s, deri_ks_sur, delh_s,&
-                           tran_sur)
+  subroutine set_surfbound(dkr, st_sol, dmat, over, deri, deri_ks, delh, tran)
   !*********************************************************************************************
   ! set_surfbound -- Set surface boundary to dmat
   !*********************************************************************************************
     ! -- modules
     ! -- inout
-    real(DP), intent(in) :: dkr_dpsi(:)
+    real(DP), intent(in) :: dkr(:)
     type(sol_set), intent(in) :: st_sol
-    real(DP), intent(out) :: dmat_sur(:)
-    real(DP), intent(out) :: over_sur(:), deri_s(:), deri_ks_sur(:), delh_s(:), tran_sur(:)
+    real(DP), intent(out) :: dmat(:)
+    real(DP), intent(out) :: over(:), deri(:), deri_ks(:), delh(:), tran(:)
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
@@ -482,38 +475,38 @@ module make_linearsystem
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
-      over_sur(i) = DZERO ; deri_s(i) = DZERO ; deri_ks_sur(i) = DZERO
-      delh_s(i) = DZERO ; tran_sur(i) = DZERO
+      over(i) = DZERO ; deri(i) = DZERO ; deri_ks(i) = DZERO
+      delh(i) = DZERO ; tran(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
-      tran_sur(i) = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+      tran(i) = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
       if (st_sol%head_new(i) >= st_hydr%surf_top(i)) then
         if (st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
-          delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
+          delh(i) = st_sol%surf_head(i) - st_sol%head_new(i)
         else
-          delh_s(i) = st_hydr%surf_bott(i) - st_sol%head_new(i)
+          delh(i) = st_hydr%surf_bott(i) - st_sol%head_new(i)
         end if
-        over_sur(i) = DONE
-        deri_s(i) = -tran_sur(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
+        over(i) = DONE
+        deri(i) = -tran(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
       else if (st_sol%head_new(i) >= st_hydr%surf_bott(i)) then
         if (st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
-          delh_s(i) = st_sol%surf_head(i) - st_sol%head_new(i)
+          delh(i) = st_sol%surf_head(i) - st_sol%head_new(i)
         else
-          delh_s(i) = st_hydr%surf_bott(i) - st_sol%head_new(i)
+          delh(i) = st_hydr%surf_bott(i) - st_sol%head_new(i)
         end if
-        over_sur(i) = DONE
-        deri_s(i) = -tran_sur(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
+        over(i) = DONE
+        deri(i) = -tran(i)*st_sol%rel_perm(i)*st_sol%surf_rati(i)
       else if (st_sol%surf_head(i) > st_hydr%surf_bott(i)) then
-        delh_s(i) = st_sol%surf_head(i) - st_hydr%surf_bott(i)
-        over_sur(i) = DZERO
-        deri_s(i) = DZERO
+        delh(i) = st_sol%surf_head(i) - st_hydr%surf_bott(i)
+        over(i) = DZERO
+        deri(i) = DZERO
       else
-        delh_s(i) = DZERO
-        over_sur(i) = DONE
-        deri_s(i) = DZERO
+        delh(i) = DZERO
+        over(i) = DONE
+        deri(i) = DZERO
       end if
     end do
     !$omp end do
@@ -522,10 +515,10 @@ module make_linearsystem
       !$omp do private(i)
       !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
       do i = 1, ncals
-        deri_ks_sur(i) = dkr_dpsi(i)*delh_s(i)*tran_sur(i)*st_sol%surf_rati(i)
-        if (delh_s(i) < DZERO .and. st_sol%head_new(i) < st_hydr%surf_top(i) .and.&
+        deri_ks(i) = dkr(i)*delh(i)*tran(i)*st_sol%surf_rati(i)
+        if (delh(i) < DZERO .and. st_sol%head_new(i) < st_hydr%surf_top(i) .and.&
             st_hydr%surf_reli(i) /= DZERO) then
-          deri_ks_sur(i) = deri_ks_sur(i) + tran_sur(i)*st_sol%rel_perm(i)*delh_s(i)*&
+          deri_ks(i) = deri_ks(i) + tran(i)*st_sol%rel_perm(i)*delh(i)*&
                            st_hydr%surf_parm(i)*st_sol%surf_rati(i)/&
                            (st_sol%head_new(i)-st_hydr%surf_bott(i))
         end if
@@ -536,26 +529,24 @@ module make_linearsystem
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
     do i = 1, ncals
-      dmat_sur(i) = deri_s(i) + deri_ks_sur(i)
+      dmat(i) = deri(i) + deri_ks(i)
     end do
     !$omp end do
     !$omp end parallel
 
   end subroutine set_surfbound
 
-  subroutine set_seabound(dkr_dpsi, st_sol, dmat_sea, deri_sea, deri_ks_sea, delh_sea, rel_sea,&
-                          tran_sea)
+  subroutine set_seabound(dkr, st_sol, dmat, deri, deri_ks, delh, rel, tran)
   !*********************************************************************************************
   ! set_seabound -- Set sea boundary to dmat
   !*********************************************************************************************
     ! -- modules
     use calc_parameter, only: calc_kr_cell
     ! -- inout
-    real(DP), intent(in) :: dkr_dpsi(:)
+    real(DP), intent(in) :: dkr(:)
     type(sol_set), intent(in) :: st_sol
-    real(DP), intent(inout) :: dmat_sea(:)
-    real(DP), intent(out) :: deri_sea(:), deri_ks_sea(:), delh_sea(:), rel_sea(:)
-    real(DP), intent(out) :: tran_sea(:)
+    real(DP), intent(inout) :: dmat(:)
+    real(DP), intent(out) :: deri(:), deri_ks(:), delh(:), rel(:), tran(:)
     ! -- local
     integer(I4) :: i, j, c, s
     real(DP) :: relat
@@ -564,8 +555,8 @@ module make_linearsystem
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%seal_num > 0) default(present)
     do i = 1, st_bcnd%seal_num
-      deri_sea(i) = DZERO ; deri_ks_sea(i) = DZERO ; delh_sea(i) = DZERO
-      rel_sea(i) = DZERO ; tran_sea(i) = DZERO
+      deri(i) = DZERO ; deri_ks(i) = DZERO ; delh(i) = DZERO
+      rel(i) = DZERO ; tran(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i, c, s, relat)
@@ -573,15 +564,15 @@ module make_linearsystem
     !$acc   private(c, s, relat)
     do i = 1, st_bcnd%seal_num
       c = st_bcnd%seal2calc(i) ; s = st_bcnd%seal2seal(i)
-      delh_sea(i) = st_forc%read_seal(s) - st_sol%head_new(c)
-      if (delh_sea(i) > DZERO) then
+      delh(i) = st_forc%read_seal(s) - st_sol%head_new(c)
+      if (delh(i) > DZERO) then
         ! -- Relative permeability of the cell at the sea head (kr_cell)
           call calc_kr_cell(c, st_forc%read_seal(s)-st_hydr%krpos_seal(i), relat)
       else
         relat = st_sol%rel_perm(c)
       end if
-      rel_sea(i) = relat*st_hydr%hydf_seal(i)
-      deri_sea(i) = -rel_sea(i)*st_hydr%abyd_seal(i)
+      rel(i) = relat*st_hydr%hydf_seal(i)
+      deri(i) = -rel(i)*st_hydr%abyd_seal(i)
     end do
     !$omp end do
 
@@ -591,8 +582,8 @@ module make_linearsystem
       !$acc   private(c)
       do i = 1, st_bcnd%seal_num
         c = st_bcnd%seal2calc(i)
-        if (delh_sea(i) <= DZERO) then
-          deri_ks_sea(i) = dkr_dpsi(c)*st_hydr%hydf_seal(i)*delh_sea(i)*st_hydr%abyd_seal(i)
+        if (delh(i) <= DZERO) then
+          deri_ks(i) = dkr(c)*st_hydr%hydf_seal(i)*delh(i)*st_hydr%abyd_seal(i)
         end if
       end do
       !$omp end do
@@ -612,7 +603,7 @@ module make_linearsystem
         if (st_bcnd%seal2calc(j) /= c) then
           exit
         end if
-        dmat_sea(c) = dmat_sea(c) + deri_sea(j) + deri_ks_sea(j)
+        dmat(c) = dmat(c) + deri(j) + deri_ks(j)
       end do
     end do
     !$omp end do

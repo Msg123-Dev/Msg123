@@ -49,6 +49,10 @@ be read by a run without MPI, or with another number of processes, and the other
 not use the cell numbers of the `calg` file of an MPI run for this order: they are counted
 separately in each process.
 
+A run coupled with other models (the ILS build) must be restarted with the same number of
+processes. The coupler has its own restart files, one for each process
+(`ici.RESTART.*.MSG.PE*****`), and the run stops when some of them are missing.
+
 A file without the last value, the next time step (`8 × (n + 1)` bytes), is also read. The
 first time step is then `init_step`. A file of any other size stops the run:
 

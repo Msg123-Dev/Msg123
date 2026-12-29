@@ -1,7 +1,7 @@
 module set_boundary
   ! -- modules
   use kind_module, only: I4, DP
-  use constval_module, only: SNOVAL, DZERO
+  use constval_module, only: CHALEN, SNOVAL, DZERO
   use types_module, only: rlbc_set, bfview_set, bound_fview
   use utility_module, only: st_mpi, write_logf, write_err_stop, get_ilen, conv_i2s
   use initial_module, only: in_type, st_in_type, st_rivf_type, st_lakf_type, st_in_path
@@ -14,7 +14,7 @@ module set_boundary
   use assign_boundary, only: assign_surfbv, assign_rilav, st_forc
   use calc_boundary, only: conv_rech2calc, calc_wlbd, calc_blld, calc_blsl, calc_lsurf
 #ifdef MPI_MSG
-  use mpi_utility, only: mpisum_val, mpimin_val, bcast_file
+  use mpi_utility, only: mpisum_val, mpimax_val, mpimin_val, bcast_file
   use mpi_set, only: cals_r4view, cals_r4hview, calc_r4view, calc_r4hview
 #endif
 
@@ -364,29 +364,21 @@ module set_boundary
 
   subroutine check_outlet()
   !*********************************************************************************************
-  ! check_outlet -- Check the outlets of each region in the steady state
+  ! check_outlet -- Check the outlets of each region
   !*********************************************************************************************
     ! -- modules
-#ifdef MPI_MSG
-    use mpi_utility, only: mpimax_val
-#endif
+
     ! -- inout
 
     ! -- local
     integer(I4) :: i, c, n, nunit
-    integer(I4), allocatable :: bound_flag(:), surf_flag(:), cell_flag(:)
+    integer(I4), allocatable :: bound_flag(:), surf_flag(:), cell_flag(:), reach_flag(:)
 #ifdef MPI_MSG
     integer(I4), allocatable :: max_flag(:)
 #endif
     character(:), allocatable :: num_str, err_mes
     !-------------------------------------------------------------------------------------------
-    surfonly_reg = ""
-    if (st_sim%sim_type /= -1) then
-      deallocate(st_conn%calc2reg)
-      return
-    end if
-
-    nunit = 1
+    surfonly_reg = "" ; nunit = 1
     if (st_sim%reg_neib == 0) then
       do i = 1, ncalc
         nunit = max(nunit, st_conn%calc2reg(i))
@@ -403,6 +395,12 @@ module set_boundary
     do n = 1, nunit
       bound_flag(n) = 0 ; surf_flag(n) = 0 ; cell_flag(n) = 0
     end do
+    allocate(reach_flag(ncalc))
+    !$omp parallel do private(i)
+    do i = 1, ncalc
+      reach_flag(i) = 0
+    end do
+    !$omp end parallel do
 
     do i = 1, ncalc
       n = 1
@@ -421,7 +419,7 @@ module set_boundary
           n = st_conn%calc2reg(c)
         end if
         if (n >= 1 .and. st_hydr%sea_hydf(i)*st_hydr%sea_abyd(i) > DZERO) then
-          bound_flag(n) = 1
+          bound_flag(n) = 1 ; reach_flag(c) = 1
         end if
       end if
     end do
@@ -433,7 +431,7 @@ module set_boundary
           n = st_conn%calc2reg(c)
         end if
         if (n >= 1 .and. st_forc%rive_hydk(i)*st_forc%abyd_rive(i) > DZERO) then
-          bound_flag(n) = 1
+          bound_flag(n) = 1 ; reach_flag(c) = 1
         end if
       end if
     end do
@@ -445,7 +443,7 @@ module set_boundary
           n = st_conn%calc2reg(c)
         end if
         if (n >= 1 .and. st_forc%lake_hydk(i)*st_forc%abyd_lake(i) > DZERO) then
-          bound_flag(n) = 1
+          bound_flag(n) = 1 ; reach_flag(c) = 1
         end if
       end if
     end do
@@ -476,7 +474,7 @@ module set_boundary
 #endif
 
     do n = 1, nunit
-      if (cell_flag(n) == 1 .and. bound_flag(n) == 0) then
+      if (st_sim%sim_type == -1 .and. cell_flag(n) == 1 .and. bound_flag(n) == 0) then
         if (st_sim%reg_neib == 0) then
           allocate(character(get_ilen(n)) :: num_str)
           call conv_i2s(n, num_str)
@@ -501,9 +499,158 @@ module set_boundary
       end if
     end do
 
-    deallocate(bound_flag, surf_flag, cell_flag, st_conn%calc2reg)
+    ! -- Check the cells without a way to the boundaries (cutoff_cell)
+      call check_cutoff_cell(bound_flag, reach_flag)
+
+    deallocate(bound_flag, surf_flag, cell_flag, reach_flag, st_conn%calc2reg)
 
   end subroutine check_outlet
+
+  subroutine check_cutoff_cell(b_flag, r_flag)
+  !*********************************************************************************************
+  ! check_cutoff_cell -- Check the cells without a way to the boundaries
+  !*********************************************************************************************
+    ! -- modules
+    use set_condition, only: off_row, off_index
+#ifdef MPI_MSG
+    use set_cell, only: neib_ncalc, neib_mpi_totn, neib_num, send_cind, recv_cind, send_citem
+    use set_cell, only: recv_citem
+    use mpi_set, only: senrec_neibval
+#endif
+    ! -- inout
+    integer(I4), intent(in) :: b_flag(:)
+    integer(I4), intent(inout) :: r_flag(:)
+    ! -- local
+    integer(I4) :: i, j, k, n, que_sta, que_end, new_num, cutoff_num, low_ijk, nxy
+    integer(I4), allocatable :: que_cell(:)
+    character(CHALEN) :: str_pos
+    character(:), allocatable :: num_str, err_mes
+#ifdef MPI_MSG
+    integer(I4) :: all_num
+    integer(I4), allocatable :: neib_flag(:)
+#endif
+    !-------------------------------------------------------------------------------------------
+    allocate(que_cell(ncalc))
+    que_end = 0
+    do i = 1, ncalc
+      if (r_flag(i) == 1) then
+        que_end = que_end + 1 ; que_cell(que_end) = i
+      end if
+    end do
+#ifdef MPI_MSG
+    allocate(neib_flag(ncalc+neib_ncalc))
+#endif
+
+    ! follow the connections from the boundary cells until no new cell is reached
+    que_sta = 1 ; new_num = 1
+    do while (new_num > 0)
+      do while (que_sta <= que_end)
+        i = que_cell(que_sta) ; que_sta = que_sta + 1
+        do k = off_index(i-1)+1, off_index(i)
+          j = off_row(k)
+          if (j <= ncalc .and. st_hydr%sat_hydf(k)*st_hydr%area_dis(k) > DZERO) then
+            call add_que_cell(j, r_flag, que_cell, que_end)
+          end if
+        end do
+      end do
+      do i = 1, st_bcnd%well_num
+        n = 0
+        do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+          n = max(n, r_flag(st_bcnd%well_conn(k)))
+        end do
+        if (n == 1) then
+          do k = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
+            call add_que_cell(st_bcnd%well_conn(k), r_flag, que_cell, que_end)
+          end do
+        end if
+      end do
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Send and Receive neighbor value (neibval)
+          call senrec_neibval(neib_mpi_totn, neib_num, send_cind, recv_cind, send_citem,&
+                              recv_citem, r_flag, neib_flag)
+        do i = 1, ncalc
+          do k = off_index(i-1)+1, off_index(i)
+            j = off_row(k)
+            if (j > ncalc .and. st_hydr%sat_hydf(k)*st_hydr%area_dis(k) > DZERO) then
+              if (neib_flag(j) == 1) then
+                call add_que_cell(i, r_flag, que_cell, que_end)
+              end if
+            end if
+          end do
+        end do
+      end if
+#endif
+      new_num = que_end - que_sta + 1
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Max value for MPI (val)
+          call mpimax_val(new_num, "new reached cell number", all_num)
+        new_num = all_num
+      end if
+#endif
+    end do
+
+    cutoff_num = 0 ; low_ijk = huge(low_ijk)
+    do i = 1, ncalc
+      n = 1
+      if (st_sim%reg_neib == 0) then
+        n = st_conn%calc2reg(i)
+      end if
+      if (n >= 1 .and. r_flag(i) == 0) then
+        if (b_flag(n) == 1) then
+          cutoff_num = cutoff_num + 1 ; low_ijk = min(low_ijk, st_conn%loc2glo_ijk(i))
+        end if
+      end if
+    end do
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Sum value for MPI (val)
+        call mpisum_val(cutoff_num, "cut off cell number", all_num)
+      cutoff_num = all_num
+      ! -- Minimum value for MPI (val)
+        call mpimin_val(low_ijk, "cut off cell position", all_num)
+      low_ijk = all_num
+    end if
+    deallocate(neib_flag)
+#endif
+
+    if (cutoff_num > 0 .and. st_mpi%rank == 0) then
+      nxy = st_grid%nx*st_grid%ny ; n = mod(low_ijk-1, nxy) + 1
+      write(str_pos,'(3(a,i0))') "x = ", mod(n-1, st_grid%nx)+1, ", y = ", (n-1)/st_grid%nx+1,&
+                                 ", layer ", (low_ijk-1)/nxy+1
+      allocate(character(get_ilen(cutoff_num)) :: num_str)
+      call conv_i2s(cutoff_num, num_str)
+      err_mes = "Caution!! "//num_str//" calculated cell(s) have no connection to a sea "//&
+                "level, river or lake boundary."
+      if (st_sim%sim_type /= 1) then
+        err_mes = err_mes//" Their heads can depend on the initial heads."
+      end if
+      call write_logf(err_mes//" The first is at "//trim(str_pos)//".")
+      deallocate(num_str, err_mes)
+    end if
+    deallocate(que_cell)
+
+  end subroutine check_cutoff_cell
+
+  subroutine add_que_cell(cell_num, add_flag, add_cell, add_num)
+  !*********************************************************************************************
+  ! add_que_cell -- Add a new reached cell to the queue
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    integer(I4), intent(in) :: cell_num
+    integer(I4), intent(inout) :: add_flag(:), add_cell(:)
+    integer(I4), intent(inout) :: add_num
+    ! -- local
+
+    !-------------------------------------------------------------------------------------------
+    if (add_flag(cell_num) == 0) then
+      add_flag(cell_num) = 1 ; add_num = add_num + 1 ; add_cell(add_num) = cell_num
+    end if
+
+  end subroutine add_que_cell
 
   subroutine set_seal_info()
   !*********************************************************************************************

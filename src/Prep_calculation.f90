@@ -1,6 +1,6 @@
 module prep_calculation
   ! -- modules
-  use kind_module, only: I4
+  use kind_module, only: I4, DP
   use constval_module, only: DZERO
   use types_module, only: time_set
   use utility_module, only: st_mpi
@@ -14,7 +14,7 @@ module prep_calculation
 
   implicit none
   private
-  public :: prepare_calc
+  public :: prepare_calc, set_date
   type(time_set), public :: st_time
 
   ! -- local
@@ -27,7 +27,7 @@ module prep_calculation
   !*********************************************************************************************
     ! -- modules
     use constval_module, only: SZERO
-    use initial_module, only: st_grid
+    use initial_module, only: st_grid, st_init
     use read_input, only: read_grid_file, len_scal_inv
     use check_condition, only: check_outf_cond
     use make_cell, only: make_cell_info
@@ -37,7 +37,7 @@ module prep_calculation
     ! -- inout
 
     ! -- local
-
+    real(DP) :: resi_sec
     !-------------------------------------------------------------------------------------------
     if (st_mpi%rank == 0) then
       ! -- Read grid file (grid_file)
@@ -81,8 +81,58 @@ module prep_calculation
     st_schm%rech_dunn_hwid = st_schm%rech_dunn_hwid*len_scal_inv
     st_time%now_date(:) = st_sim%sta_date(:) ; st_time%out_iter = 0 ; st_time%form_switch = 0
     st_time%conv_flag = .false.
+    if (st_sim%res_type >= 1 .and. st_sim%sim_type == 1) then
+      ! -- Set date of the restart (date)
+        call set_date(anint(st_init%rest_time), st_time%now_date, resi_sec)
+    end if
 
   end subroutine prepare_calc
+
+  subroutine set_date(inttime, ndate, restime)
+  !*********************************************************************************************
+  ! set_date -- Set next date
+  !*********************************************************************************************
+    ! -- modules
+    use constval_module, only: MINSEC, HOURSEC, DAYSEC
+    use utility_module, only: get_days
+    ! -- inout
+    real(DP), intent(in) :: inttime
+    integer(I4), intent(inout) :: ndate(:)
+    real(DP), intent(out) :: restime
+    ! -- local
+    integer(I4) :: i, monday
+    integer(I4) :: isec, imin, ihour, iday
+    real(DP) :: rsec
+    !-------------------------------------------------------------------------------------------
+    iday = int(inttime/DAYSEC) ; rsec = inttime - iday*DAYSEC
+    ihour = int(rsec/HOURSEC) ; rsec = rsec - ihour*HOURSEC
+    imin = int(rsec/MINSEC) ; rsec = rsec - imin*MINSEC
+    isec = int(rsec) ; restime = rsec - isec
+
+    ndate(4) = ndate(4) + ihour ; ndate(5) = ndate(5) + imin ; ndate(6) = ndate(6) + isec
+    if (ndate(6) >= 60) then
+      ndate(5) = ndate(5) + 1 ; ndate(6) = ndate(6) - 60
+    end if
+    if (ndate(5) >= 60) then
+      ndate(4) = ndate(4) + 1 ; ndate(5) = ndate(5) - 60
+    end if
+    if (ndate(4) >= 24) then
+      iday = iday + 1 ; ndate(4) = ndate(4) - 24
+    end if
+
+    monday = get_days(ndate(1), ndate(2), st_sim%calen_type)
+    do i = 1, iday
+      ndate(3) = ndate(3) + 1
+      if (ndate(3) > monday) then
+        ndate(2) = ndate(2) + 1 ; ndate(3) = 1
+        if (ndate(2) > 12) then
+          ndate(1) = ndate(1) + 1 ; ndate(2) = 1
+        end if
+        monday = get_days(ndate(1), ndate(2), st_sim%calen_type)
+      end if
+    end do
+
+  end subroutine set_date
 
   subroutine set_retn_info()
   !*********************************************************************************************

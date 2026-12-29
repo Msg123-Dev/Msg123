@@ -1827,7 +1827,7 @@ module mpi_set
       is_sta = sind(i-1)+1 ; is_end = sind(i)
       sbuflen = is_end - is_sta + 1
       if (sbuflen /= 0) then
-        call MPI_ISEND(sbufint(is_sta), sbuflen, MPI_REAL8, nbnum(i), 0, st_mpi%comm,&
+        call MPI_ISEND(sbufint(is_sta), sbuflen, MPI_INTEGER, nbnum(i), 0, st_mpi%comm,&
                        requ_send(i), ierr)
       end if
     end do
@@ -1835,7 +1835,7 @@ module mpi_set
       ir_sta = rind(i-1)+1 ; ir_end = rind(i)
       rbuflen = ir_end - ir_sta + 1
       if (rbuflen /= 0) then
-        call MPI_IRECV(rbufint(ir_sta), rbuflen, MPI_REAL8, nbnum(i), 0, st_mpi%comm,&
+        call MPI_IRECV(rbufint(ir_sta), rbuflen, MPI_INTEGER, nbnum(i), 0, st_mpi%comm,&
                        requ_recv(i), ierr)
       end if
     end do

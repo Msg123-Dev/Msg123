@@ -15,7 +15,7 @@ module time_module
   use set_cell, only: ncalc, ncals
   use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
-  use prep_calculation, only: st_time
+  use prep_calculation, only: st_time, set_date
   use assign_boundary, only: st_forc
   use set_boundary, only: st_rive, st_lake
   use check_simulation, only: count_step_flag
@@ -251,7 +251,7 @@ module time_module
       !$omp end parallel do
 
       if (st_sim%res_type >= 1) then
-        st_time%current_t = st_init%rest_time
+        st_time%current_t = st_init%rest_time ; resi_time = anint(st_init%rest_time)
       end if
 
       st_time%now_time = conv_sec_unit(st_time%current_t, st_sim%cal_fact)
@@ -2114,52 +2114,6 @@ module time_module
     !$omp end parallel sections
 
   end subroutine reset_stepf
-
-  subroutine set_date(inttime, ndate, restime)
-  !*********************************************************************************************
-  ! set_date -- Set next date
-  !*********************************************************************************************
-    ! -- modules
-    use constval_module, only: MINSEC, HOURSEC, DAYSEC
-    use utility_module, only: get_days
-    ! -- inout
-    real(DP), intent(in) :: inttime
-    integer(I4), intent(inout) :: ndate(:)
-    real(DP), intent(out) :: restime
-    ! -- local
-    integer(I4) :: i, monday
-    integer(I4) :: isec, imin, ihour, iday
-    real(DP) :: rsec
-    !-------------------------------------------------------------------------------------------
-    iday = int(inttime/DAYSEC) ; rsec = inttime - iday*DAYSEC
-    ihour = int(rsec/HOURSEC) ; rsec = rsec - ihour*HOURSEC
-    imin = int(rsec/MINSEC) ; rsec = rsec - imin*MINSEC
-    isec = int(rsec) ; restime = rsec - isec
-
-    ndate(4) = ndate(4) + ihour ; ndate(5) = ndate(5) + imin ; ndate(6) = ndate(6) + isec
-    if (ndate(6) >= 60) then
-      ndate(5) = ndate(5) + 1 ; ndate(6) = ndate(6) - 60
-    end if
-    if (ndate(5) >= 60) then
-      ndate(4) = ndate(4) + 1 ; ndate(5) = ndate(5) - 60
-    end if
-    if (ndate(4) >= 24) then
-      iday = iday + 1 ; ndate(4) = ndate(4) - 24
-    end if
-
-    monday = get_days(ndate(1), ndate(2), st_sim%calen_type)
-    do i = 1, iday
-      ndate(3) = ndate(3) + 1
-      if (ndate(3) > monday) then
-        ndate(2) = ndate(2) + 1 ; ndate(3) = 1
-        if (ndate(2) > 12) then
-          ndate(1) = ndate(1) + 1 ; ndate(2) = 1
-        end if
-        monday = get_days(ndate(1), ndate(2), st_sim%calen_type)
-      end if
-    end do
-
-  end subroutine set_date
 
   function get_nextout(step_val, step_unit) result(next_outtime)
   !*********************************************************************************************

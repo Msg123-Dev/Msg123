@@ -683,10 +683,10 @@ module make_linearsystem
           dmat_wel(j) = dmat_wel(j) + diag
         end if
       end do
-      ! put the adjacent layers in the matrix and the others together on the diagonal
+      ! only the adjacent layers are in the matrix, add_wellflow has the others
       !$acc loop seq
       do k = sta_wind, end_wind
-        j = st_bcnd%well_conn(k) ; down_cell = st_geom%cell_down(j) ; diag = DZERO
+        j = st_bcnd%well_conn(k) ; down_cell = st_geom%cell_down(j)
         !$acc loop seq
         do n = sta_wind, end_wind
           m = st_bcnd%well_conn(n)
@@ -698,12 +698,8 @@ module make_linearsystem
                 lumat_wel(ind) = lumat_wel(ind) + st_hydr%well_rati(k)*st_hydr%deri_well(n)
               end if
             end do
-          else if (n /= k) then
-            diag = diag + st_hydr%well_rati(k)*st_hydr%deri_well(n)
           end if
         end do
-        !$acc atomic update
-        dmat_wel(j) = dmat_wel(j) + diag
       end do
     end do
 

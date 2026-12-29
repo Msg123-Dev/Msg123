@@ -1821,8 +1821,8 @@ module linear_solution
         !$acc loop seq
         do n = st_bcnd%well_index(i-1)+1, st_bcnd%well_index(i)
           m = st_bcnd%well_conn(n)
-          if (down_cell /= m .and. st_geom%cell_down(m) /= j) then
-            temp_vec = temp_vec + st_hydr%deri_well(n)*(invec(m)-invec(j))
+          if (n /= k .and. down_cell /= m .and. st_geom%cell_down(m) /= j) then
+            temp_vec = temp_vec + st_hydr%deri_well(n)*invec(m)
           end if
         end do
         !$acc atomic update

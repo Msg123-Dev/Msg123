@@ -167,10 +167,22 @@ a group. A part without a boundary of its own can also be connected by a well to
 has one.
 
 Msg123 checks this at the start, for each region with `calcreg_neib = 0` and for the whole
-calculation domain with `calcreg_neib = 1`. It does not find a part that is cut off inside a
-region. For such a part, the run can stop with
-`Nan detected in the steady state calculation.` It can also end without a message, with heads
-in that part that depend on the initial heads.
+calculation domain with `calcreg_neib = 1`. If there is no sea, river or lake boundary at all,
+a steady-state run writes a `Caution!!` to the log, or stops when there is no ground surface
+either.
+
+If there is a boundary, Msg123 follows the connections between cells, and the wells, from the
+boundary cells. When it cannot reach some calculated cells, the log says so, in every kind of
+run:
+
+```
+Caution!! 2 calculated cell(s) have no connection to a sea level, river or lake boundary. Their heads can depend on the initial heads. The first is at x = 1, y = 1, layer 1.
+```
+
+The run goes on. A steady-state run can then stop with
+`Nan detected in the steady state calculation.`, or end with heads in those cells that depend
+on the initial heads. The check uses the rivers, lakes and wells at the start of the run, not
+those of later blocks.
 
 ## Surface water
 

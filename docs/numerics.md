@@ -311,8 +311,9 @@ instead, and the log file gets a warning. To help a steady-state run converge:
   regions can leave only through the ground surface. Check their boundaries. The message
   can instead say that the only outlet of the whole calculation domain is the ground
   surface
-- `Nan detected in the steady state calculation.` with nothing after it: look for cells that
-  are cut off from every sea, river and lake boundary by cells that are not calculated. See
+- `Nan detected in the steady state calculation.` with nothing after it: look in the log for
+  `Caution!! <n> calculated cell(s) have no connection to a sea level, river or lake
+  boundary.` These cells are cut off by cells that are not calculated. See
   [model.md](model.md#time-discretization-and-simulation-types)
 
 If the time step keeps shrinking, the run stops with `Time Step is too small.` `noconv_type =

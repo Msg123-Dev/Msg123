@@ -429,10 +429,16 @@ error depends on the type of the file:
   `Error!! The well at x = 1, y = 1 has wrong layers: 5, 2. Check the well start and end layer files.`
 
 Layers of a well that are not calculated are skipped, and the well is made of the other
-layers. A well with no calculated cell is not used, and the run goes on. The log then says
-`Warning!! <n> well(s) have no calculated cell. They are not used.` This is the same for a
-point file and for 2D files. But a 2D well in a column whose top cell is not calculated is
-left out without this warning (see [Time-series list](#time-series-list)).
+layers. A well with no calculated cell is not used, and the run goes on. The log then gives
+the number of these wells and the position of the first one:
+
+- Point file:
+  `Warning!! 2 well(s) have no calculated cell. They are not used. The first is well 3 at x = 5, y = 2, layers 1 to 4.`
+- 2D files:
+  `Warning!! 2 well(s) have no calculated cell. They are not used. The first is at x = 5, y = 2.`
+
+A 2D well in a column whose top cell is not calculated is left out without this warning (see
+[Time-series list](#time-series-list)).
 
 With 3D well files, the layers are not needed; if you give them, they are ignored and the
 log says so.

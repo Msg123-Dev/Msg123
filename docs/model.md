@@ -160,6 +160,30 @@ with `well_head_type = 1`, and the recharge rejection with `rech_hort_type = 1` 
 v1.5.0, all but the water level came from the initial heads there, so the answer could depend
 on the initial heads.
 
+In a steady-state run, each group of connected cells needs a sea, river or lake boundary.
+Without one, nothing sets the level of its heads, except where water leaves through the ground
+surface. Cells that are not calculated can cut a region into parts, and then each part is such
+a group. A part without a boundary of its own can also be connected by a well to a part that
+has one.
+
+Msg123 checks this at the start, for each region with `calcreg_neib = 0` and for the whole
+calculation domain with `calcreg_neib = 1`. If there is no sea, river or lake boundary at all,
+a steady-state run writes a `Caution!!` to the log, or stops when there is no ground surface
+either.
+
+If there is a boundary, Msg123 follows the connections between cells, and the wells, from the
+boundary cells. When it cannot reach some calculated cells, the log says so, in every kind of
+run:
+
+```
+Caution!! 2 calculated cell(s) have no connection to a sea level, river or lake boundary. Their heads can depend on the initial heads. The first is at x = 1, y = 1, layer 1.
+```
+
+The run goes on. A steady-state run can then stop with
+`Nan detected in the steady state calculation.`, or end with heads in those cells that depend
+on the initial heads. The check uses the rivers, lakes and wells at the start of the run, not
+those of later blocks.
+
 ## Surface water
 
 The top calculated cell of each column exchanges water with the ground surface:

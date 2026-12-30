@@ -29,7 +29,7 @@ module nonlinear_solution
   real(DP), parameter :: VARMAX = 1.00E+03_DP, XMAX = 1.00E+04_DP
   real(DP), parameter :: STAGN_FLOOR = 1.00E-04_DP, CYCLE_RTOL = 1.00E-03_DP
   real(DP), parameter :: XMAX_INV = 1.00E-04_DP
-  real(DP), parameter :: RES_FIRST = 1.00E-02_DP
+  real(DP), parameter :: RES_FIRST = 1.00E-02_DP, RES_SAFE = 1.00E-01_DP, ETA_MAX = 0.9_DP
   real(DP), allocatable :: new_func(:), jacvec(:), func_scal(:), res_wgt(:)
   real(DP) :: qext_sum = DZERO
 
@@ -91,10 +91,10 @@ module nonlinear_solution
     real(DP) :: l2norm_new, l2norm_pre, l2norm_jac, lambda, eater, gradient, max_step
     real(DP) :: l2_line
     real(DP) :: res_l1, qext_l1, mass_error
-    real(DP) :: res_fact, step_pnorm, step_lmax, step_change, res_floor2
+    real(DP) :: res_fact, step_pnorm, step_lmax, step_change, res_floor2, res_rati
     logical :: back_flag, res_flag, maxs_flag, stagn_flag, cycle_flag
     logical :: head_change_flag, wpass_flag, beta_flag, pic_retry_flag, floor_step_flag
-    logical :: column_flag, column_done
+    logical :: head_pass_flag, column_flag, column_done
 #ifdef MPI_MSG
     real(DP) :: sum_l2
     real(DP) :: var_max, unk_max, var_abs_max
@@ -136,7 +136,7 @@ module nonlinear_solution
     !$acc   st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
 #endif
     conv_fnum = st_out_fnum%conv ; eater = DHALF ; maxstep_run = 0
-    head_change_flag = .false. ; floor_step_flag = .false.
+    head_change_flag = .false. ; floor_step_flag = .false. ; head_pass_flag = .false.
     stagn_run = 0 ; mass_error_pre = DZERO ; stagn_flag = .false.
     cycle_run = 0 ; mass_error_min = DZERO ; cycle_flag = .false. ; wpass_run = 0
     beta_run = 0 ; beta_flag = .false. ; roll_run = 0 ; pic_retry_flag = .false.
@@ -488,13 +488,17 @@ module nonlinear_solution
         end if
       end if
 
-      if (st_time%conv_flag .and. st_ctrl%conv_type == 1 .and. st_sim%sim_type /= -1) then
+      head_pass_flag = head_pass_flag .or. head_change_flag
+      if (head_pass_flag .and. st_ctrl%conv_type == 1 .and. st_sim%sim_type /= -1) then
         ! -- Check residual convergence (residual)
           call check_residual(st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow, new_func,&
                               func_scal, DONE, st_mat%array_var(1)%dmat,&
                               st_mat%array_var(1)%lumat, res_flag, st_sol%stor_new,&
-                              st_sol%stor_old, st_sol%head_new)
-        st_time%conv_flag = res_flag
+                              st_sol%stor_old, st_sol%head_new, rati_max=res_rati)
+        st_time%conv_flag = st_time%conv_flag .and. res_flag
+        if (st_time%form_switch == 1 .and. .not. back_flag .and. res_rati > DZERO) then
+          eater = max(eater, min(ETA_MAX, RES_SAFE/res_rati))
+        end if
       end if
       if (.not. st_time%conv_flag) then
         if (mass_error > STAGN_FLOOR .and. mass_error >= mass_error_pre) then
@@ -905,7 +909,6 @@ module nonlinear_solution
     logical, intent(in) :: small_flag
     real(DP), intent(inout) :: eta
     ! -- local
-    real(DP), parameter :: ETA_MAX = 0.9_DP
     real(DP), parameter :: ETA_MIN = 1.0E-4_DP
     real(DP), parameter :: ETA_ALPHA = (1.0_DP+sqrt(5.0_DP))*DHALF
     real(DP), parameter :: DESCENT_TOL = epsilon(1.00_SP)
@@ -1209,7 +1212,7 @@ module nonlinear_solution
 
     alpha_cond = f1_pre + BACK_ALPHA*lam*slope
     beta_cond = f1_pre + BACK_BETA*lam*slope
-    if (f1_new < beta_cond) then
+    if (f1_new < beta_cond .and. .not. col_done) then
       if (lam == DONE .and. lam_maxi > DONE) then
         lam_max = lam_maxi
         b1_loop: do

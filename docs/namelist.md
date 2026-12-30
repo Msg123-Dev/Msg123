@@ -267,6 +267,16 @@ below this value. `0` switches it off.
 `deri_type` (integer, default 1): the Jacobian of the Newton iteration. Only `1` (analytic)
 is accepted; leave it out.
 
+`column_type` (integer, default 0): whether Msg123 also solves columns of cells on their own,
+to help the outer iterations. Added in v1.8.0. See
+[numerics.md](numerics.md#column-solution).
+
+- `0`: no
+- `1`: yes; the columns whose water balance is far off are solved first
+
+It is used only when `sim_type` is `0` or `1` and `picard_iter` is `0` or more. A value other
+than `0` and `1` stops the run with `Input a valid value for column solution type.`
+
 ### Convergence
 
 `criteria` (real, default 1.0E-03): the largest change of head between two outer

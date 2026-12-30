@@ -24,6 +24,9 @@ next step begins. When it does not, the heads go back to their values at the sta
 step, and the step is tried again with a shorter time step. See
 [Time step control](#time-step-control).
 
+With `column_type = 1`, Msg123 also solves columns of cells on their own. See
+[Column solution](#column-solution).
+
 A steady-state run (`sim_type = -1`) has no time steps. It does the outer iterations once,
 from the initial heads. If they do not converge within `maxout_iter` iterations, the run
 stops with `Steady state calculation didn't converge.`, or goes on if `noconv_type = 1`.
@@ -163,6 +166,35 @@ In a run with time steps, a try also ends when the largest head change of an ite
 convergence file shows `Didn't converge due to maximum value or change`, or the backtracking
 message above.
 
+## Column solution
+
+With `column_type = 1`, Msg123 also solves columns of cells on their own, to bring down the
+residual where the linear system does not describe the equations well. A column is all the
+calculated cells at the same position in plan, from top to bottom. While a column is solved,
+the heads of the other columns are held. The equations of its cells are complete: they
+include recharge, evapotranspiration, wells, surface water, rivers, lakes and the sea.
+
+A column is solved with Newton iterations, at most 10, until the largest change of head in
+the column is at most `criteria`. They end earlier when they cannot lower the residual of the
+column any more.
+
+Columns are solved at three points:
+
+- At the start of each try of a time step, all the columns are solved
+- In the line search, when $\lambda = 1$ does not pass, Msg123 takes the part of the residual
+  that the linear system did not predict, and estimates from it the change of head in each
+  column. The columns where this change is larger than `criteria` are solved. This is
+  repeated, at most 10 times, as long as the sum of the squared residuals goes down by more
+  than 5 % each time. If the heads then pass the test for $\lambda = 1$, the iteration goes on
+  with them, and the step is not made longer, even with `expd_type = 1`. If they do not pass,
+  $\lambda$ is made shorter in the usual way
+- At the end of a Newton iteration that does not end the try, the columns chosen in the same
+  way are solved once more. This is left out when the line search passed with solved columns.
+  If the sum of the squared residuals goes up, the heads go back to what they were
+
+This is used only in runs with time steps, and not with `picard_iter = -1`. With a positive
+`picard_iter`, the second and third points apply only to the Newton iterations.
+
 ## Convergence tests
 
 An outer iteration passes the head test when the largest change of head over all cells is at
@@ -202,6 +234,12 @@ the start, is at most a tolerance $\eta$, or after `maxinn_iter` iterations.
   iteration it is chosen by the Eisenstat–Walker rule, from how well the linear model
   predicted the new residual, between 1e-4 and 0.9. Picard iterations use the value it has
   at that time
+- In a run with time steps and `conv_type = 1`, $\eta$ has a further lower limit once the head
+  test has passed in a try. In the Newton iterations after that, $\eta$ is not smaller than
+  $0.1 / R$, or than 0.9 if $0.1 / R$ is larger. $R$ is the largest value, over the cells, of
+  the residual divided by what the residual test allows in that cell. Cells that pass the
+  test because their terms are small are left out. So the linear system is solved only as far
+  as the residual test needs
 
 The inner iterations also stop when the residual is not a number (NaN). When they end without
 reaching $\eta$, and the residual at the end is NaN or more than 1000 times the smallest

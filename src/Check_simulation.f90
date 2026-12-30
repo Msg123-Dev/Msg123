@@ -8,6 +8,9 @@ module check_simulation
   use set_cell, only: ncalc
   use make_cell, only: st_geom
   use prep_calculation, only: st_time
+#ifdef MPI_MSG
+  use mpi_utility, only: mpimax_val
+#endif
 
   implicit none
   private
@@ -113,7 +116,7 @@ module check_simulation
   end subroutine check_abserrmax
 
   subroutine check_residual(offind, offrow, funcv, fscal, res_fact, dmat, lumat, res_flag,&
-                            stnew, stold, hnew, floor_l2)
+                            stnew, stold, hnew, floor_l2, rati_max)
   !*********************************************************************************************
   ! check_residual -- Check residual convergence criteria
   !*********************************************************************************************
@@ -129,19 +132,23 @@ module check_simulation
     real(DP), intent(in) :: dmat(:), lumat(:)
     logical, intent(out) :: res_flag
     real(DP), intent(in), optional :: stnew(:), stold(:), hnew(:)
-    real(DP), intent(out), optional :: floor_l2
+    real(DP), intent(out), optional :: floor_l2, rati_max
     ! -- local
     integer(I4) :: i, k, viol_num, b, block_num
     real(DP) :: vol_scal, res_val, scal_val, abs_tol, rel_tol, round_val, acc_val, floor_sum
-    logical :: abs_flag, rel_flag, pass_flag, round_flag, stor_flag, sum_flag
+    real(DP) :: tol_val, loc_rati
+    logical :: abs_flag, rel_flag, round_flag, stor_flag, sum_flag
 #ifdef MPI_MSG
     integer(I4) :: sum_viol
-    real(DP) :: sum_floor
+    real(DP) :: sum_floor, all_rati
 #endif
     !-------------------------------------------------------------------------------------------
     res_flag = .true.
     if (present(floor_l2)) then
       floor_l2 = DZERO
+    end if
+    if (present(rati_max)) then
+      rati_max = DZERO
     end if
     abs_flag = st_ctrl%res_abs_tol > DZERO ; rel_flag = st_ctrl%res_rel_tol > DZERO
     if (.not. abs_flag .and. .not. rel_flag) then
@@ -150,20 +157,22 @@ module check_simulation
     round_flag = present(hnew) ; stor_flag = present(stnew) .and. present(stold)
     sum_flag = round_flag .and. present(floor_l2)
 
-    viol_num = 0 ; vol_scal = len_scal**3 ; acc_val = calc_acc_floor(fscal)
+    viol_num = 0 ; loc_rati = DZERO
+    vol_scal = len_scal**3 ; acc_val = calc_acc_floor(fscal)
     abs_tol = st_ctrl%res_abs_tol*res_fact ; rel_tol = st_ctrl%res_rel_tol*res_fact
     block_num = (ncalc-1)/BLOCKLEN + 1
-    !$omp parallel do private(b, i, k, res_val, scal_val, round_val, pass_flag, floor_sum) &
-    !$omp             reduction(+:viol_num)
+    !$omp parallel do private(b, i, k, res_val, scal_val, round_val, tol_val, floor_sum) &
+    !$omp             reduction(+:viol_num) reduction(max:loc_rati)
     !$acc parallel loop gang vector_length(128) if(gpu_now) default(present) private(k,&
-    !$acc   res_val, scal_val, round_val, pass_flag, floor_sum) reduction(+:viol_num)
+    !$acc   res_val, scal_val, round_val, tol_val, floor_sum) reduction(+:viol_num)&
+    !$acc   reduction(max:loc_rati)
     do b = 1, block_num
       floor_sum = DZERO
 #ifdef ACC_ORDERED_SUM
       !$acc loop seq
 #else
-      !$acc loop vector private(k, res_val, scal_val, round_val, pass_flag)&
-      !$acc   reduction(+:floor_sum, viol_num)
+      !$acc loop vector private(k, res_val, scal_val, round_val, tol_val)&
+      !$acc   reduction(+:floor_sum, viol_num) reduction(max:loc_rati)
 #endif
       do i = (b-1)*BLOCKLEN+1, min(b*BLOCKLEN, ncalc)
         res_val = abs(funcv(i))*vol_scal
@@ -183,18 +192,20 @@ module check_simulation
         if (sum_flag) then
           floor_sum = floor_sum + (ROUND_FACT*UROUND*round_val)**2
         end if
-        pass_flag = .false.
-        if (abs_flag .and. res_val <= abs_tol) then
-          pass_flag = .true.
-        else if (rel_flag .and. (scal_val <= acc_val .or. res_val <= acc_val)) then
-          pass_flag = .true.
-        else if (rel_flag .and. res_val <= rel_tol*scal_val) then
-          pass_flag = .true.
-        else if (round_flag) then
-          pass_flag = res_val <= ROUND_FACT*UROUND*round_val*vol_scal
+        tol_val = ROUND_FACT*UROUND*round_val*vol_scal
+        if (abs_flag) then
+          tol_val = max(tol_val, abs_tol)
         end if
-        if (.not. pass_flag) then
-          viol_num = viol_num + 1
+        if (rel_flag) then
+          tol_val = max(tol_val, acc_val, rel_tol*scal_val)
+        end if
+        if (.not. rel_flag .or. .not. scal_val <= acc_val) then
+          if (.not. res_val <= tol_val) then
+            viol_num = viol_num + 1
+          end if
+          if (tol_val > DZERO) then
+            loc_rati = max(loc_rati, res_val/tol_val)
+          end if
         end if
       end do
       sum_block(b,1) = floor_sum
@@ -213,6 +224,11 @@ module check_simulation
           call mpisum_val(floor_sum, "residual rounding floor", sum_floor)
         floor_sum = sum_floor
       end if
+      if (present(rati_max)) then
+        ! -- Max value for MPI (val)
+          call mpimax_val(loc_rati, "residual ratio maximum", all_rati)
+        loc_rati = all_rati
+      end if
     end if
 #endif
     if (viol_num /= 0) then
@@ -220,6 +236,9 @@ module check_simulation
     end if
     if (sum_flag) then
       floor_l2 = floor_sum
+    end if
+    if (present(rati_max)) then
+      rati_max = loc_rati
     end if
 
   end subroutine check_residual
@@ -415,9 +434,7 @@ module check_simulation
   ! calc_acc_floor -- Calculate the floor of the residual scale relative to the largest cell
   !*********************************************************************************************
     ! -- modules
-#ifdef MPI_MSG
-    use mpi_utility, only: mpimax_val
-#endif
+
     ! -- inout
     real(DP), intent(in) :: fscal(:)
     ! -- local

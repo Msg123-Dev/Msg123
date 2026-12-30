@@ -31,7 +31,7 @@ module types_module
     integer(I4) :: incr_iter, decr_iter, maxbeta_iter
     integer(I4) :: conv_type, noconv_type, datum_type, picard_btr, outstep_type
     integer(I4) :: nlevel, maxvcy_iter, amg_nlevel, max_sweep
-    integer(I4) :: dilu_type, color_num
+    integer(I4) :: dilu_type, color_num, column_type
     integer(I4) :: noclas_flag = 0
     real(DP) :: criteria, errtol, res_abs_tol, res_rel_tol
     real(DP) :: dilu_shift, dsat_max, dstor_max

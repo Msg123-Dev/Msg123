@@ -4,12 +4,13 @@ module calc_parameter
   use constval_module, only: DZERO, DONE, DHALF
   use utility_module, only: gpu_now, gpu_run
   use initial_module, only: st_schm
+  use make_cell, only: st_geom
   use set_condition, only: st_hydr
 
   implicit none
   private
   public :: calc_srat_rperm, calc_kr_cell, calc_hyd_geoharm, calc_hyd_upwind
-  public :: calc_hyd_harm, calc_hyd_geo, calc_hyd_arith
+  public :: calc_hyd_harm, calc_hyd_geo, calc_hyd_arith, calc_cell_stor
 
   ! -- local
   integer(I4), parameter :: GAUS_BLOCK = 1024
@@ -25,7 +26,7 @@ module calc_parameter
   ! calc_srat_rperm -- Calculate saturation and relative permeability
   !*********************************************************************************************
     ! -- modules
-    use make_cell, only: st_geom
+
     ! -- inout
     integer(I4), intent(in) :: num
     real(DP), intent(in) :: pres(:)
@@ -159,6 +160,71 @@ module calc_parameter
     !$omp end parallel do
 
   end subroutine calc_srat_rperm
+
+  subroutine calc_cell_stor(cnum, head, stor_val, dstor_val)
+  !*********************************************************************************************
+  ! calc_cell_stor -- Calculate storage of a cell and its slope at a head
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: cnum
+    real(DP), intent(in) :: head
+    real(DP), intent(out) :: stor_val, dstor_val
+    ! -- local
+    real(DP) :: phead, thick, srat_top
+    !-------------------------------------------------------------------------------------------
+    phead = head - st_geom%cell_top(cnum)
+    thick = st_geom%cell_top(cnum) - st_geom%cell_bot(cnum)
+    ! -- Calculate storage at the cell top (stor_node)
+      call calc_stor_node(cnum, phead, stor_val, srat_top, dstor_val)
+    if (st_schm%stor_avg_type == 1 .and. thick > DZERO) then
+      ! -- Calculate storage of a saturated cell and storage slope (stor_avg)
+        call calc_stor_avg(cnum, phead, thick, stor_val, dstor_val)
+      if (phead < DZERO) then
+        ! -- Integrate storage over the cell thickness (stor_gaus)
+          call calc_stor_gaus(cnum, phead, thick, stor_val)
+      end if
+    end if
+
+  end subroutine calc_cell_stor
+
+  subroutine calc_stor_node(num, pres, stor, srat, dstor)
+  !*********************************************************************************************
+  ! calc_stor_node -- Calculate storage and saturation at a pressure head
+  !*********************************************************************************************
+    ! -- modules
+
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: num
+    real(DP), intent(in) :: pres
+    real(DP), intent(out) :: stor, srat, dstor
+    ! -- local
+    real(SP) :: vana, vann, spst
+    real(DP) :: pors_val, resi_val, retm, beta, se, theta, dtheta
+    !-------------------------------------------------------------------------------------------
+    vana = st_hydr%read_vana(num) ; vann = st_hydr%read_vann(num)
+    spst = st_hydr%read_spst(num) ; pors_val = st_hydr%read_pors(num)
+    resi_val = st_hydr%read_resi(num)
+    if (pres < DZERO) then
+      retm = DONE - DONE/vann
+      beta = abs(pres*vana)**vann
+      se = (DONE+beta)**(-retm)
+      theta = resi_val + (pors_val-resi_val)*se
+      dtheta = (pors_val-resi_val)*se*retm*vann*beta/(abs(pres)*(DONE+beta))
+      srat = theta/pors_val
+      if (st_schm%stor_type == 1) then
+        stor = theta + spst*pres*srat ; dstor = dtheta*(DONE+spst*pres/pors_val) + spst*srat
+      else
+        stor = theta ; dstor = dtheta
+      end if
+    else
+      srat = DONE ; stor = pors_val + spst*pres ; dstor = spst
+    end if
+
+  end subroutine calc_stor_node
 
   subroutine calc_stor_avg(i, ptop, thick, stor, dstor)
   !*********************************************************************************************

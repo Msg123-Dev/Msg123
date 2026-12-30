@@ -12,8 +12,10 @@ module nonlinear_solution
   use prep_calculation, only: st_time
   use calc_function, only: calc_func
   use calc_simulation, only: calc_l2norm2
+  use calc_column, only: set_column_bound, solve_column
 #ifdef MPI_MSG
   use mpi_utility, only: mpisum_val
+  use mpi_solve, only: senrec_rvectv
 #endif
 
   implicit none
@@ -23,7 +25,7 @@ module nonlinear_solution
 
   ! -- local
   integer(I4), parameter :: MAXSTEP_RUN_MAX = 5, STAGN_RUN_MAX = 10, CYCLE_RUN_MAX = 100
-  integer(I4), parameter :: WPASS_RUN_MAX = 1, ROLL_RUN_MAX = 2
+  integer(I4), parameter :: WPASS_RUN_MAX = 1, ROLL_RUN_MAX = 2, MAXCOL_PASS = 10
   real(DP), parameter :: VARMAX = 1.00E+03_DP, XMAX = 1.00E+04_DP
   real(DP), parameter :: STAGN_FLOOR = 1.00E-04_DP, CYCLE_RTOL = 1.00E-03_DP
   real(DP), parameter :: XMAX_INV = 1.00E-04_DP
@@ -87,10 +89,12 @@ module nonlinear_solution
     real(DP) :: max_var, max_unk, check_val
     real(DP) :: conv_dmat, conv_rhs, conv_head, conv_var, mass_error_pre, mass_error_min
     real(DP) :: l2norm_new, l2norm_pre, l2norm_jac, lambda, eater, gradient, max_step
+    real(DP) :: l2_line
     real(DP) :: res_l1, qext_l1, mass_error
     real(DP) :: res_fact, step_pnorm, step_lmax, step_change, res_floor2
     logical :: back_flag, res_flag, maxs_flag, stagn_flag, cycle_flag
     logical :: head_change_flag, wpass_flag, beta_flag, pic_retry_flag, floor_step_flag
+    logical :: column_flag, column_done
 #ifdef MPI_MSG
     real(DP) :: sum_l2
     real(DP) :: var_max, unk_max, var_abs_max
@@ -137,6 +141,9 @@ module nonlinear_solution
     cycle_run = 0 ; mass_error_min = DZERO ; cycle_flag = .false. ; wpass_run = 0
     beta_run = 0 ; beta_flag = .false. ; roll_run = 0 ; pic_retry_flag = .false.
     res_l1 = DZERO ; qext_l1 = DZERO ; mass_error = DZERO ; check_val = huge(1.00_DP)
+    column_done = .false.
+    column_flag = st_ctrl%column_type == 1 .and. st_ctrl%picard_iter >= 0 .and.&
+                  st_sim%sim_type /= -1
     ! -- Set for backtracking (backtr)
       call set_backtr(st_sol, st_mat, max_step)
 
@@ -170,6 +177,11 @@ module nonlinear_solution
 
       back_iter = 0 ; beta_iter = 0 ; res_floor2 = DZERO
       back_flag = .false. ; wpass_flag = .false.
+
+      if (st_time%out_iter == 1 .and. column_flag) then
+        ! -- Solve columns at the start of a time step (column_start)
+          call run_column_start(st_mat, st_sol)
+      end if
 
       ! -- Reset coefficients matrix and constant vector (matvec)
         call reset_matvec(st_mat)
@@ -347,9 +359,9 @@ module nonlinear_solution
         else
           ! -- Run backtracking (backtr)
             call run_backtr(wpass_run, l2norm_pre, max_step, step_pnorm, step_lmax,&
-                            st_coef%temp_rhs, st_mat, back_iter, beta_iter, l2norm_new,&
-                            l2norm_jac, lambda, new_func, back_flag, st_sol, gradient,&
-                            maxs_flag, wpass_flag)
+                            st_coef%temp_rhs, column_flag, st_mat, back_iter, beta_iter,&
+                            l2norm_new, l2norm_jac, lambda, new_func, back_flag, st_sol,&
+                            gradient, maxs_flag, wpass_flag, column_done)
         end if
         beta_run = beta_run + beta_iter
         if (wpass_flag) then
@@ -392,9 +404,10 @@ module nonlinear_solution
         else if (st_sim%sim_type == -1) then
           back_flag = .false.
         end if
-        if (.not. st_time%conv_flag .and. .not. back_flag) then
+        if (.not. back_flag) then
           ! -- Set Eisenstat-Walker forcing term (eise_walk)
-            call set_eise_walk(l2norm_new, l2norm_pre, l2norm_jac, gradient, eater)
+            call set_eise_walk(l2norm_new, l2norm_pre, l2norm_jac, gradient,&
+                               head_change_flag, eater)
         end if
       end if
 
@@ -557,6 +570,17 @@ module nonlinear_solution
         exit outer_loop
       end if
 
+      if (column_flag .and. st_time%form_switch == 1 .and. back_iter > 0 .and.&
+          .not. column_done) then
+        l2_line = l2norm_new
+        ! -- Solve columns that the linear solution missed (column)
+          call run_column(lambda, st_coef%temp_rhs, st_mat, new_func, l2norm_new, st_sol)
+        if (.not. l2norm_new <= l2_line) then
+          ! -- Go back to the heads of the line search (func2norm)
+            call calc_funcl2norm(lambda, st_mat, back_iter, new_func, st_sol, l2norm_new)
+        end if
+      end if
+
     end do outer_loop
 
     if (.not. st_time%conv_flag .and. (st_sim%sim_type == -1 .or. st_time%delt*st_sim%dec_fact&
@@ -615,6 +639,81 @@ module nonlinear_solution
     end if
 
   end subroutine calc_numsol
+
+  subroutine run_column_start(st_mat, st_sol)
+  !*********************************************************************************************
+  ! run_column_start -- Solve all columns at the start of a time step
+  !*********************************************************************************************
+    ! -- modules
+    use calc_parameter, only: calc_srat_rperm
+    ! -- inout
+    type(matrix_set), intent(in) :: st_mat
+    type(sol_set), intent(inout) :: st_sol
+    ! -- local
+    integer(I4) :: solve_num
+    !-------------------------------------------------------------------------------------------
+    ! -- Set boundary conditions of the columns (column_bound)
+      call set_column_bound()
+    ! -- Calculate saturation and relative permeability (srat_rperm)
+      call calc_srat_rperm(ncalc, st_sol%head_new, rperm=st_sol%rel_perm)
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Send and Receive real vector value (rvectv)
+        call senrec_rvectv(st_sol%head_new)
+        call senrec_rvectv(st_sol%rel_perm)
+    end if
+#endif
+    ! -- Solve columns (column)
+      call solve_column(DZERO, jacvec, jacvec, st_mat%array_var(1)%dmat,&
+                        st_mat%array_var(1)%lumat, .true., st_mat, new_func, st_sol, solve_num)
+
+  end subroutine run_column_start
+
+  subroutine run_column(step, func_pre, st_mat, func_col, l2_func, st_sol)
+  !*********************************************************************************************
+  ! run_column -- Solve the columns that the linear solution missed and update function value
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+    real(DP), intent(in) :: step, func_pre(:)
+    type(matrix_set), intent(in) :: st_mat
+    real(DP), intent(inout) :: func_col(:), l2_func
+    type(sol_set), intent(inout) :: st_sol
+    ! -- local
+    integer(I4) :: solve_num
+#ifdef MPI_MSG
+    integer(I4) :: sum_solve
+    real(DP) :: sum_l2
+#endif
+    !-------------------------------------------------------------------------------------------
+    ! -- Solve columns (column)
+      call solve_column(step, func_pre, jacvec, st_mat%array_var(1)%dmat,&
+                        st_mat%array_var(1)%lumat, .false., st_mat, func_col, st_sol, solve_num)
+#ifdef MPI_MSG
+    if (st_mpi%totn /= 1) then
+      ! -- Sum value for MPI (val)
+        call mpisum_val(solve_num, "solved columns", sum_solve)
+      solve_num = sum_solve
+    end if
+#endif
+    if (solve_num > 0) then
+      ! -- Calculate function value (func)
+        call calc_func(st_sol%stor_old, st_sol%surf_head, st_mat, st_sol%stor_new,&
+                       st_sol%head_new, st_sol%srat_new, st_sol%rel_perm, st_sol%surf_rati,&
+                       func_col, func_scal, qext_sum)
+      ! -- Calculate l2 norm square (resl2norm2)
+        call calc_l2norm2(st_mat%crs_index(1)%unknow, func_col, l2_func)
+#ifdef MPI_MSG
+      if (st_mpi%totn /= 1) then
+        ! -- Sum value for MPI (val)
+          call mpisum_val(l2_func, "new function l2-norm", sum_l2)
+        l2_func = sum_l2
+      end if
+#endif
+    end if
+
+  end subroutine run_column
 
   subroutine reset_matvec(st_mat)
   !*********************************************************************************************
@@ -795,7 +894,7 @@ module nonlinear_solution
 
   end subroutine set_backtr
 
-  subroutine set_eise_walk(l2_new, l2_pre, l2_jac, grad, eta)
+  subroutine set_eise_walk(l2_new, l2_pre, l2_jac, grad, small_flag, eta)
   !*********************************************************************************************
   ! set_eise_walk -- Set Eisenstat-Walker forcing term
   !*********************************************************************************************
@@ -803,6 +902,7 @@ module nonlinear_solution
     use kind_module, only: SP
     ! -- inout
     real(DP), intent(in) :: l2_new, l2_pre, l2_jac, grad
+    logical, intent(in) :: small_flag
     real(DP), intent(inout) :: eta
     ! -- local
     real(DP), parameter :: ETA_MAX = 0.9_DP
@@ -823,7 +923,7 @@ module nonlinear_solution
       eta = abs(sqrt(l2_new) - lin_l2norm)/sqrt(l2_pre)
     end if
 
-    if (eta_safe < 0.1_DP) then
+    if (eta_safe < 0.1_DP .or. small_flag) then
       eta_safe = DZERO
     end if
 
@@ -876,9 +976,9 @@ module nonlinear_solution
 
   end subroutine run_picbtr
 
-  subroutine run_backtr(wpass_num, l2_pre, maxstep, pnorm, lam_maxi, pre_f, st_mat, backi,&
-                        betai, l2_new, l2_jac, lam, new_f, backf, st_sol, grad, maxsf,&
-                        wpass_flag)
+  subroutine run_backtr(wpass_num, l2_pre, maxstep, pnorm, lam_maxi, pre_f, col_flag, st_mat,&
+                        backi, betai, l2_new, l2_jac, lam, new_f, backf, st_sol, grad, maxsf,&
+                        wpass_flag, col_done)
   !*********************************************************************************************
   ! run_backtr -- Run backtracking
   !*********************************************************************************************
@@ -888,11 +988,11 @@ module nonlinear_solution
     use check_simulation, only: calc_res_weight
 #ifdef MPI_MSG
     use mpi_utility, only: mpimax_val
-    use mpi_solve, only: senrec_rvectv
 #endif
     ! -- inout
     integer(I4), intent(in) :: wpass_num
     real(DP), intent(in) :: l2_pre, maxstep, pnorm, lam_maxi, pre_f(:)
+    logical, intent(in) :: col_flag
     type(matrix_set), intent(in) :: st_mat
     integer(I4), intent(inout) :: backi, betai
     real(DP), intent(inout) :: l2_new, l2_jac, lam
@@ -900,11 +1000,11 @@ module nonlinear_solution
     logical, intent(inout) :: backf
     type(sol_set), intent(inout) :: st_sol
     real(DP), intent(out) :: grad
-    logical, intent(out) :: maxsf, wpass_flag
+    logical, intent(out) :: maxsf, wpass_flag, col_done
     ! -- local
     integer(I4) :: i, b, block_num
     real(DP) :: l2_new2, slope, av, bv, rhs1, rhs2, root, step_len
-    real(DP) :: f1_pre, f1_new
+    real(DP) :: f1_pre, f1_new, l2_col, l2_last
     real(DP) :: lam2, temp_lam, lam_inv, lam2_inv, del_lam, lam_max, lam_min
     real(DP) :: lam_length, lam_base, lam_diff, lam_incr
     real(DP) :: alpha_cond, beta_cond
@@ -917,7 +1017,7 @@ module nonlinear_solution
 #endif
     !-------------------------------------------------------------------------------------------
     l2_new2 = l2_new ; lam = DONE ; lam2 = DZERO ; lam_length = DZERO
-    maxsf = .false. ; wpass_flag = .false. ; wmode = .false.
+    maxsf = .false. ; wpass_flag = .false. ; wmode = .false. ; col_done = .false.
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
       ! -- Send and Receive real vector value (rvectv)
@@ -1012,6 +1112,21 @@ module nonlinear_solution
       if (f1_new <= alpha_cond) then
         wpass_flag = wmode
         exit back_aloop
+      end if
+      if (col_flag .and. lam == DONE .and. .not. wmode) then
+        l2_col = l2_new
+        pass_loop: do b = 1, MAXCOL_PASS
+          l2_last = l2_col
+          ! -- Solve columns that spoil the full step (column)
+            call run_column(lam, pre_f, st_mat, new_f, l2_col, st_sol)
+          if (DHALF*l2_col <= alpha_cond .or. .not. l2_col < 0.95_DP*l2_last) then
+            exit pass_loop
+          end if
+        end do pass_loop
+        if (DHALF*l2_col <= alpha_cond) then
+          l2_new = l2_col ; f1_new = DHALF*l2_col ; col_done = .true.
+          exit back_aloop
+        end if
       end if
       if (lam < lam_min) then
         if (.not. wmode .and. wpass_num < WPASS_RUN_MAX .and. st_ctrl%conv_type == 1 .and.&
@@ -1136,7 +1251,7 @@ module nonlinear_solution
         if (f1_new < beta_cond .or. (lam_diff < lam_min .and. f1_new > alpha_cond)) then
           ! -- Calculate function and l2norm2 (func2norm)
             call calc_funcl2norm(lam_base, st_mat, backi, new_f, st_sol, l2_new)
-          betai = betai + 1
+          lam = lam_base ; betai = betai + 1
         end if
       end if
     end if

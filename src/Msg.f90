@@ -5,8 +5,8 @@ program msg123
   ! -- modules
   use kind_module, only: I4, SP, DP
   use types_module, only: kryl_set, amgt_set, coef_set, sol_set, matrix_set
-  use utility_module, only: log_fnum, st_mpi
-  use initial_module, only: init_msg, st_ctrl
+  use utility_module, only: log_fnum, st_mpi, write_logf
+  use initial_module, only: init_msg, st_sim, st_ctrl
   use read_input, only: read_main_file
   use set_cell, only: set_cell_info
   use prep_calculation, only: prepare_calc, st_time
@@ -17,6 +17,7 @@ program msg123
   use check_simulation, only: check_lastts, lasttime_flag, write_outstep_note
   use linear_solution, only: allocate_amgalg, allocate_krylov
   use time_module, only: enter_gpu_data, update_tstep
+  use calc_column, only: allocate_column
   use nonlinear_solution, only: allocate_nonlin, calc_numsol, noconv_num
   use write_output, only: write_outf
 #ifdef ICI
@@ -111,6 +112,12 @@ program msg123
   end if
   ! -- Enter arrays on the GPU (gpu_data)
     call enter_gpu_data()
+  if (st_ctrl%column_type == 1 .and. st_sim%sim_type /= -1) then
+    ! -- Allocate columns (column)
+      call allocate_column(st_matrix)
+  else if (st_ctrl%column_type == 1 .and. st_mpi%rank == 0) then
+    call write_logf("The steady state calculation does not use column_type = 1.")
+  end if
 
   if (st_mpi%rank == 0) then
     ! -- Time loop start time

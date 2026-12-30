@@ -197,6 +197,7 @@ $(MPI_WRITE) \
 $(OBJDIR)/Calc_output.o \
 $(OBJDIR)/Write_module.o \
 $(OBJDIR)/Time_module.o \
+$(OBJDIR)/Calc_column.o \
 $(OBJDIR)/Nonlinear_solution.o \
 $(OBJDIR)/Write_output.o \
 $(OBJDIR)/Msg.o

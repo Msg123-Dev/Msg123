@@ -508,7 +508,7 @@ module read_input
     real(DP) :: init_step, incr_multi, decr_multi, min_tstep, max_tstep
     integer(I4) :: tstep_type, maxout_iter, picard_iter, maxinn_iter, precon_type, expd_type
     integer(I4) :: conv_type, noconv_type, datum_type, deri_type, picard_btr
-    integer(I4) :: incr_iter, decr_iter, maxbeta_iter, dilu_type, color_num
+    integer(I4) :: incr_iter, decr_iter, maxbeta_iter, dilu_type, color_num, column_type
     real(DP) :: criteria, res_abs_tol, res_rel_tol, dilu_shift, dsat_max, dstor_max
     real(DP) :: picard_btol, picard_bfact, picard_blim
     namelist/set_solution/init_step, tstep_type, incr_multi, decr_multi, min_tstep, max_tstep,&
@@ -516,7 +516,7 @@ module read_input
                           res_abs_tol, res_rel_tol, dilu_shift, expd_type, dsat_max,&
                           conv_type, noconv_type, datum_type, deri_type, picard_btr,&
                           picard_btol, picard_bfact, picard_blim, incr_iter, decr_iter,&
-                          maxbeta_iter, dstor_max, dilu_type, color_num
+                          maxbeta_iter, dstor_max, dilu_type, color_num, column_type
     !-------------------------------------------------------------------------------------------
     ierr = 0 ; init_step = DZERO ; incr_multi = DZERO ; decr_multi = DZERO ; max_tstep = DINFI
     min_tstep = DZERO ; noconv_type = st_ctrl%noconv_type
@@ -532,6 +532,7 @@ module read_input
     incr_iter = st_ctrl%incr_iter ; decr_iter = st_ctrl%decr_iter
     maxbeta_iter = st_ctrl%maxbeta_iter ; dstor_max = st_ctrl%dstor_max
     dilu_type = st_ctrl%dilu_type ; color_num = st_ctrl%color_num
+    column_type = st_ctrl%column_type
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_solution,iostat=ierr)
     st_ctrl%tstep_type = tstep_type ; st_ctrl%maxout_iter = maxout_iter
@@ -547,6 +548,7 @@ module read_input
     st_ctrl%incr_iter = incr_iter ; st_ctrl%decr_iter = decr_iter
     st_ctrl%maxbeta_iter = maxbeta_iter ; st_ctrl%dstor_max = dstor_max
     st_ctrl%dilu_type = dilu_type ; st_ctrl%color_num = color_num
+    st_ctrl%column_type = column_type
 
     if (ierr /= 0) then
       call write_err_stop("While reading solution section in main file.")
@@ -621,6 +623,8 @@ module read_input
       call write_err_stop("Input a valid value for dilu order type.")
     else if (color_num < 2) then
       call write_err_stop("Input a value of two or more for number of dilu colors.")
+    else if (column_type < 0 .or. column_type > 1) then
+      call write_err_stop("Input a valid value for column solution type.")
     end if
 
     if (st_ctrl%incr_iter == 0) then

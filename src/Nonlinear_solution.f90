@@ -1212,7 +1212,7 @@ module nonlinear_solution
 
     alpha_cond = f1_pre + BACK_ALPHA*lam*slope
     beta_cond = f1_pre + BACK_BETA*lam*slope
-    if (f1_new < beta_cond) then
+    if (f1_new < beta_cond .and. .not. col_done) then
       if (lam == DONE .and. lam_maxi > DONE) then
         lam_max = lam_maxi
         b1_loop: do

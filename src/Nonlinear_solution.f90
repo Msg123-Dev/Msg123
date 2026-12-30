@@ -404,9 +404,10 @@ module nonlinear_solution
         else if (st_sim%sim_type == -1) then
           back_flag = .false.
         end if
-        if (.not. st_time%conv_flag .and. .not. back_flag) then
+        if (.not. back_flag) then
           ! -- Set Eisenstat-Walker forcing term (eise_walk)
-            call set_eise_walk(l2norm_new, l2norm_pre, l2norm_jac, gradient, eater)
+            call set_eise_walk(l2norm_new, l2norm_pre, l2norm_jac, gradient,&
+                               head_change_flag, eater)
         end if
       end if
 
@@ -893,7 +894,7 @@ module nonlinear_solution
 
   end subroutine set_backtr
 
-  subroutine set_eise_walk(l2_new, l2_pre, l2_jac, grad, eta)
+  subroutine set_eise_walk(l2_new, l2_pre, l2_jac, grad, small_flag, eta)
   !*********************************************************************************************
   ! set_eise_walk -- Set Eisenstat-Walker forcing term
   !*********************************************************************************************
@@ -901,6 +902,7 @@ module nonlinear_solution
     use kind_module, only: SP
     ! -- inout
     real(DP), intent(in) :: l2_new, l2_pre, l2_jac, grad
+    logical, intent(in) :: small_flag
     real(DP), intent(inout) :: eta
     ! -- local
     real(DP), parameter :: ETA_MAX = 0.9_DP
@@ -921,7 +923,7 @@ module nonlinear_solution
       eta = abs(sqrt(l2_new) - lin_l2norm)/sqrt(l2_pre)
     end if
 
-    if (eta_safe < 0.1_DP) then
+    if (eta_safe < 0.1_DP .or. small_flag) then
       eta_safe = DZERO
     end if
 

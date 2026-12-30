@@ -138,9 +138,12 @@ Written only at the end (the time step is not cut): srat.
   initial heads is left out. See
   [model.md](model.md#time-discretization-and-simulation-types):
   `Caution!! 2 calculated cell(s) have no connection to a sea level, river or lake boundary. Their heads can depend on the initial heads. The first is at x = 1, y = 1, layer 1.`
-- the notes on output timing (see [Output timing](#output-timing))
 - in a GPU build (`ACC=on`), one line that says whether the Newton iteration runs on the GPU.
   See [parallel.md](parallel.md)
+- with `column_type = 1` in a steady-state run, one line that says it is not used. The run
+  goes on:
+  `The steady state calculation does not use column_type = 1.`
+- the notes on output timing (see [Output timing](#output-timing))
 - with `precon_type = 1`, one line on the groups of the multigrid; see
   [numerics.md](numerics.md#preconditioners)
 - a warning for each step accepted without convergence (`noconv_type = 1`):

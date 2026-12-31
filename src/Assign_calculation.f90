@@ -381,7 +381,7 @@ module assign_calc
     real(DP), allocatable :: geo_val(:)
     real(SP), allocatable :: geo_r4(:)
     !-------------------------------------------------------------------------------------------
-    allocate(geo_fnum(5), geo_ftype(5))
+    allocate(geo_fnum(6), geo_ftype(6))
     allocate(geo_cflag(ncals), st_hydr%surf_parm(ncals))
     allocate(geo_val(ncals))
     !$omp parallel do private(i)
@@ -401,12 +401,12 @@ module assign_calc
 
     geo_fnum(1) = st_geog_fnum%geoz ; geo_fnum(2) = st_geog_fnum%geor
     geo_fnum(3) = st_geog_fnum%geoa ; geo_fnum(4) = st_geog_fnum%geob
-    geo_fnum(5) = st_geog_fnum%geop
+    geo_fnum(5) = st_geog_fnum%geop ; geo_fnum(6) = st_geog_fnum%geoe
     geo_ftype(1) = st_geof_type%geoz ; geo_ftype(2) = st_geof_type%geor
     geo_ftype(3) = st_geof_type%geoa ; geo_ftype(4) = st_geof_type%geob
-    geo_ftype(5) = st_geof_type%geop
+    geo_ftype(5) = st_geof_type%geop ; geo_ftype(6) = st_geof_type%geoe
 
-    do i = 1, 5
+    do i = 1, 6
       if (i > 3 .and. geo_ftype(i) == -1) then
         cycle
       end if
@@ -458,6 +458,13 @@ module assign_calc
           st_hydr%surf_drain(j) = geo_val(j)
         end do
         !$omp end parallel do
+      case (6)
+        allocate(st_hydr%surf_mean(ncals))
+        !$omp parallel do private(j)
+        do j = 1, ncals
+          st_hydr%surf_mean(j) = geo_val(j)
+        end do
+        !$omp end parallel do
       end select
     end do
 
@@ -476,6 +483,13 @@ module assign_calc
                                st_hydr%surf_drain(:) > DONE), "share of the drainage",&
                                "from 0 to 1")
     end if
+    if (allocated(st_hydr%surf_mean)) then
+      ! -- Check input range (input_range)
+        call check_input_range(count(st_hydr%surf_mean(:) == DNOVAL), "mean z elevation",&
+                               "given")
+        call check_input_range(count(st_hydr%surf_mean(:) < st_hydr%surf_bott(:)),&
+                               "mean z elevation", "at or above the minimum z elevation")
+    end if
 
     !$omp parallel do private(i)
     do i = 1, ncals
@@ -483,8 +497,15 @@ module assign_calc
       st_hydr%surf_reli(i) = st_hydr%surf_reli(i)*len_scal_inv
     end do
     !$omp end parallel do
+    if (allocated(st_hydr%surf_mean)) then
+      !$omp parallel do private(i)
+      do i = 1, ncals
+        st_hydr%surf_mean(i) = (st_hydr%surf_mean(i)-z_base)*len_scal_inv
+      end do
+      !$omp end parallel do
+    end if
 
-    do i = 1, 5
+    do i = 1, 6
       if (geo_ftype(i) == in_type(3)) then
         if (st_mpi%rank == 0) then
           call close_file(geo_fnum(i))

@@ -161,7 +161,7 @@ module initial_module
     st_parf_type%pakx = -1 ; st_parf_type%paky = -1 ; st_parf_type%pakz = -1
     st_parf_type%pass = -1 ; st_parf_type%pats = -1 ; st_parf_type%rfra = -1
     st_geof_type%geoz = -1 ; st_geof_type%geor = -1 ; st_geof_type%geoa = -1
-    st_geof_type%geob = -1 ; st_geof_type%geop = -1
+    st_geof_type%geob = -1 ; st_geof_type%geop = -1 ; st_geof_type%geoe = -1
     st_rivf_type%wlev = -1 ; st_rivf_type%wdep = -1 ; st_rivf_type%blev = -1
     st_rivf_type%dept = -1 ; st_rivf_type%widt = -1 ; st_rivf_type%leng = -1
     st_rivf_type%bedk = -1 ; st_rivf_type%bedt = -1

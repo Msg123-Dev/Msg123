@@ -22,7 +22,7 @@ module calc_function
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
   public :: calc_rech_geog, calc_well_head, calc_well_lack, calc_well_cond
-  public :: add_wet_column, calc_wet_cell, calc_column_wrat
+  public :: add_wet_column, calc_wet_cell, calc_wet_head, calc_column_wrat
   ! -- local
   real(DP), allocatable :: stof(:), conf(:), welf(:), seaf(:)
   real(DP), allocatable :: funcvs(:)

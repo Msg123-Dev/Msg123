@@ -103,7 +103,7 @@ module types_module
   end type parm_in
 
   type :: geog_in
-    integer(I4) :: geoz, geor, geoa, geob, geop
+    integer(I4) :: geoz, geor, geoa, geob, geop, geoe
   end type geog_in
 
   type :: rive_in
@@ -129,7 +129,7 @@ module types_module
   end type parm_path
 
   type :: geog_path
-    character(:), allocatable :: geoz, geor, geoa, geob, geop
+    character(:), allocatable :: geoz, geor, geoa, geob, geop, geoe
   end type geog_path
 
   type :: retn_fnum
@@ -141,7 +141,7 @@ module types_module
   end type parm_fnum
 
   type :: geog_fnum
-    integer(I4) :: geoz, geor, geoa, geob, geop
+    integer(I4) :: geoz, geor, geoa, geob, geop, geoe
   end type geog_fnum
 
   type :: unit_in
@@ -250,6 +250,7 @@ module types_module
     real(DP), allocatable :: read_init(:)
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
     real(DP), allocatable :: surf_parb(:), surf_drain(:), wet_bott_rati(:), wet_cell_head(:)
+    real(DP), allocatable :: surf_mean(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
     real(DP), allocatable :: well_rati(:), deri_well(:)
     real(DP), allocatable :: open_top(:), open_bott(:), wcell_bott(:)

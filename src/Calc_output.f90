@@ -11,13 +11,14 @@ module calc_output
   use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
   use calc_function, only: calc_rech_rej, calc_rech_geog, func_surfterm, add_wet_column
+  use calc_function, only: calc_column_wrat
   use allocate_output, only: st_msloc
 
   implicit none
   private
   public :: calc_wtable, calc_cell_mas, calc_out_mass, calc_outvelc
   public :: calc_rivr_off, calc_lakr_off, calc_sufr_off, calc_dunr_off, calc_horr_off
-  public :: calc_seal_res, calc_rech_res, calc_well_res
+  public :: calc_seal_res, calc_rech_res, calc_well_res, calc_wratio
 
   ! -- local
 
@@ -736,5 +737,26 @@ module calc_output
     deallocate(wellr, temp_well)
 
   end subroutine calc_well_res
+
+  subroutine calc_wratio(hyd_head)
+  !*********************************************************************************************
+  ! calc_wratio -- Calculate wet part of the ground
+  !*********************************************************************************************
+    ! -- modules
+    use allocate_output, only: wratio
+    ! -- inout
+    real(DP), intent(in) :: hyd_head(:)
+    ! -- local
+    integer(I4) :: i
+    real(DP) :: drati, drati_next
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel do private(i, drati, drati_next)
+    do i = 1, ncals
+      ! -- Calculate wet part of the ground of a column (column_wrat)
+        call calc_column_wrat(i, hyd_head, DZERO, wratio(i), drati, drati_next)
+    end do
+    !$omp end parallel do
+
+  end subroutine calc_wratio
 
 end module calc_output

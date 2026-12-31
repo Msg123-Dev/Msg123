@@ -13,11 +13,11 @@ module allocate_output
   public :: allocate_outvar, enter_gpu_outvar
   public :: allocate_wtab, allocate_mass, allocate_velc, allocate_rivr, allocate_lakr
   public :: allocate_sufr, allocate_dunr, allocate_horr, allocate_sear, allocate_recr
-  public :: allocate_welr
+  public :: allocate_welr, allocate_wrat
 
   integer(I4), allocatable, public :: res_snum(:), res_rnum(:), res_wnum(:)
   real(DP), public :: rive_sumtime, lake_sumtime, surf_sumtime, dunn_sumtime, hort_sumtime
-  real(DP), allocatable, public :: wtable(:)
+  real(DP), allocatable, public :: wtable(:), wratio(:)
   real(DP), allocatable, public :: pointv(:,:), facev(:,:)
   real(DP), allocatable, public :: roff_rive(:), roff_lake(:), roff_surf(:), roff_dunn(:)
   real(DP), allocatable, public :: roff_hort(:)
@@ -129,6 +129,12 @@ module allocate_output
     if (st_out_type%well == out_type(3)) then
       ! -- Allocate well results (welr)
         call allocate_welr()
+    end if
+
+    ! wet part of the ground file
+    if (st_out_type%wrat == out_type(2)) then
+      ! -- Allocate wet part of the ground (wrat)
+        call allocate_wrat()
     end if
 
   end subroutine allocate_outvar
@@ -416,5 +422,25 @@ module allocate_output
     !$omp end parallel do
 
   end subroutine allocate_welr
+
+  subroutine allocate_wrat()
+  !*********************************************************************************************
+  ! allocate_wrat -- Allocate wet part of the ground
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+
+    ! -- local
+    integer(I4) :: i
+    !-------------------------------------------------------------------------------------------
+    allocate(wratio(ncals))
+    !$omp parallel do private(i)
+    do i = 1, ncals
+      wratio(i) = DZERO
+    end do
+    !$omp end parallel do
+
+  end subroutine allocate_wrat
 
 end module allocate_output

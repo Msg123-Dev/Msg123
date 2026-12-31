@@ -213,28 +213,29 @@ module types_module
 
   type :: ftype_out
     integer(I4) :: srat, wtab, mass, velc, rivr, lakr, sufr, dunr, horr, seal, rech, well, calg
+    integer(I4) :: wrat
   end type ftype_out
 
   type :: path_out
     character(:), allocatable :: conv, head, rest, srat, wtab, mass, velx, vely, velz
     character(:), allocatable :: rivr, lakr, sufr, dunr, horr
-    character(:), allocatable :: seal, well, rech, calg
+    character(:), allocatable :: seal, well, rech, calg, wrat
   end type path_out
 
   type :: unit_out
     character(:), allocatable :: head, rest, srat, wtab, mass, velc
     character(:), allocatable :: rivr, lakr, sufr, dunr, horr
-    character(:), allocatable :: seal, well, rech
+    character(:), allocatable :: seal, well, rech, wrat
   end type unit_out
 
   type :: out_time
     integer(I4) :: head, rest, srat, wtab, mass, velc, rivr, lakr, sufr, dunr, horr
-    integer(I4) :: seal, well, rech
+    integer(I4) :: seal, well, rech, wrat
   end type out_time
 
   type :: out_step
     real(DP) :: head, rest, srat, wtab, mass, velc, rivr, lakr, sufr, dunr, horr
-    real(DP) :: seal, well, rech
+    real(DP) :: seal, well, rech, wrat
   end type out_step
 
   type :: msout_set

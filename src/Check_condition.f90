@@ -30,7 +30,7 @@ module check_condition
 
   type :: fnum_out
     integer(I4) :: conv, head, rest, srat, wtab, mass, velx, vely, velz
-    integer(I4) :: rivr, lakr, sufr, dunr, horr, seal, well, rech, calg
+    integer(I4) :: rivr, lakr, sufr, dunr, horr, seal, well, rech, calg, wrat
   end type fnum_out
   type(fnum_out), public :: st_out_fnum
 
@@ -466,6 +466,9 @@ module check_condition
 
     ! -- Check output well pumping results file (out_wellf)
       call check_out_wellf()
+
+    ! -- Check wet part of the ground file (wratf)
+      call check_wratf()
 
   end subroutine check_outf_cond
 
@@ -1136,6 +1139,34 @@ module check_condition
     end if
 
   end subroutine check_out_wellf
+
+  subroutine check_wratf()
+  !*********************************************************************************************
+  ! check_wratf -- Check wet part of the ground file
+  !*********************************************************************************************
+    ! -- modules
+
+    ! -- inout
+
+    ! -- local
+    integer(I4) :: wrat_file
+    character(:), allocatable :: out_mess
+    !-------------------------------------------------------------------------------------------
+    if (st_out_type%wrat == out_type(2)) then
+      allocate(character(len=0) :: out_mess)
+      wrat_file = 0 ; out_mess = "output wet part of the ground"
+      ! -- Open output binary file (out_binf)
+        call open_out_binf(wrat_file, st_out_time%wrat, st_out_path%wrat, st_out_unit%wrat,&
+                           out_mess, st_out_step%wrat)
+#ifdef MPI_MSG
+      ! -- Set real4 file view (real4_fview)
+        call set_real4_fview(wrat_file, write_2dview, out_mess)
+#endif
+      st_out_fnum%wrat = wrat_file
+      deallocate(out_mess)
+    end if
+
+  end subroutine check_wratf
 
   subroutine check_input_nan_r4(in_val, in_name, in_time)
   !*********************************************************************************************

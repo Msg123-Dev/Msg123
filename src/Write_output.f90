@@ -2,7 +2,7 @@ module write_output
   ! -- modules
   use kind_module, only: I4, SP, DP
   use types_module, only: sol_set, matrix_set
-  use constval_module, only: DZERO, DONE
+  use constval_module, only: SONE, DZERO, DONE
   use utility_module, only: st_mpi, close_file, gpu_now, gpu_run
   use initial_module, only: st_sim, st_schm
   use read_input, only: len_scal, z_base
@@ -320,6 +320,19 @@ module write_output
         end if
       end if
 
+      if (st_out_type%wrat == out_type(2)) then
+        if (st_out_step%wrat == SZERO) then
+          ! -- Write wet part of the ground file (out_wratf)
+            call write_out_wratf(time_val, st_sol)
+        else if (check_outstep(st_out_step%wrat, st_out_unit%wrat)) then
+          ! -- Write wet part of the ground file (out_wratf)
+            call write_out_wratf(time_val, st_sol)
+        else if (lasttime_flag == 1) then
+          ! -- Write wet part of the ground file (out_wratf)
+            call write_out_wratf(time_val, st_sol)
+        end if
+      end if
+
     end if
 
     if (st_in_type%well >= 0 .and. (st_schm%well_bott_type /= 0 .or.&
@@ -505,7 +518,6 @@ module write_output
   ! write_out_sratf -- Write output saturation file
   !*********************************************************************************************
     ! -- modules
-    use constval_module, only: SONE
     ! -- inout
     real(SP), intent(in) :: time_out
     type(sol_set), intent(in) :: st_sol
@@ -1129,5 +1141,51 @@ module write_output
     !$acc update device(res_wnum, res_well) if(gpu_run)
 
   end subroutine write_out_wellf
+
+  subroutine write_out_wratf(time_out, st_sol)
+  !*********************************************************************************************
+  ! write_out_wratf -- Write wet part of the ground file
+  !*********************************************************************************************
+    ! -- modules
+    use allocate_output, only: wratio
+    use calc_output, only: calc_wratio
+    ! -- inout
+    real(SP), intent(in) :: time_out
+    type(sol_set), intent(in) :: st_sol
+    ! -- local
+    integer(I4) :: i, wrat_fnum
+    integer(I4), allocatable :: cals2cals(:)
+    !-------------------------------------------------------------------------------------------
+    ! -- Calculate wet part of the ground (wratio)
+      call calc_wratio(st_sol%head_new)
+
+    allocate(cals2cals(ncals))
+    !$omp parallel do private(i)
+    do i = 1, ncals
+      cals2cals(i) = i
+    end do
+    !$omp end parallel do
+
+    wrat_fnum = st_out_fnum%wrat
+
+#ifdef MPI_MSG
+    ! -- Write MPI 2D binary file (mpi_2dbin)
+      call write_mpi_2dbin(wrat_fnum, ncals, cals2cals, SONE, wratio, time_out)
+    if (lasttime_flag == 1) then
+      call close_mpi_file(wrat_fnum)
+    end if
+#else
+    ! -- Write header binary file (header_bin)
+      call write_header_bin(wrat_fnum, time_out)
+    ! -- Write 2D binary file (2dbin)
+      call write_2dbin(wrat_fnum, ncals, cals2cals, SONE, wratio)
+    if (lasttime_flag == 1) then
+      call close_file(wrat_fnum)
+    end if
+#endif
+
+    deallocate(cals2cals)
+
+  end subroutine write_out_wratf
 
 end module write_output

@@ -1141,7 +1141,8 @@ module time_module
                         get_nextout(st_out_step%horr, st_out_unit%horr),&
                         get_nextout(st_out_step%seal, st_out_unit%seal),&
                         get_nextout(st_out_step%well, st_out_unit%well),&
-                        get_nextout(st_out_step%rech, st_out_unit%rech))
+                        get_nextout(st_out_step%rech, st_out_unit%rech),&
+                        get_nextout(st_out_step%wrat, st_out_unit%wrat))
     end if
 
     if (st_time%delt > st_sim%max_step) then

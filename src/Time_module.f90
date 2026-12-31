@@ -56,7 +56,9 @@ module time_module
     !$acc update device(st_geom, st_hydr, st_bcnd, st_forc, st_schm) if(gpu_run)
     !$acc enter data copyin(st_time, st_sim, st_ctrl) if(gpu_run)
     !$acc enter data copyin(st_geom%cell_vol, st_geom%surf_elev, st_geom%cell_top,&
-    !$acc   st_geom%cell_cent, st_geom%cell_bot, st_geom%cell_down, st_hydr%read_vana,&
+    !$acc   st_geom%cell_cent, st_geom%cell_bot, st_geom%cell_down, st_geom%cell_next,&
+    !$acc   st_hydr%surf_parb, st_hydr%surf_drain, st_hydr%wet_bott_rati,&
+    !$acc   st_hydr%wet_cell_head, st_hydr%read_vana,&
     !$acc   st_hydr%read_vann, st_hydr%read_resi, st_hydr%read_spst, st_hydr%read_pors,&
     !$acc   st_hydr%surf_bott, st_hydr%surf_reli, st_hydr%surf_parm, st_hydr%surf_top,&
     !$acc   st_hydr%hydf_surf, st_hydr%abyd_conn, st_hydr%hydf_conn, st_hydr%abyd_seal,&
@@ -1763,7 +1765,7 @@ module time_module
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i) ; rech_rati = DONE
       if (st_forc%read_rech(i) >= SZERO) then
-        call calc_rech_geog(s, st_sol%head_new(s), rech_rati)
+        call calc_rech_geog(s, st_sol%head_new, rech_rati)
       end if
       st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*rech_rati
     end do

@@ -5,7 +5,7 @@ module ici_module
   use utility_module, only: st_mpi, write_err_stop
   use types_module, only: sol_set
   use initial_module, only: out_type, st_sim, st_grid, st_step_flag, st_out_type, st_init
-  use initial_module, only: st_rech, st_riwd
+  use initial_module, only: st_rech, st_riwd, st_schm
   use read_input, only: len_scal, len_scal_inv, z_base
   use set_cell, only: get_calc_grid, get_cals_grid, ncalc, ncals
   use make_cell, only: st_geom
@@ -303,7 +303,7 @@ module ici_module
   ! add_runoff -- Add river, lake and surface runoff of the time step
   !*********************************************************************************************
     ! -- module
-    use calc_function, only: func_riveterm, func_laketerm, func_surfterm
+    use calc_function, only: func_riveterm, func_laketerm, func_surfterm, add_wet_column
     ! -- inout
 
     type(sol_set), intent(inout) :: st_sol
@@ -311,7 +311,7 @@ module ici_module
     integer(I4) :: i, s
     real(DP), allocatable :: rive_flow(:), lake_flow(:), surf_flow(:)
     !-------------------------------------------------------------------------------------------
-    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(ncals))
+    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(st_bcnd%surf_num))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
@@ -332,6 +332,10 @@ module ici_module
     ! -- Function surface term (surfterm)
       call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surf_flow,&
                          st_sol%surf_rati)
+    if (st_schm%geog_flow_type == 1) then
+      ! -- Add flow of the deeper cells to the top cell (wet_column)
+        call add_wet_column(surf_flow)
+    end if
 
     !$omp parallel
     !$omp do private(i, s)

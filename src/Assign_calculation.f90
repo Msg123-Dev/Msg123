@@ -3,9 +3,9 @@ module assign_calc
   use kind_module, only: I4, SP, DP
   use constval_module, only: VARLEN, SZERO, SNOVAL, DNOVAL
   use utility_module, only: st_mpi, close_file, write_err_stop, gmap_get
-  use initial_module, only: in_type, st_grid, st_init
+  use initial_module, only: in_type, st_grid, st_init, st_schm
   use read_input, only: len_scal, len_scal_inv, z_base
-  use check_condition, only: check_input_nan
+  use check_condition, only: check_input_nan, check_input_range
   use set_cell, only: ncalc, ncals, st_conn
   use set_condition, only: set_clas2calc, set_2dfile2calc, set_3dfile2calc, st_hydr
 #ifdef MPI_MSG
@@ -369,19 +369,19 @@ module assign_calc
   ! assign_geogv -- Assign geography value
   !*********************************************************************************************
     ! -- modules
-    use constval_module, only: DZERO
+    use constval_module, only: DZERO, DONE
     use initial_module, only: st_geof_type, st_geog_fnum
     use set_condition, only: set_2dfile2cals
     ! -- inout
 
     ! -- local
-    integer(I4) :: i, j
+    integer(I4) :: i, j, read_num
     integer(I4), allocatable :: geo_fnum(:), geo_ftype(:)
     integer(I4), allocatable :: geo_cflag(:)
     real(DP), allocatable :: geo_val(:)
     real(SP), allocatable :: geo_r4(:)
     !-------------------------------------------------------------------------------------------
-    allocate(geo_fnum(3), geo_ftype(3))
+    allocate(geo_fnum(5), geo_ftype(5))
     allocate(geo_cflag(ncals), st_hydr%surf_parm(ncals))
     allocate(geo_val(ncals))
     !$omp parallel do private(i)
@@ -390,13 +390,26 @@ module assign_calc
       st_hydr%surf_parm(i) = DZERO
     end do
     !$omp end parallel do
+    if (st_schm%geog_flow_type == 1) then
+      allocate(st_hydr%surf_parb(ncals), st_hydr%surf_drain(ncals))
+      !$omp parallel do private(i)
+      do i = 1, ncals
+        st_hydr%surf_parb(i) = DONE ; st_hydr%surf_drain(i) = DZERO
+      end do
+      !$omp end parallel do
+    end if
 
     geo_fnum(1) = st_geog_fnum%geoz ; geo_fnum(2) = st_geog_fnum%geor
-    geo_fnum(3) = st_geog_fnum%geoa
+    geo_fnum(3) = st_geog_fnum%geoa ; geo_fnum(4) = st_geog_fnum%geob
+    geo_fnum(5) = st_geog_fnum%geop
     geo_ftype(1) = st_geof_type%geoz ; geo_ftype(2) = st_geof_type%geor
-    geo_ftype(3) = st_geof_type%geoa
+    geo_ftype(3) = st_geof_type%geoa ; geo_ftype(4) = st_geof_type%geob
+    geo_ftype(5) = st_geof_type%geop
 
-    do i = 1, 3
+    do i = 1, 5
+      if (i > 3 .and. geo_ftype(i) == -1) then
+        cycle
+      end if
       !$omp parallel do private(j)
       do j = 1, ncals
         geo_val(j) = DNOVAL
@@ -408,7 +421,8 @@ module assign_calc
       else
         allocate(geo_r4(ncals))
         geo_r4(:) = SNOVAL
-        call set_2dfile2cals(geo_fnum(i), geo_ftype(i), 0, SNOVAL, geo_r4, geo_cflag, geog_num)
+        call set_2dfile2cals(geo_fnum(i), geo_ftype(i), 0, SNOVAL, geo_r4, geo_cflag, read_num)
+        geog_num = merge(read_num, geog_num, i <= 3)
         geo_val(:) = geo_r4(:)
         deallocate(geo_r4)
       end if
@@ -432,10 +446,36 @@ module assign_calc
           st_hydr%surf_parm(j) = geo_val(j)
         end do
         !$omp end parallel do
+      case (4)
+        !$omp parallel do private(j)
+        do j = 1, ncals
+          st_hydr%surf_parb(j) = geo_val(j)
+        end do
+        !$omp end parallel do
+      case (5)
+        !$omp parallel do private(j)
+        do j = 1, ncals
+          st_hydr%surf_drain(j) = geo_val(j)
+        end do
+        !$omp end parallel do
       end select
     end do
 
     deallocate(geo_val, geo_cflag)
+
+    if (st_schm%geog_flow_type == 1) then
+      ! -- Check input range (input_range)
+        call check_input_range(count(st_hydr%surf_bott(:) == DNOVAL), "minimum z elevation",&
+                               "given")
+        call check_input_range(count(st_hydr%surf_reli(:) <= DZERO), "relief", "positive")
+        call check_input_range(count(st_hydr%surf_parm(:) <= DZERO), "geography parameter",&
+                               "positive")
+        call check_input_range(count(st_hydr%surf_parb(:) <= DZERO),&
+                               "second geography parameter", "positive")
+        call check_input_range(count(st_hydr%surf_drain(:) < DZERO .or.&
+                               st_hydr%surf_drain(:) > DONE), "share of the drainage",&
+                               "from 0 to 1")
+    end if
 
     !$omp parallel do private(i)
     do i = 1, ncals
@@ -444,26 +484,19 @@ module assign_calc
     end do
     !$omp end parallel do
 
-#ifdef MPI_MSG
-    do i = 1, 3
+    do i = 1, 5
       if (geo_ftype(i) == in_type(3)) then
         if (st_mpi%rank == 0) then
           call close_file(geo_fnum(i))
         end if
       else if (geo_ftype(i) == in_type(4)) then
+#ifdef MPI_MSG
         call close_mpi_file(geo_fnum(i))
+#else
+        call close_file(geo_fnum(i))
+#endif
       end if
     end do
-#else
-    !$omp parallel sections
-    !$omp section
-    call close_file(st_geog_fnum%geoz)
-    !$omp section
-    call close_file(st_geog_fnum%geor)
-    !$omp section
-    call close_file(st_geog_fnum%geoa)
-    !$omp end parallel sections
-#endif
 
     deallocate(geo_fnum, geo_ftype)
 

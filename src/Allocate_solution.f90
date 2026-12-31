@@ -4,6 +4,7 @@ module allocate_solution
   use constval_module, only: DZERO
   use types_module, only: sol_set, matrix_set
   use set_cell, only: ncalc
+  use set_condition, only: st_bcnd
 
   implicit none
   private
@@ -47,7 +48,8 @@ module allocate_solution
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     allocate(st_sol%head_old(ncalc), st_sol%stor_old(ncalc))
-    allocate(st_sol%surf_head(ncals), st_sol%surf_old(ncals), st_sol%surf_rati(ncals))
+    allocate(st_sol%surf_head(ncals), st_sol%surf_old(ncals))
+    allocate(st_sol%surf_rati(st_bcnd%surf_num))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
@@ -59,6 +61,10 @@ module allocate_solution
     do i = 1, ncals
       st_sol%surf_head(i) = DZERO
       st_sol%surf_old(i) = DZERO
+    end do
+    !$omp end do
+    !$omp do private(i)
+    do i = 1, st_bcnd%surf_num
       st_sol%surf_rati(i) = DZERO
     end do
     !$omp end do
@@ -76,7 +82,7 @@ module allocate_solution
     use initial_module, only: st_ctrl, st_out_type
     use set_cell, only: neib_ncalc
     use set_condition, only: tconn_num, off_row, off_index, conn_dir, sea_dir, left_off, st_hydr
-    use set_condition, only: st_bcnd, right_off
+    use set_condition, only: right_off
     ! -- inout
 
     type(sol_set), intent(inout) :: st_sol

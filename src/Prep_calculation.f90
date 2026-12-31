@@ -6,7 +6,7 @@ module prep_calculation
   use utility_module, only: st_mpi
   use initial_module, only: in_type, st_in_type, st_in_path, st_sim, st_schm
   use set_cell, only: ncalc
-  use set_condition, only: st_hydr
+  use set_condition, only: st_hydr, st_bcnd
 #ifdef MPI_MSG
   use mpi_utility, only: bcast_file
   use mpi_set, only: cals_r4view, calc_r4view
@@ -79,6 +79,7 @@ module prep_calculation
     st_schm%rech_dreg_hmin = st_schm%rech_dreg_hmin*len_scal_inv
     st_schm%rech_dreg_hwid = st_schm%rech_dreg_hwid*len_scal_inv
     st_schm%rech_dunn_hwid = st_schm%rech_dunn_hwid*len_scal_inv
+    st_schm%rech_geog_hwid = st_schm%rech_geog_hwid*len_scal_inv
     st_time%now_date(:) = st_sim%sta_date(:) ; st_time%out_iter = 0 ; st_time%form_switch = 0
     st_time%conv_flag = .false.
     if (st_sim%res_type >= 1 .and. st_sim%sim_type == 1) then
@@ -205,6 +206,7 @@ module prep_calculation
     ! -- local
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
+    st_bcnd%surf_num = merge(ncalc, ncals, st_schm%geog_flow_type == 1)
     allocate(st_hydr%surf_bott(ncals), st_hydr%surf_top(ncals), st_hydr%surf_reli(ncals))
     !$omp parallel do private(i)
     do i = 1, ncals
@@ -227,7 +229,8 @@ module prep_calculation
     end if
 
     if (geog_num /= 0) then
-      st_schm%rech_geog_type = merge(2, 1, st_sim%sim_type == -1)
+      st_schm%rech_geog_type = merge(2, 1, st_sim%sim_type == -1 .or.&
+                                     st_schm%geog_flow_type == 1)
       !$omp parallel do private(i)
       do i = 1, ncals
         st_hydr%surf_top(i) = st_hydr%surf_bott(i) + st_hydr%surf_reli(i)

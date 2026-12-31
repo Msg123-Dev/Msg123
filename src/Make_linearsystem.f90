@@ -38,7 +38,8 @@ module make_linearsystem
     allocate(st_coef%dstor_dpsi(ncalc))
     allocate(st_coef%stod(ncalc), st_coef%cond(st_mat%nreg_num), st_coef%sead(ncalc))
     allocate(st_coef%dmats(ncalc))
-    allocate(st_coef%rivd(ncalc), st_coef%lakd(ncalc), st_coef%surd(ncals), st_coef%recd(ncalc))
+    allocate(st_coef%rivd(ncalc), st_coef%lakd(ncalc), st_coef%recd(ncalc))
+    allocate(st_coef%surd(st_bcnd%surf_num))
     allocate(st_coef%weld(ncalc))
     allocate(st_coef%over_riv(st_bcnd%rive_num), st_coef%deri_r(st_bcnd%rive_num))
     allocate(st_coef%deri_ks_riv(st_bcnd%rive_num), st_coef%delh_r(st_bcnd%rive_num))
@@ -189,9 +190,15 @@ module make_linearsystem
                          st_coef%deri_l, st_coef%deri_ks_lak, st_coef%delh_l, st_coef%rel_lak,&
                          st_coef%tran_lak, st_coef%dkr_lak)
 
-    ! -- Set surface boundary dmat (surfbound)
-      call set_surfbound(st_coef%dkr_dpsi, st_sol, st_coef%surd, st_coef%over_sur,&
-                         st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur)
+    if (st_schm%geog_flow_type == 1) then
+      ! -- Set wet ground boundary dmat (wetbound)
+        call set_wetbound(st_coef%dkr_dpsi, st_sol, st_coef%surd)
+    else
+      ! -- Set surface boundary dmat (surfbound)
+        call set_surfbound(st_coef%dkr_dpsi, st_sol, st_coef%surd, st_coef%over_sur,&
+                           st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
+                           st_coef%tran_sur)
+    end if
 
     ! -- Set sea boundary dmat (seabound)
       call set_seabound(st_coef%dkr_dpsi, st_sol, st_coef%sead, st_coef%deri_sea,&
@@ -234,6 +241,14 @@ module make_linearsystem
       !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
       do i = ncals+1, ncalc
         st_coef%dmats(i) = st_coef%dmats(i) + st_coef%recd(i)
+      end do
+      !$omp end do
+    end if
+    if (st_schm%geog_flow_type == 1) then
+      !$omp do private(i)
+      !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
+      do i = ncals+1, ncalc
+        st_coef%dmats(i) = st_coef%dmats(i) + st_coef%surd(i)
       end do
       !$omp end do
     end if
@@ -536,6 +551,44 @@ module make_linearsystem
 
   end subroutine set_surfbound
 
+  subroutine set_wetbound(dkr, st_sol, dmat)
+  !*********************************************************************************************
+  ! set_wetbound -- Set wet ground boundary to dmat
+  !*********************************************************************************************
+    ! -- modules
+    use calc_function, only: delh_s
+    ! -- inout
+    real(DP), intent(in) :: dkr(:)
+    type(sol_set), intent(in) :: st_sol
+    real(DP), intent(out) :: dmat(:)
+    ! -- local
+    integer(I4) :: i, c
+    real(DP) :: cond, dkr_val
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel
+    !$omp do private(i)
+    !$acc parallel loop gang vector if(gpu_now) default(present)
+    do i = 1, ncalc
+      dmat(i) = DZERO
+    end do
+    !$omp end do
+
+    !$omp do private(i, c, cond, dkr_val)
+    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)&
+    !$acc   private(c, cond, dkr_val)
+    do i = 1, ncals
+      c = i ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+      do while (c > 0)
+        dkr_val = merge(dkr(c), DZERO, st_time%form_switch == 1)
+        dmat(c) = -cond*(st_sol%rel_perm(c)*st_sol%surf_rati(c)+dkr_val*delh_s(c))
+        c = st_geom%cell_next(c)
+      end do
+    end do
+    !$omp end do
+    !$omp end parallel
+
+  end subroutine set_wetbound
+
   subroutine set_seabound(dkr, st_sol, dmat, deri, deri_ks, delh, rel, tran)
   !*********************************************************************************************
   ! set_seabound -- Set sea boundary to dmat
@@ -730,16 +783,16 @@ module make_linearsystem
     ! -- local
     integer(I4) :: i, s, c, k, j, up_cell
     real(DP) :: rech_fact, drech_fact, rech_val, sum_rfra, dist_rech, rest_rech
-    real(DP) :: up_dist, up_drech
+    real(DP) :: up_dist, up_drech, drech_next
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
     rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2 .or.&
                st_schm%rech_geog_type == 2
     !$omp parallel do private(i, s, c, k, j, up_cell, rech_fact, drech_fact, rech_val)&
-    !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech)
+    !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech, drech_next)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
     !$acc   private(s, c, k, j, up_cell, rech_fact, drech_fact, rech_val, sum_rfra, dist_rech,&
-    !$acc   rest_rech, up_dist, up_drech)
+    !$acc   rest_rech, up_dist, up_drech, drech_next)
     do i = 1, st_bcnd%rech_num
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_root_type /= 0 .and. st_schm%rech_dreg_type == 1 .and.&
@@ -776,8 +829,15 @@ module make_linearsystem
                             st_schm%rech_dreg_hwid, rech_fact, drech_fact)
         dmat_rec(s) = st_forc%calc_rech(i)*drech_fact
       else if (rej_flag .and. st_forc%calc_rech(i) > DZERO) then
-        call calc_rech_rej(i, s, st_sol%head_new(s), rech_val, dqval=drech_fact)
+        call calc_rech_rej(i, s, st_sol%head_new, rech_val, dqval=drech_fact, dqnext=drech_next)
         dmat_rec(s) = drech_fact
+        if (st_schm%geog_flow_type == 1 .and. st_time%form_switch == 1) then
+          do j = offind(s-1)+1, offind(s)
+            if (offrow(j) == st_geom%cell_next(s)) then
+              lumat_rec(j) = lumat_rec(j) + drech_next
+            end if
+          end do
+        end if
       end if
     end do
     !$omp end parallel do

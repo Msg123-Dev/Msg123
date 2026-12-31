@@ -21,7 +21,7 @@ module check_condition
   private
   public :: check_calc_retn, check_calc_parm, check_calc_init, check_outf_cond
   public :: read_seal_set, read_seal_clasf, read_seal_point, read_sea_allv
-  public :: check_input_nan
+  public :: check_input_nan, check_input_range
 
   interface check_input_nan
     module procedure check_input_nan_r4

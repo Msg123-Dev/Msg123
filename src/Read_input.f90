@@ -1411,17 +1411,24 @@ module read_input
 
     ! -- local
     integer(I4) :: ierr
-    integer(I4) :: geog_type
+    integer(I4) :: geog_type, geog_flow_type
     character(CHALEN) :: geog_file
-    namelist/set_geog/geog_type, geog_file
+    namelist/set_geog/geog_type, geog_flow_type, geog_file
     !-------------------------------------------------------------------------------------------
-    ierr = 0 ; geog_type = -1 ; geog_file = ""
+    ierr = 0 ; geog_type = -1 ; geog_flow_type = st_schm%geog_flow_type ; geog_file = ""
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_geog,iostat=ierr)
 
     if (ierr /= 0 .and. find_nml_name("set_geog", main_name(1:main_namen))) then
       call write_err_stop("While reading geography section in main file.")
     end if
+
+    if (geog_flow_type < 0 .or. geog_flow_type > 1) then
+      call write_err_stop("Input a valid value for geog_flow_type.")
+    else if (geog_flow_type == 1 .and. geog_type /= in_type(0)) then
+      call write_err_stop("Set geog_type to 0 to use geog_flow_type 1.")
+    end if
+    st_schm%geog_flow_type = geog_flow_type
 
     if (geog_type /= in_type(0)) then
       call write_logf("Set not to use geography function.")
@@ -1435,6 +1442,8 @@ module read_input
         call write_err_stop("Set rech_dunn_type to 0 when set_geog is used.")
       else if (st_schm%surfw_type == 2) then
         call write_err_stop("Set surfw_type to 3 when set_geog is used.")
+      else if (geog_flow_type == 1 .and. st_schm%surfw_type /= 3) then
+        call write_err_stop("Set surfw_type to 3 to use geog_flow_type 1.")
       end if
     end if
 

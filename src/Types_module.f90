@@ -52,6 +52,7 @@ module types_module
     integer(I4) :: rech_hort_form = 0
     integer(I4) :: rech_dunn_type = 0
     integer(I4) :: rech_geog_type = 0
+    integer(I4) :: geog_flow_type = 0
     integer(I4) :: rech_root_type = 0
     integer(I4) :: well_head_type = 2
     integer(I4) :: well_bott_type = 1
@@ -61,6 +62,7 @@ module types_module
     real(DP) :: rech_dreg_hwid = 0.00_DP
     real(DP) :: rech_hort_rwid = 0.00_DP
     real(DP) :: rech_dunn_hwid = 0.00_DP
+    real(DP) :: rech_geog_hwid = 0.10_DP
   end type schm_set
 
   type :: geom_set
@@ -69,7 +71,7 @@ module types_module
     real(DP), allocatable :: cell_top(:)
     real(DP), allocatable :: cell_cent(:)
     real(DP), allocatable :: cell_bot(:)
-    integer(I4), allocatable :: cell_down(:)
+    integer(I4), allocatable :: cell_down(:), cell_next(:)
     real(DP), allocatable :: dis2face(:,:), face_area(:,:), area_r(:)
     real(DP), allocatable :: cell_lenx(:), cell_leny(:)
   end type geom_set
@@ -101,7 +103,7 @@ module types_module
   end type parm_in
 
   type :: geog_in
-    integer(I4) :: geoz, geor, geoa
+    integer(I4) :: geoz, geor, geoa, geob, geop, geoe
   end type geog_in
 
   type :: rive_in
@@ -127,7 +129,7 @@ module types_module
   end type parm_path
 
   type :: geog_path
-    character(:), allocatable :: geoz, geor, geoa
+    character(:), allocatable :: geoz, geor, geoa, geob, geop, geoe
   end type geog_path
 
   type :: retn_fnum
@@ -139,7 +141,7 @@ module types_module
   end type parm_fnum
 
   type :: geog_fnum
-    integer(I4) :: geoz, geor, geoa
+    integer(I4) :: geoz, geor, geoa, geob, geop, geoe
   end type geog_fnum
 
   type :: unit_in
@@ -211,28 +213,29 @@ module types_module
 
   type :: ftype_out
     integer(I4) :: srat, wtab, mass, velc, rivr, lakr, sufr, dunr, horr, seal, rech, well, calg
+    integer(I4) :: wrat
   end type ftype_out
 
   type :: path_out
     character(:), allocatable :: conv, head, rest, srat, wtab, mass, velx, vely, velz
     character(:), allocatable :: rivr, lakr, sufr, dunr, horr
-    character(:), allocatable :: seal, well, rech, calg
+    character(:), allocatable :: seal, well, rech, calg, wrat
   end type path_out
 
   type :: unit_out
     character(:), allocatable :: head, rest, srat, wtab, mass, velc
     character(:), allocatable :: rivr, lakr, sufr, dunr, horr
-    character(:), allocatable :: seal, well, rech
+    character(:), allocatable :: seal, well, rech, wrat
   end type unit_out
 
   type :: out_time
     integer(I4) :: head, rest, srat, wtab, mass, velc, rivr, lakr, sufr, dunr, horr
-    integer(I4) :: seal, well, rech
+    integer(I4) :: seal, well, rech, wrat
   end type out_time
 
   type :: out_step
     real(DP) :: head, rest, srat, wtab, mass, velc, rivr, lakr, sufr, dunr, horr
-    real(DP) :: seal, well, rech
+    real(DP) :: seal, well, rech, wrat
   end type out_step
 
   type :: msout_set
@@ -246,6 +249,8 @@ module types_module
     real(SP), allocatable :: read_spst(:), read_pors(:), read_rfra(:)
     real(DP), allocatable :: read_init(:)
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
+    real(DP), allocatable :: surf_parb(:), surf_drain(:), wet_bott_rati(:), wet_cell_head(:)
+    real(DP), allocatable :: surf_mean(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
     real(DP), allocatable :: well_rati(:), deri_well(:)
     real(DP), allocatable :: open_top(:), open_bott(:), wcell_bott(:)
@@ -260,7 +265,7 @@ module types_module
   type :: bcnd_set
     integer(I4) :: rech_num = 0, well_num = 0, prec_num = 0
     integer(I4) :: evap_num = 0, rive_num = 0, lake_num = 0
-    integer(I4) :: seal_num
+    integer(I4) :: seal_num, surf_num = 0
     integer(I4), allocatable :: rech2cals(:), rive2cals(:), lake2cals(:), rive2calc(:)
     integer(I4), allocatable :: lake2calc(:), root_num(:)
     integer(I4), allocatable :: rech_cflag(:), prec_cflag(:), evap_cflag(:)

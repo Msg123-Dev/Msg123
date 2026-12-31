@@ -161,6 +161,7 @@ module initial_module
     st_parf_type%pakx = -1 ; st_parf_type%paky = -1 ; st_parf_type%pakz = -1
     st_parf_type%pass = -1 ; st_parf_type%pats = -1 ; st_parf_type%rfra = -1
     st_geof_type%geoz = -1 ; st_geof_type%geor = -1 ; st_geof_type%geoa = -1
+    st_geof_type%geob = -1 ; st_geof_type%geop = -1 ; st_geof_type%geoe = -1
     st_rivf_type%wlev = -1 ; st_rivf_type%wdep = -1 ; st_rivf_type%blev = -1
     st_rivf_type%dept = -1 ; st_rivf_type%widt = -1 ; st_rivf_type%leng = -1
     st_rivf_type%bedk = -1 ; st_rivf_type%bedt = -1
@@ -201,13 +202,14 @@ module initial_module
     st_out_step%wtab = SZERO ; st_out_step%mass = SZERO ; st_out_step%velc = SZERO
     st_out_step%rivr = SZERO ; st_out_step%lakr = SZERO ; st_out_step%sufr = SZERO
     st_out_step%dunr = SZERO ; st_out_step%well = SZERO ; st_out_step%rech = SZERO
-    st_out_step%horr = SZERO
+    st_out_step%horr = SZERO ; st_out_step%wrat = SZERO
 
     ! output type of each variable
     st_out_type%srat = 0 ; st_out_type%wtab = 0 ; st_out_type%mass = 0
     st_out_type%velc = 0 ; st_out_type%rivr = 0 ; st_out_type%lakr = 0
     st_out_type%sufr = 0 ; st_out_type%dunr = 0 ; st_out_type%seal = 0
     st_out_type%rech = 0 ; st_out_type%well = 0 ; st_out_type%calg = 0 ; st_out_type%horr = 0
+    st_out_type%wrat = 0
 
     ! input solution file
     st_ctrl%tstep_type = 0 ; st_ctrl%maxout_iter = 20 ; st_ctrl%picard_iter = 0
@@ -293,6 +295,7 @@ module initial_module
     st_out_path%well = repeat(' ', CHALEN)
     st_out_path%rech = repeat(' ', CHALEN)
     st_out_path%calg = repeat(' ', CHALEN)
+    st_out_path%wrat = repeat(' ', CHALEN)
 
     st_out_unit%head = repeat(' ', TIMELEN)
     st_out_unit%rest = repeat(' ', TIMELEN)
@@ -308,6 +311,7 @@ module initial_module
     st_out_unit%seal = repeat(' ', TIMELEN)
     st_out_unit%well = repeat(' ', TIMELEN)
     st_out_unit%rech = repeat(' ', TIMELEN)
+    st_out_unit%wrat = repeat(' ', TIMELEN)
 
   end subroutine init_var
 

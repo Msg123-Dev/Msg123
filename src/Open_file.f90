@@ -4,7 +4,7 @@ module open_file
   use constval_module, only: CHALEN, TIMELEN, HOURSEC, SZERO, DZERO, DONE, SINFI
   use utility_module, only: st_mpi, open_new_rtxt, open_new_rbin, open_new_wtxt, close_file
   use utility_module, only: write_logf, write_err_stop, conv_unit
-  use initial_module, only: in_type, st_sim, st_grid, st_step_flag
+  use initial_module, only: in_type, st_sim, st_grid, st_step_flag, st_schm
   use read_module, only: skip_file, skip_file_int, read_totn_line
 #ifdef MPI_MSG
   use mpi_utility, only: bcast_val, bcast_file, bcast_extr_set
@@ -173,8 +173,7 @@ module open_file
   ! open_in_parmf -- Open input parameter file
   !*********************************************************************************************
     ! -- modules
-    use initial_module, only: st_schm, st_parf_type, st_parm_path, st_parm_fnum, st_parm
-    use initial_module, only: st_in_type
+    use initial_module, only: st_parf_type, st_parm_path, st_parm_fnum, st_parm, st_in_type
     ! -- inout
     integer(I4), intent(in) :: parm_type
     character(*), intent(in) :: parm_path
@@ -361,15 +360,17 @@ module open_file
     ! -- local
     integer(I4) :: i, ierr
     integer(I4) :: geog_num, temp_view
-    integer(I4) :: geog_ftype(3)
-    integer(I4) :: geoz_type, geor_type, geoa_type
-    character(CHALEN) :: in_gzpath, in_grpath, in_gapath
-    character(:), allocatable :: mess_geoz, mess_geor, mess_geoa
+    integer(I4) :: geog_ftype(6)
+    integer(I4) :: geoz_type, geor_type, geoa_type, geob_type, geop_type, geoe_type
+    character(CHALEN) :: in_gzpath, in_grpath, in_gapath, in_gbpath, in_gppath, in_gepath
+    character(:), allocatable :: mess_geoz, mess_geor, mess_geoa, mess_geob, mess_geop
+    character(:), allocatable :: mess_geoe
     character(:), allocatable :: path_geog, mess_geog
-    namelist/ingeog_type/geoz_type, geor_type, geoa_type
-    namelist/ingeog_path/in_gzpath, in_grpath, in_gapath
+    namelist/ingeog_type/geoz_type, geor_type, geoa_type, geob_type, geop_type, geoe_type
+    namelist/ingeog_path/in_gzpath, in_grpath, in_gapath, in_gbpath, in_gppath, in_gepath
     !-------------------------------------------------------------------------------------------
-    in_gzpath = "" ; in_grpath = "" ;  in_gapath = ""
+    in_gzpath = "" ; in_grpath = "" ;  in_gapath = "" ; in_gbpath = "" ; in_gppath = ""
+    in_gepath = "" ; geob_type = -1 ; geop_type = -1 ; geoe_type = -1
     if (st_mpi%rank == 0) then
       ! -- Open new read text file (new_rtxt)
         call open_new_rtxt(1, 1, geog_path, "input geography", geog_num)
@@ -382,6 +383,10 @@ module open_file
       if (ierr /= 0) then
         call write_err_stop("While reading file path section in geography file.")
       end if
+      if (st_schm%geog_flow_type == 0 .and.&
+          (geob_type /= -1 .or. geop_type /= -1 .or. geoe_type /= -1)) then
+        call write_err_stop("Set geog_flow_type to 1 to use geob_type, geop_type or geoe_type.")
+      end if
 
       call close_file(geog_num)
     end if
@@ -392,10 +397,13 @@ module open_file
       temp_view = geog_view
     end if
 
-    allocate(character(0) :: mess_geoz, mess_geor, mess_geoa)
+    allocate(character(0) :: mess_geoz, mess_geor, mess_geoa, mess_geob, mess_geop, mess_geoe)
     mess_geoz = "input minium z elevation"
     mess_geor = "input relief"
     mess_geoa = "input geography parameter"
+    mess_geob = "input second geography parameter"
+    mess_geop = "input share of the drainage"
+    mess_geoe = "input mean z elevation"
 
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
@@ -403,18 +411,26 @@ module open_file
         call bcast_file(geoz_type, in_gzpath, mess_geoz)
         call bcast_file(geor_type, in_grpath, mess_geor)
         call bcast_file(geoa_type, in_gapath, mess_geoa)
+        call bcast_file(geob_type, in_gbpath, mess_geob)
+        call bcast_file(geop_type, in_gppath, mess_geop)
+        call bcast_file(geoe_type, in_gepath, mess_geoe)
     end if
 #endif
     geog_ftype(1) = geoz_type ; geog_ftype(2) = geor_type ; geog_ftype(3) = geoa_type
+    geog_ftype(4) = geob_type ; geog_ftype(5) = geop_type ; geog_ftype(6) = geoe_type
     st_geof_type%geoz = geoz_type ; st_geof_type%geor = geor_type
-    st_geof_type%geoa = geoa_type
+    st_geof_type%geoa = geoa_type ; st_geof_type%geob = geob_type
+    st_geof_type%geop = geop_type ; st_geof_type%geoe = geoe_type
     st_geog_path%geoz = trim(adjustl(in_gzpath))
     st_geog_path%geor = trim(adjustl(in_grpath))
     st_geog_path%geoa = trim(adjustl(in_gapath))
+    st_geog_path%geob = trim(adjustl(in_gbpath))
+    st_geog_path%geop = trim(adjustl(in_gppath))
+    st_geog_path%geoe = trim(adjustl(in_gepath))
 
     allocate(character(0) :: path_geog, mess_geog)
 
-    do i = 1, 3
+    do i = 1, 6
       geog_num = 0
       select case (i)
       case (1)
@@ -426,6 +442,15 @@ module open_file
       case (3)
         path_geog = trim(adjustl(in_gapath)) ; mess_geog = mess_geoa
         deallocate(mess_geoa)
+      case (4)
+        path_geog = trim(adjustl(in_gbpath)) ; mess_geog = mess_geob
+        deallocate(mess_geob)
+      case (5)
+        path_geog = trim(adjustl(in_gppath)) ; mess_geog = mess_geop
+        deallocate(mess_geop)
+      case (6)
+        path_geog = trim(adjustl(in_gepath)) ; mess_geog = mess_geoe
+        deallocate(mess_geoe)
       end select
 
       if (geog_ftype(i) == in_type(3)) then
@@ -460,6 +485,12 @@ module open_file
         st_geog_fnum%geor = geog_num
       case (3)
         st_geog_fnum%geoa = geog_num
+      case (4)
+        st_geog_fnum%geob = geog_num
+      case (5)
+        st_geog_fnum%geop = geog_num
+      case (6)
+        st_geog_fnum%geoe = geog_num
       end select
 
     end do

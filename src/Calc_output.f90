@@ -10,14 +10,15 @@ module calc_output
   use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
-  use calc_function, only: calc_rech_rej, calc_rech_geog, func_surfterm
+  use calc_function, only: calc_rech_rej, calc_rech_geog, func_surfterm, add_wet_column
+  use calc_function, only: calc_column_wrat
   use allocate_output, only: st_msloc
 
   implicit none
   private
   public :: calc_wtable, calc_cell_mas, calc_out_mass, calc_outvelc
   public :: calc_rivr_off, calc_lakr_off, calc_sufr_off, calc_dunr_off, calc_horr_off
-  public :: calc_seal_res, calc_rech_res, calc_well_res
+  public :: calc_seal_res, calc_rech_res, calc_well_res, calc_wratio
 
   ! -- local
 
@@ -86,7 +87,7 @@ module calc_output
     real(DP), allocatable :: ms_re(:), ms_su(:), ms_ri(:), ms_la(:)
     !-------------------------------------------------------------------------------------------
     allocate(ms_st(ncalc), ms_co(ncalc), ms_se(ncalc), ms_we(ncalc))
-    allocate(ms_re(ncalc), ms_su(ncals), ms_ri(ncalc), ms_la(ncalc))
+    allocate(ms_re(ncalc), ms_su(st_bcnd%surf_num), ms_ri(ncalc), ms_la(ncalc))
     !$acc enter data create(ms_st, ms_co, ms_se, ms_we, ms_re, ms_su, ms_ri, ms_la) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
@@ -261,7 +262,7 @@ module calc_output
     real(DP) :: delhead, relat, relp1, relp2
     real(DP), allocatable :: surfs(:), surfr(:)
     !-------------------------------------------------------------------------------------------
-    allocate(surfs(ncals), surfr(ncals))
+    allocate(surfs(st_bcnd%surf_num), surfr(st_bcnd%surf_num))
     ! -- Function surface term (surfterm)
       call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surfs, surfr)
 
@@ -441,7 +442,7 @@ module calc_output
     integer(I4) :: i
     real(DP), allocatable :: surfs(:), temp_surf(:)
     !-------------------------------------------------------------------------------------------
-    allocate(surfs(ncals), temp_surf(ncals))
+    allocate(surfs(st_bcnd%surf_num), temp_surf(ncals))
     !$acc enter data create(surfs, temp_surf) if(gpu_now)
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
@@ -454,6 +455,10 @@ module calc_output
     ! -- Function surface term (surfterm)
       call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surfs,&
                          st_sol%surf_rati)
+    if (st_schm%geog_flow_type == 1) then
+      ! -- Add flow of the deeper cells to the top cell (wet_column)
+        call add_wet_column(surfs)
+    end if
 
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
@@ -501,14 +506,14 @@ module calc_output
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_dunn_type /= 0) then
         if (st_forc%calc_rech(i) > DZERO .and. st_hydr%rech_area(s) > DZERO) then
-          call calc_rech_rej(i, s, st_sol%head_new(s), rech_val, gval=dunn_fact)
+          call calc_rech_rej(i, s, st_sol%head_new, rech_val, gval=dunn_fact)
           dunns(i) = (DONE-dunn_fact)*st_forc%calc_rech(i)/st_hydr%rech_area(s)
         end if
       else if (st_hydr%rech_area(s) > DZERO) then
         if (geog_num /= 0) then
           geog_fact = DONE
           if (st_schm%rech_geog_type == 2 .and. st_forc%calc_rech(i) > DZERO) then
-            call calc_rech_geog(s, st_sol%head_new(s), geog_fact)
+            call calc_rech_geog(s, st_sol%head_new, geog_fact)
           end if
           dunns(i) = st_forc%read_rech(i) - st_forc%calc_rech(i)*geog_fact/st_hydr%rech_area(s)
         end if
@@ -564,10 +569,10 @@ module calc_output
       s = st_bcnd%rech2cals(i)
       if (st_schm%rech_hort_type /= 0 .and. st_forc%calc_rech(i) > DZERO .and.&
           st_hydr%rech_area(s) > DZERO) then
-        call calc_rech_rej(i, s, st_sol%head_new(s), rech_val, gval=dunn_fact, sval=smin_val)
+        call calc_rech_rej(i, s, st_sol%head_new, rech_val, gval=dunn_fact, sval=smin_val)
         geog_fact = DONE
         if (st_schm%rech_geog_type == 2) then
-          call calc_rech_geog(s, st_sol%head_new(s), geog_fact)
+          call calc_rech_geog(s, st_sol%head_new, geog_fact)
         end if
         horts(i) = dunn_fact*(st_forc%calc_rech(i)*geog_fact-smin_val)/st_hydr%rech_area(s)
       end if
@@ -732,5 +737,26 @@ module calc_output
     deallocate(wellr, temp_well)
 
   end subroutine calc_well_res
+
+  subroutine calc_wratio(hyd_head)
+  !*********************************************************************************************
+  ! calc_wratio -- Calculate wet part of the ground
+  !*********************************************************************************************
+    ! -- modules
+    use allocate_output, only: wratio
+    ! -- inout
+    real(DP), intent(in) :: hyd_head(:)
+    ! -- local
+    integer(I4) :: i
+    real(DP) :: drati, drati_next
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel do private(i, drati, drati_next)
+    do i = 1, ncals
+      ! -- Calculate wet part of the ground of a column (column_wrat)
+        call calc_column_wrat(i, hyd_head, DZERO, wratio(i), drati, drati_next)
+    end do
+    !$omp end parallel do
+
+  end subroutine calc_wratio
 
 end module calc_output

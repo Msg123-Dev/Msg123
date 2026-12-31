@@ -1411,17 +1411,24 @@ module read_input
 
     ! -- local
     integer(I4) :: ierr
-    integer(I4) :: geog_type
+    integer(I4) :: geog_type, geog_flow_type
     character(CHALEN) :: geog_file
-    namelist/set_geog/geog_type, geog_file
+    namelist/set_geog/geog_type, geog_flow_type, geog_file
     !-------------------------------------------------------------------------------------------
-    ierr = 0 ; geog_type = -1 ; geog_file = ""
+    ierr = 0 ; geog_type = -1 ; geog_flow_type = st_schm%geog_flow_type ; geog_file = ""
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_geog,iostat=ierr)
 
     if (ierr /= 0 .and. find_nml_name("set_geog", main_name(1:main_namen))) then
       call write_err_stop("While reading geography section in main file.")
     end if
+
+    if (geog_flow_type < 0 .or. geog_flow_type > 1) then
+      call write_err_stop("Input a valid value for geog_flow_type.")
+    else if (geog_flow_type == 1 .and. geog_type /= in_type(0)) then
+      call write_err_stop("Set geog_type to 0 to use geog_flow_type 1.")
+    end if
+    st_schm%geog_flow_type = geog_flow_type
 
     if (geog_type /= in_type(0)) then
       call write_logf("Set not to use geography function.")
@@ -1435,6 +1442,8 @@ module read_input
         call write_err_stop("Set rech_dunn_type to 0 when set_geog is used.")
       else if (st_schm%surfw_type == 2) then
         call write_err_stop("Set surfw_type to 3 when set_geog is used.")
+      else if (geog_flow_type == 1 .and. st_schm%surfw_type /= 3) then
+        call write_err_stop("Set surfw_type to 3 to use geog_flow_type 1.")
       end if
     end if
 
@@ -1822,27 +1831,27 @@ module read_input
     integer(I4) :: i, ierr
     integer(I4) :: head_time, rest_time, srat_time, wtab_time, mass_time
     integer(I4) :: velc_time, rivr_time, lakr_time, sufr_time, dunr_time, horr_time
-    integer(I4) :: seal_time, well_time, rech_time, outstep_type
-    integer(I4) :: outtime_list(14)
+    integer(I4) :: seal_time, well_time, rech_time, wrat_time, outstep_type
+    integer(I4) :: outtime_list(15)
     character(:), allocatable :: str_sim_type, str_sim_name
     character(TIMELEN) :: head_unit, rest_unit, srat_unit, wtab_unit, mass_unit
     character(TIMELEN) :: velc_unit, rivr_unit, lakr_unit, sufr_unit, dunr_unit, horr_unit
-    character(TIMELEN) :: seal_unit, well_unit, rech_unit
-    character(9) :: outname_list(14)
+    character(TIMELEN) :: seal_unit, well_unit, rech_unit, wrat_unit
+    character(9) :: outname_list(15)
     namelist/set_out_unit/head_unit, rest_unit, srat_unit, wtab_unit, mass_unit,&
                           velc_unit, rivr_unit, lakr_unit, sufr_unit, dunr_unit,&
-                          horr_unit, seal_unit, well_unit, rech_unit
-    namelist/set_out_time/head_time, rest_time, srat_time, wtab_time, mass_time,&
-                          velc_time, rivr_time, lakr_time, sufr_time, dunr_time,&
-                          horr_time, seal_time, well_time, rech_time, outstep_type
+                          horr_unit, seal_unit, well_unit, rech_unit, wrat_unit
+    namelist/set_out_time/head_time, rest_time, srat_time, wtab_time, mass_time, velc_time,&
+                          rivr_time, lakr_time, sufr_time, dunr_time, horr_time, seal_time,&
+                          well_time, rech_time, wrat_time, outstep_type
     !-------------------------------------------------------------------------------------------
     ierr = 0
     head_unit = "" ; rest_unit = "" ; srat_unit = "" ; wtab_unit = "" ; mass_unit = ""
     velc_unit = "" ; rivr_unit = "" ; lakr_unit = "" ; sufr_unit = "" ; dunr_unit = ""
-    horr_unit = "" ; seal_unit = "" ; well_unit = "" ; rech_unit = ""
+    horr_unit = "" ; seal_unit = "" ; well_unit = "" ; rech_unit = "" ; wrat_unit = ""
     head_time = 0 ; rest_time = 0 ; srat_time = 0 ; wtab_time = 0 ; mass_time = 0
     velc_time = 0 ; rivr_time = 0 ; lakr_time = 0 ; sufr_time = 0 ; dunr_time = 0
-    horr_time = 0 ; seal_time = 0 ; well_time = 0 ; rech_time = 0
+    horr_time = 0 ; seal_time = 0 ; well_time = 0 ; rech_time = 0 ; wrat_time = 0
     outstep_type = st_ctrl%outstep_type
     rewind(unit=main_fnum)
     read(unit=main_fnum,nml=set_out_unit,iostat=ierr)
@@ -1863,10 +1872,10 @@ module read_input
 
     outtime_list = [head_time, rest_time, srat_time, wtab_time, mass_time, velc_time,&
                     rivr_time, lakr_time, sufr_time, dunr_time, horr_time, seal_time,&
-                    well_time, rech_time]
+                    well_time, rech_time, wrat_time]
     outname_list = ["head_time", "rest_time", "srat_time", "wtab_time", "mass_time",&
                     "velc_time", "rivr_time", "lakr_time", "sufr_time", "dunr_time",&
-                    "horr_time", "seal_time", "well_time", "rech_time"]
+                    "horr_time", "seal_time", "well_time", "rech_time", "wrat_time"]
     do i = 1, size(outtime_list)
       if (outtime_list(i) < -1) then
         call write_err_stop("Input -1, 0 or a positive value for "//outname_list(i)//".")
@@ -1951,6 +1960,10 @@ module read_input
         st_out_type%rech = out_type(2)
         st_out_path%rech = "rech_"//str_sim_name//".bin"
         st_out_unit%rech = rech_unit ; st_out_time%rech = rech_time
+      case ('wrat')
+        st_out_type%wrat = out_type(2)
+        st_out_path%wrat = "wrat_"//str_sim_name//".bin"
+        st_out_unit%wrat = wrat_unit ; st_out_time%wrat = wrat_time
       case ('calg')
         st_out_type%calg = out_type(1)
         st_out_path%calg = "calg_"//str_sim_name//".csv"
@@ -1963,6 +1976,8 @@ module read_input
     if (st_out_type%mass == out_type(1) .and.&
         all(st_in_type%mass /= [in_type(1), in_type(3:7)])) then
       call write_err_stop("Set mass_type (1 or 3 to 7) to output mass.")
+    else if (st_out_type%wrat == out_type(2) .and. st_schm%geog_flow_type /= 1) then
+      call write_err_stop("Set geog_flow_type to 1 to output wrat.")
     end if
 
     deallocate(str_sim_name)

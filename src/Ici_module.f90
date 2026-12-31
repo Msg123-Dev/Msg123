@@ -1,11 +1,11 @@
 module ici_module
   ! -- modules
   use kind_module, only: I4, SP, DP
-  use constval_module, only: DZERO, DNOVAL, CHALEN
+  use constval_module, only: DZERO, DONE, DNOVAL, CHALEN
   use utility_module, only: st_mpi, write_err_stop
   use types_module, only: sol_set
   use initial_module, only: out_type, st_sim, st_grid, st_step_flag, st_out_type, st_init
-  use initial_module, only: st_rech, st_riwd
+  use initial_module, only: st_rech, st_riwd, st_schm
   use read_input, only: len_scal, len_scal_inv, z_base
   use set_cell, only: get_calc_grid, get_cals_grid, ncalc, ncals
   use make_cell, only: st_geom
@@ -303,7 +303,7 @@ module ici_module
   ! add_runoff -- Add river, lake and surface runoff of the time step
   !*********************************************************************************************
     ! -- module
-    use calc_function, only: func_riveterm, func_laketerm, func_surfterm
+    use calc_function, only: func_riveterm, func_laketerm, func_surfterm, add_wet_column
     ! -- inout
 
     type(sol_set), intent(inout) :: st_sol
@@ -311,7 +311,7 @@ module ici_module
     integer(I4) :: i, s
     real(DP), allocatable :: rive_flow(:), lake_flow(:), surf_flow(:)
     !-------------------------------------------------------------------------------------------
-    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(ncals))
+    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(st_bcnd%surf_num))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
@@ -332,6 +332,10 @@ module ici_module
     ! -- Function surface term (surfterm)
       call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surf_flow,&
                          st_sol%surf_rati)
+    if (st_schm%geog_flow_type == 1) then
+      ! -- Add flow of the deeper cells to the top cell (wet_column)
+        call add_wet_column(surf_flow)
+    end if
 
     !$omp parallel
     !$omp do private(i, s)
@@ -646,12 +650,14 @@ module ici_module
   ! calc_wtab_depth -- Calculate water table depth
   !*********************************************************************************************
     ! -- module
+    use calc_function, only: calc_wet_head
 
     ! -- inout
     real(DP), intent(in) :: wtab(:)
     real(DP), intent(out) :: wtab_depth(:)
     ! -- local
     integer(I4) :: i
+    real(DP) :: full_dep, wet_dep, dry_dep, full_level
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
@@ -660,14 +666,36 @@ module ici_module
     end do
     !$omp end do
 
-    !$omp do private(i)
-    do i = 1, ncals
-      wtab_depth(i) = st_geom%surf_elev(i) - wtab(i)
-      if (wtab_depth(i) < DZERO) then
-        wtab_depth(i) = DZERO
-      end if
-    end do
-    !$omp end do
+    if (allocated(st_hydr%surf_mean)) then
+      ! mean height of the dry ground above the water, scaled to the mean elevation
+      !$omp do private(i, full_dep, wet_dep, dry_dep, full_level)
+      do i = 1, ncals
+        wtab_depth(i) = st_hydr%surf_mean(i) - wtab(i)
+        if (wtab(i) >= st_hydr%surf_bott(i)) then
+          full_level = st_hydr%surf_bott(i) + st_hydr%surf_reli(i)
+          ! -- Calculate head over the wet ground (wet_head)
+            call calc_wet_head(i, st_hydr%surf_bott(i), full_level, DZERO, full_dep)
+            call calc_wet_head(i, st_hydr%surf_bott(i), wtab(i), DZERO, wet_dep)
+          dry_dep = st_hydr%surf_reli(i) - full_dep
+          wtab_depth(i) = DZERO
+          if (wtab(i) < full_level .and. dry_dep > DZERO) then
+            wtab_depth(i) = (st_hydr%surf_mean(i)-st_hydr%surf_bott(i))*&
+                            (DONE-(wtab(i)-st_hydr%surf_bott(i)-wet_dep)/dry_dep)
+          end if
+        end if
+        wtab_depth(i) = max(wtab_depth(i), DZERO)
+      end do
+      !$omp end do
+    else
+      !$omp do private(i)
+      do i = 1, ncals
+        wtab_depth(i) = st_geom%surf_elev(i) - wtab(i)
+        if (wtab_depth(i) < DZERO) then
+          wtab_depth(i) = DZERO
+        end if
+      end do
+      !$omp end do
+    end if
     !$omp end parallel
 
   end subroutine calc_wtab_depth

@@ -398,6 +398,7 @@ module calc_column
   !*********************************************************************************************
     ! -- modules
     use calc_parameter, only: calc_kr_cell, calc_cell_stor, calc_hyd_upwind
+    use calc_function, only: calc_wet_cell
     !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: cnum
@@ -409,6 +410,7 @@ module calc_column
     ! -- local
     integer(I4) :: i, j, k, m, w, ind, cell_sta, cell_end
     real(DP) :: vol_dt, stor, dstor, head_dif, kr_adj, dkr_adj, relat, cond, flow, dflow
+    real(DP) :: wet_rati, wet_head
     !-------------------------------------------------------------------------------------------
     cell_sta = col_sta(cnum) ; cell_end = col_sta(cnum+1) - 1
     do k = cell_sta, cell_end
@@ -452,9 +454,19 @@ module calc_column
     ! -- Surface water, recharge and wells
     i = col_cell(cell_sta)
     if (i <= size(surf_level)) then
-      call calc_surf_flow(i, head_val(i), col_kr(cell_sta), col_dkr(cell_sta), surf_level(i),&
-                          flow, dflow)
-      func_val(i) = func_val(i) + flow ; col_dia(cell_sta) = col_dia(cell_sta) + dflow
+      if (st_schm%geog_flow_type == 1) then
+        m = 0 ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+        do k = cell_sta, cell_end
+          j = col_cell(k)
+          call calc_wet_cell(i, j, m, head_val(j), wet_rati, wet_head)
+          func_val(j) = func_val(j) - cond*col_kr(k)*wet_head
+          col_dia(k) = col_dia(k) - cond*(col_kr(k)*wet_rati+col_dkr(k)*wet_head) ; m = j
+        end do
+      else
+        call calc_surf_flow(i, head_val(i), col_kr(cell_sta), col_dkr(cell_sta), surf_level(i),&
+                            flow, dflow)
+        func_val(i) = func_val(i) + flow ; col_dia(cell_sta) = col_dia(cell_sta) + dflow
+      end if
       if (rech_ind(i) > 0) then
         call add_rech_flow(rech_ind(i), i, cell_sta, head_val, func_val)
       end if
@@ -580,13 +592,14 @@ module calc_column
     ! -- local
     integer(I4) :: c, k, p, root_num
     real(DP) :: rech, flow, dflow, rech_fact, drech_fact, sum_rfra, dist_rech, rest_rech
-    real(DP) :: up_dist, up_drech
+    real(DP) :: up_dist, up_drech, dflow_next
     !-------------------------------------------------------------------------------------------
     rech = st_forc%calc_rech(rech_num)
     if (rech > DZERO .and. (st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0 .or.&
                             st_schm%rech_geog_type == 2)) then
-      call calc_rech_rej(rech_num, surf_num, head(surf_num), flow, dqval=dflow)
+      call calc_rech_rej(rech_num, surf_num, head, flow, dqval=dflow, dqnext=dflow_next)
       func(surf_num) = func(surf_num) + flow ; col_dia(top_pos) = col_dia(top_pos) + dflow
+      col_upp(top_pos) = col_upp(top_pos) + dflow_next
     else if (rech < DZERO .and. st_schm%rech_root_type+st_schm%rech_dreg_type /= 0) then
       root_num = 1 ; sum_rfra = DONE
       if (st_schm%rech_root_type /= 0) then

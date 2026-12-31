@@ -349,32 +349,32 @@ module check_simulation
 
     ! -- local
     integer(I4) :: i
-    integer(I4) :: outtime_list(14)
+    integer(I4) :: outtime_list(15)
     real(DP) :: min_outstep, outrec_num, outbyte_num
-    real(DP) :: outstep_list(14), outcell_list(14)
-    logical :: outuse_list(14)
-    character(4) :: outname_list(14)
-    character(TIMELEN) :: outunit_list(14)
+    real(DP) :: outstep_list(15), outcell_list(15)
+    logical :: outuse_list(15)
+    character(4) :: outname_list(15)
+    character(TIMELEN) :: outunit_list(15)
     !-------------------------------------------------------------------------------------------
     outname_list = ["head", "rest", "srat", "wtab", "mass", "velc", "rivr", "lakr", "sufr",&
-                    "dunr", "horr", "seal", "well", "rech"]
+                    "dunr", "horr", "seal", "well", "rech", "wrat"]
     outstep_list = [st_out_step%head, st_out_step%rest, st_out_step%srat, st_out_step%wtab,&
                     st_out_step%mass, st_out_step%velc, st_out_step%rivr, st_out_step%lakr,&
                     st_out_step%sufr, st_out_step%dunr, st_out_step%horr, st_out_step%seal,&
-                    st_out_step%well, st_out_step%rech]
+                    st_out_step%well, st_out_step%rech, st_out_step%wrat]
     outtime_list = [st_out_time%head, st_out_time%rest, st_out_time%srat, st_out_time%wtab,&
                     st_out_time%mass, st_out_time%velc, st_out_time%rivr, st_out_time%lakr,&
                     st_out_time%sufr, st_out_time%dunr, st_out_time%horr, st_out_time%seal,&
-                    st_out_time%well, st_out_time%rech]
+                    st_out_time%well, st_out_time%rech, st_out_time%wrat]
     outunit_list = [character(TIMELEN) :: st_out_unit%head, st_out_unit%rest, st_out_unit%srat,&
                     st_out_unit%wtab, st_out_unit%mass, st_out_unit%velc, st_out_unit%rivr,&
                     st_out_unit%lakr, st_out_unit%sufr, st_out_unit%dunr, st_out_unit%horr,&
-                    st_out_unit%seal, st_out_unit%well, st_out_unit%rech]
+                    st_out_unit%seal, st_out_unit%well, st_out_unit%rech, st_out_unit%wrat]
     outuse_list = [.true., .true., st_out_type%srat /= 0, st_out_type%wtab /= 0,&
                    st_out_type%mass /= 0, st_out_type%velc /= 0, st_out_type%rivr /= 0,&
                    st_out_type%lakr /= 0, st_out_type%sufr /= 0, st_out_type%dunr /= 0,&
                    st_out_type%horr /= 0, st_out_type%seal /= 0, st_out_type%well /= 0,&
-                   st_out_type%rech /= 0]
+                   st_out_type%rech /= 0, st_out_type%wrat /= 0]
     outcell_list(:) = real(st_grid%nx, DP)*real(st_grid%ny, DP)
     outcell_list([1, 3, 12, 13]) = outcell_list([1, 3, 12, 13])*st_grid%nz
     outcell_list(6) = 3.00_DP*outcell_list(6)*st_grid%nz

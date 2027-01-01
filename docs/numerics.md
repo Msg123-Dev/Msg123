@@ -87,11 +87,11 @@ An outer iteration is either a Picard iteration or a Newton iteration.
   head. It is the Jacobian of the equations, computed analytically. The matrix is not
   symmetric. Where the ground has relief inside a cell and the head is within the relief
   ($z_b < h < z_t$), the matrix also has the derivative of the fraction $r$ of the surface
-  exchange, but only while water flows out to the surface; see
+  exchange, but only while water flows out to the surface (`geog_flow_type = 0`); see
   [model.md](model.md#surface-water)
 
 In both, the change of storage over the step enters with its derivative with respect to
-head.
+head. So does the flow out through the ground with `geog_flow_type = 1`.
 
 `picard_iter` chooses between them: `-1` for Picard only, `0` for Newton only, and a
 positive `N` for `N` Picard iterations, then Newton. Picard iterations are often more robust

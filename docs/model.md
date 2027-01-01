@@ -154,11 +154,11 @@ All terms are taken at $t^{n+1}$, except where this page says otherwise. Each fl
 In a run with time steps, a forcing is constant over each block of its time series, and the
 time steps end at the ends of the blocks. Some values are fixed for a whole step, from the
 heads at the start of the step: the water level on the ground surface, the part of the
-recharge held back by the relief (geography), the split of each well rate between its cells
-with `well_head_type = 1`, and the recharge rejection with `rech_hort_type = 1` or
-`rech_dunn_type = 1`. In a steady-state run, all of these come from the current heads. Before
-v1.5.0, all but the water level came from the initial heads there, so the answer could depend
-on the initial heads.
+recharge held back by the relief (geography) with `geog_flow_type = 0`, the split of each
+well rate between its cells with `well_head_type = 1`, and the recharge rejection with
+`rech_hort_type = 1` or `rech_dunn_type = 1`. In a steady-state run, all of these come from
+the current heads. Before v1.5.0, all but the water level came from the initial heads there,
+so the answer could depend on the initial heads.
 
 In a steady-state run, each group of connected cells needs a sea, river or lake boundary.
 Without one, nothing sets the level of its heads, except where water leaves through the ground
@@ -186,7 +186,9 @@ those of later blocks.
 
 ## Surface water
 
-The top calculated cell of each column exchanges water with the ground surface:
+The top calculated cell of each column exchanges water with the ground surface. With
+`geog_flow_type = 1`, the deeper cells do so too; see the end of this section. The flow into
+the top cell is:
 
 $$
 Q^{surf} = K_z \, \frac{A_s}{d_{top}} \, k_r \, r \, \Delta h_s
@@ -240,6 +242,42 @@ with the parameter $a$ (`geoa`). Then:
 
 With geography, `surfw_type` must not be `2`.
 
+All this is `geog_flow_type = 0` of `&set_geog`. With `geog_flow_type = 1` (added in v1.9.0),
+water leaves every calculated cell of the column through the ground at its own height, and
+nothing enters. The part of the ground below a level $y$ has a form with more parameters. It
+is 0 when $y < z_b$, and otherwise
+
+$$
+r(y) = 1 - (1 - p) \left( 1 - u^a \right)^b, \qquad
+u = \min\left( \frac{y - z_b}{R}, 1 \right)
+$$
+
+- $a$: `geoa`
+- $b$: `geob`
+- $p$: `geop`, the part of the ground that lies at $z_b$
+
+With $b = 1$ and $p = 0$, this is the $r(y)$ above.
+
+The ground is divided between the cells of the column. Each cell takes the ground from its
+bottom face up to the bottom face of the next calculated cell above it. The top cell also
+takes all the ground above, and the lowest cell all the ground below. For a cell whose ground
+starts at $y_0$, and whose head $h$ is above $y_0$, the flow is
+
+$$
+Q^{surf} = - K_z \, \frac{A_s}{d_{top}} \, k_r
+\left[ \int_{y_0}^{m} \left( r(y) - r(y_0) \right) dy +
+(h - m) \left( r(m) - r(y_0) \right) \right]
+$$
+
+- $K_z$, $A_s$, $d_{top}$: of the top cell, as above
+- $k_r$: of the cell itself
+- $m$: the top of the water in the ground of the cell. It is $h$, or the upper end of the
+  ground of the cell when $h$ is above that
+- $r(y_0)$: 0 for the lowest cell
+
+A cell with $h \le y_0$ gives nothing. The wet part of the ground in the column, $r_w$, is
+the sum of $r(m) - r(y_0)$ over the cells with $h > y_0$. It is the `wrat` output.
+
 ## Recharge, precipitation and evapotranspiration
 
 Recharge is a rate $R$ (m/s) for each column. It is given, or computed as precipitation
@@ -257,7 +295,9 @@ $$
   [Surface water](#surface-water) and $h$ is the head of the top cell. Recharge does not
   enter the part of the cell where the ground is below $h$. $g_G = 1$ when $h \le z_b$, when
   the relief is 0, and without geography. $h$ is the head at the start of the step, or the
-  current head in a steady-state run
+  current head in a steady-state run. With `geog_flow_type = 1`, $g_G = 1 - r_w$, always from
+  the current heads. For this $r_w$ only, $r(y)$ is multiplied by $x^2 (3 - 2x)$ with
+  $x = \min((y - z_b)/0.1, 1)$ (lengths in m), so that it starts smoothly from 0 at $z_b$
 - Horton (`rech_hort_type`): $F$ is the infiltration capacity. With `rech_hort_form = 0`,
   $F = K_z A_r \max\left( 1, (z_s - h)/d_{top} \right)$, where the maximum is smoothed over
   ±10 % of $d_{top}$. With `rech_hort_form = 1`, $F = K_z A_r$. Without Horton,

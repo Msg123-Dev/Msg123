@@ -91,7 +91,18 @@ An outer iteration is either a Picard iteration or a Newton iteration.
   [model.md](model.md#surface-water)
 
 In both, the change of storage over the step enters with its derivative with respect to
-head. So does the flow out through the ground with `geog_flow_type = 1`.
+head.
+
+With `geog_flow_type = 1`, two more terms depend on the heads of several cells of a column;
+see [model.md](model.md#surface-water):
+
+- The flow out through the ground enters with its derivative with respect to the head of the
+  cell that loses the water, in both. Where water stands above a less permeable cell
+  ($h' > h_n$), Newton also has the derivative with respect to the head of the cell below
+- The part of the recharge that enters, $1 - r_w$, has its derivative with respect to the head
+  of the top cell, in both, and at most of the cell directly below it, in Newton. The heads
+  further down are left out. So Newton can need many iterations in a steady-state run; raise
+  `maxout_iter` if the changes still go down at the last iteration
 
 `picard_iter` chooses between them: `-1` for Picard only, `0` for Newton only, and a
 positive `N` for `N` Picard iterations, then Newton. Picard iterations are often more robust

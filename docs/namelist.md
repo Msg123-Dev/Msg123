@@ -665,7 +665,7 @@ leaving the group out, means no geography.
 Added in v1.9.0. See [model.md](model.md#surface-water).
 
 - `0`: from the top cell of each column only
-- `1`: from every cell of the column, each through the ground at its own height. Needs
+- `1`: from the deeper cells too, through the ground at every height of the column. Needs
   `geog_type = 0` and `surfw_type = 3`
 
 `geog_file` (text): the geography file. No default when `geog_type = 0`. See

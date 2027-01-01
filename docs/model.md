@@ -243,7 +243,7 @@ with the parameter $a$ (`geoa`). Then:
 With geography, `surfw_type` must not be `2`.
 
 All this is `geog_flow_type = 0` of `&set_geog`. With `geog_flow_type = 1` (added in v1.9.0),
-water leaves every calculated cell of the column through the ground at its own height, and
+water leaves through the ground at every height of the column, from the deeper cells too, and
 nothing enters. The part of the ground below a level $y$ has a form with more parameters. It
 is 0 when $y < z_b$, and otherwise
 
@@ -258,25 +258,46 @@ $$
 
 With $b = 1$ and $p = 0$, this is the $r(y)$ above.
 
-The ground is divided between the cells of the column. Each cell takes the ground from its
-bottom face up to the bottom face of the next calculated cell above it. The top cell also
-takes all the ground above, and the lowest cell all the ground below. For a cell whose ground
-starts at $y_0$, and whose head $h$ is above $y_0$, the flow is
+The ground is divided between the cells of the column. Beside each cell $c$ is the ground
+from its bottom face up to the bottom face of the next calculated cell above it. The top cell
+also has all the ground above, and the lowest cell all the ground below. Write $y_0$ for the
+level where the ground beside cell $c$ starts. With water up to a level $y$ above $y_0$, this
+ground drains
 
 $$
-Q^{surf} = - K_z \, \frac{A_s}{d_{top}} \, k_r
-\left[ \int_{y_0}^{m} \left( r(y) - r(y_0) \right) dy +
-(h - m) \left( r(m) - r(y_0) \right) \right]
+F_c(y) = K_z \, \frac{A_s}{d_{top}}
+\left[ \int_{y_0}^{m} \left( r(s) - r(y_0) \right) ds +
+(y - m) \left( r(m) - r(y_0) \right) \right]
 $$
+
+times a relative permeability (below). $F_c(y) = 0$ when $y \le y_0$.
 
 - $K_z$, $A_s$, $d_{top}$: of the top cell, as above
-- $k_r$: of the cell itself
-- $m$: the top of the water in the ground of the cell. It is $h$, or the upper end of the
-  ground of the cell when $h$ is above that
+- $m$: the top of the water in this ground. It is $y$, or the upper end of the ground beside
+  cell $c$ when $y$ is above that
 - $r(y_0)$: 0 for the lowest cell
 
-A cell with $h \le y_0$ gives nothing. The wet part of the ground in the column, $r_w$, is
-the sum of $r(m) - r(y_0)$ over the cells with $h > y_0$. It is the `wrat` output.
+The water comes from these cells:
+
+- For the top cell, and for a cell with no cell connected directly below it (the lowest cell,
+  or a cell above an inactive cell), the water comes from cell $c$ itself. It loses
+  $k_{r,c} \, F_c(h_c)$
+- For any other cell, the water comes up from the cell $n$ directly below. Cell $n$ loses
+  $k_{r,n} \, F_c(h_n)$
+- Water can also stand in such a cell $c$, above a less permeable cell $n$. Its level is
+  $h' = h_c - (K_{z,n} / K_{z,c}) \, l_c$, where $l_c$ is the distance from the centre of
+  cell $c$ to its bottom face. When $h' > h_n$, cell $c$ loses
+  $k_{r,c} \left[ F_c(h') - F_c(h_n) \right]$
+
+$Q^{surf}$ of a cell is minus the sum of what it loses.
+
+Before v1.10.0, the water always came from cell $c$ itself, with its own head. So a deeper
+cell could lose water through the ground while it was unsaturated, with the water table far
+below. Only the top cell still can, and a cell with no cell connected directly below it.
+
+The wet part of the ground in the column, $r_w$, is the sum of $r(m) - r(y_0)$ over the cells
+where the water level $y$ is above $y_0$. Here $y$ is $h_c$ in the first case of the list, and
+$\max(h_n, h')$ for the other cells. It is the `wrat` output.
 
 ## Recharge, precipitation and evapotranspiration
 
@@ -288,7 +309,7 @@ rivers and lakes.
 Positive recharge enters the top cell. It can be reduced:
 
 $$
-Q^{rech} = g_D \cdot \mathrm{smin}\left( g_G \, R \, A_r,\ F \right)
+Q^{rech} = g_D \, g_G \cdot \mathrm{smin}\left( R \, A_r,\ F \right)
 $$
 
 - Geography (`&set_geog`): $g_G = 1 - r(h)$, where $r$ is the function of
@@ -301,7 +322,9 @@ $$
 - Horton (`rech_hort_type`): $F$ is the infiltration capacity. With `rech_hort_form = 0`,
   $F = K_z A_r \max\left( 1, (z_s - h)/d_{top} \right)$, where the maximum is smoothed over
   ±10 % of $d_{top}$. With `rech_hort_form = 1`, $F = K_z A_r$. Without Horton,
-  $\mathrm{smin}$ returns $g_G \, R \, A_r$
+  $\mathrm{smin}$ returns $R \, A_r$. With geography, $g_G$ acts on $F$ too: only the ground
+  that is not wet takes water in. Before v1.10.0, $F$ was that of the whole cell:
+  $g_D \cdot \mathrm{smin}( g_G \, R \, A_r,\ F )$
 - $\mathrm{smin}(a, F)$ is a smoothed minimum. It is $F$ when $F/a \le 1 - w$, $a$ when
   $F/a \ge 1 + w$, and a quadratic blend between, with $w$ = `rech_hort_rwid`
 - Dunne (`rech_dunn_type`): $g_D = 1 - (1 - x^2)^2$, with

@@ -399,7 +399,7 @@ module calc_column
   !*********************************************************************************************
     ! -- modules
     use calc_parameter, only: calc_kr_cell, calc_cell_stor, calc_hyd_upwind
-    use calc_function, only: calc_wet_cell
+    use calc_function, only: calc_wet_ground
     !$acc routine seq
     ! -- inout
     integer(I4), intent(in) :: cnum
@@ -411,7 +411,7 @@ module calc_column
     ! -- local
     integer(I4) :: i, j, k, m, w, ind, cell_sta, cell_end
     real(DP) :: vol_dt, stor, dstor, head_dif, kr_adj, dkr_adj, relat, cond, flow, dflow
-    real(DP) :: wet_rati, wet_head
+    real(DP) :: wet_rati, wet_head, next_rati, next_head
     !-------------------------------------------------------------------------------------------
     cell_sta = col_sta(cnum) ; cell_end = col_sta(cnum+1) - 1
     do k = cell_sta, cell_end
@@ -457,11 +457,16 @@ module calc_column
     if (i <= size(surf_level)) then
       if (st_schm%geog_flow_type == 1) then
         m = 0 ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+        next_rati = DZERO ; next_head = DZERO
         do k = cell_sta, cell_end
-          j = col_cell(k)
-          call calc_wet_cell(i, j, m, head_val(j), wet_rati, wet_head)
-          func_val(j) = func_val(j) - cond*col_kr(k)*wet_head
-          col_dia(k) = col_dia(k) - cond*(col_kr(k)*wet_rati+col_dkr(k)*wet_head) ; m = j
+          j = col_cell(k) ; flow = next_head ; dflow = next_rati
+          call calc_wet_ground(i, j, m, head_val, wet_rati, wet_head, next_rati, next_head)
+          flow = flow + wet_head ; dflow = dflow + wet_rati ; m = j
+          func_val(j) = func_val(j) - cond*col_kr(k)*flow
+          col_dia(k) = col_dia(k) - cond*(col_kr(k)*dflow+col_dkr(k)*flow)
+          if (wet_rati > DZERO .and. next_rati > DZERO) then
+            col_upp(k) = col_upp(k) + cond*col_kr(k)*next_rati
+          end if
         end do
       else
         call calc_surf_flow(i, head_val(i), col_kr(cell_sta), col_dkr(cell_sta), surf_level(i),&

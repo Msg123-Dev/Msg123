@@ -58,7 +58,7 @@ module time_module
     !$acc enter data copyin(st_geom%cell_vol, st_geom%surf_elev, st_geom%cell_top,&
     !$acc   st_geom%cell_cent, st_geom%cell_bot, st_geom%cell_down, st_geom%cell_next,&
     !$acc   st_hydr%surf_parb, st_hydr%surf_drain, st_hydr%wet_bott_rati,&
-    !$acc   st_hydr%wet_cell_head, st_hydr%read_vana,&
+    !$acc   st_hydr%wet_cell_head, st_hydr%bott_loss, st_hydr%read_vana,&
     !$acc   st_hydr%read_vann, st_hydr%read_resi, st_hydr%read_spst, st_hydr%read_pors,&
     !$acc   st_hydr%surf_bott, st_hydr%surf_reli, st_hydr%surf_parm, st_hydr%surf_top,&
     !$acc   st_hydr%hydf_surf, st_hydr%abyd_conn, st_hydr%hydf_conn, st_hydr%abyd_seal,&
@@ -93,7 +93,7 @@ module time_module
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
     !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
-    !$acc   st_hydr%wcell_bott) if(gpu_run)
+    !$acc   st_hydr%wcell_bott, st_forc%geog_rati) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -168,7 +168,7 @@ module time_module
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
     !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
-    !$acc   st_hydr%wcell_bott) if(gpu_run)
+    !$acc   st_hydr%wcell_bott, st_forc%geog_rati) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
@@ -1760,15 +1760,23 @@ module time_module
     type(sol_set), intent(in) :: st_sol
     ! -- local
     integer(I4) :: i, s
-    real(DP) :: rech_rati
     !-------------------------------------------------------------------------------------------
-    !$omp parallel do private(i, s, rech_rati)
-    do i = 1, st_bcnd%rech_num
-      s = st_bcnd%rech2cals(i) ; rech_rati = DONE
-      if (st_forc%read_rech(i) >= SZERO) then
-        call calc_rech_geog(s, st_sol%head_new, rech_rati)
+    if (allocated(st_forc%geog_rati)) then
+      if (size(st_forc%geog_rati) /= st_bcnd%rech_num) then
+        deallocate(st_forc%geog_rati)
       end if
-      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*rech_rati
+    end if
+    if (.not. allocated(st_forc%geog_rati)) then
+      allocate(st_forc%geog_rati(st_bcnd%rech_num))
+    end if
+
+    !$omp parallel do private(i, s)
+    do i = 1, st_bcnd%rech_num
+      s = st_bcnd%rech2cals(i) ; st_forc%geog_rati(i) = DONE
+      if (st_forc%read_rech(i) >= SZERO) then
+        call calc_rech_geog(s, st_sol%head_new, st_forc%geog_rati(i))
+      end if
+      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*st_forc%geog_rati(i)
     end do
     !$omp end parallel do
 

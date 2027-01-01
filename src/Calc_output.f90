@@ -82,25 +82,19 @@ module calc_output
     type(matrix_set), intent(in) :: st_mat
     type(sol_set), intent(inout) :: st_sol
     ! -- local
-    integer(I4) :: i, s, c, k
+    integer(I4) :: i
     real(DP), allocatable :: ms_st(:), ms_co(:), ms_se(:), ms_we(:)
     real(DP), allocatable :: ms_re(:), ms_su(:), ms_ri(:), ms_la(:)
     !-------------------------------------------------------------------------------------------
     allocate(ms_st(ncalc), ms_co(ncalc), ms_se(ncalc), ms_we(ncalc))
-    allocate(ms_re(ncalc), ms_su(st_bcnd%surf_num), ms_ri(ncalc), ms_la(ncalc))
+    allocate(ms_re(ncalc), ms_su(ncalc), ms_ri(ncalc), ms_la(ncalc))
     !$acc enter data create(ms_st, ms_co, ms_se, ms_we, ms_re, ms_su, ms_ri, ms_la) if(gpu_now)
     !$omp parallel
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
       ms_st(i) = DZERO ; ms_co(i) = DZERO ; ms_se(i) = DZERO ; ms_we(i) = DZERO
-      ms_ri(i) = DZERO ; ms_la(i) = DZERO ; ms_re(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now) default(present)
-    do i = 1, ncals
-      ms_su(i) = DZERO
+      ms_re(i) = DZERO ; ms_su(i) = DZERO ; ms_ri(i) = DZERO ; ms_la(i) = DZERO
     end do
     !$omp end do
     !$omp end parallel
@@ -115,51 +109,12 @@ module calc_output
       st_msloc%con(i) = st_msloc%con(i) + ms_co(i)
       st_msloc%sea(i) = st_msloc%sea(i) + ms_se(i)
       st_msloc%wel(i) = st_msloc%wel(i) + ms_we(i)
-    end do
-    !$omp end do
-    !$omp do private(i)
-    !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
-    do i = 1, ncals
       st_msloc%rec(i) = st_msloc%rec(i) + ms_re(i)
       st_msloc%sur(i) = st_msloc%sur(i) + ms_su(i)
       st_msloc%riv(i) = st_msloc%riv(i) + ms_ri(i)
       st_msloc%lak(i) = st_msloc%lak(i) + ms_la(i)
     end do
     !$omp end do
-    !$omp do private(i, s, c)
-    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rive_num > 0) default(present)&
-    !$acc   private(s, c)
-    do i = 1, st_bcnd%rive_num
-      c = st_bcnd%rive2calc(i)
-      if (c > ncals) then
-        s = st_bcnd%rive2cals(i)
-        st_msloc%riv(s) = st_msloc%riv(s) + ms_ri(c)
-      end if
-    end do
-    !$omp end do
-    !$omp do private(i, s, c)
-    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%lake_num > 0) default(present)&
-    !$acc   private(s, c)
-    do i = 1, st_bcnd%lake_num
-      c = st_bcnd%lake2calc(i)
-      if (c > ncals) then
-        s = st_bcnd%lake2cals(i)
-        st_msloc%lak(s) = st_msloc%lak(s) + ms_la(c)
-      end if
-    end do
-    !$omp end do
-    if (st_schm%rech_root_type /= 0) then
-      !$omp do private(i, s, c, k)
-      !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
-      !$acc   private(s, c, k)
-      do i = 1, st_bcnd%rech_num
-        s = st_bcnd%rech2cals(i) ; c = s
-        do k = 2, st_bcnd%root_num(s)
-          c = st_geom%cell_down(c) ; st_msloc%rec(s) = st_msloc%rec(s) + ms_re(c)
-        end do
-      end do
-      !$omp end do
-    end if
     !$omp end parallel
 
     !$acc exit data delete(ms_st, ms_co, ms_se, ms_we, ms_re, ms_su, ms_ri, ms_la) if(gpu_now)
@@ -198,16 +153,14 @@ module calc_output
 
     do i = 1, mass_num
       j = mass2calc(i) ; k = int_mass(i)
-      if (j <= ncals) then
-        ms_rec(k) = ms_rec(k) + st_msloc%rec(j)
-        ms_sur(k) = ms_sur(k) + st_msloc%sur(j)
-        ms_riv(k) = ms_riv(k) + st_msloc%riv(j)
-        ms_lak(k) = ms_lak(k) + st_msloc%lak(j)
-      end if
       ms_sto(k) = ms_sto(k) + st_msloc%sto(j)
       ms_con(k) = ms_con(k) + st_msloc%con(j)
       ms_sea(k) = ms_sea(k) + st_msloc%sea(j)
       ms_wel(k) = ms_wel(k) + st_msloc%wel(j)
+      ms_rec(k) = ms_rec(k) + st_msloc%rec(j)
+      ms_sur(k) = ms_sur(k) + st_msloc%sur(j)
+      ms_riv(k) = ms_riv(k) + st_msloc%riv(j)
+      ms_lak(k) = ms_lak(k) + st_msloc%lak(j)
     end do
 
     !$omp parallel
@@ -229,10 +182,6 @@ module calc_output
     do i = 1, ncalc
       st_msloc%sto(i) = DZERO ; st_msloc%con(i) = DZERO
       st_msloc%sea(i) = DZERO ; st_msloc%wel(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
-    do i = 1, ncals
       st_msloc%rec(i) = DZERO ; st_msloc%sur(i) = DZERO
       st_msloc%riv(i) = DZERO ; st_msloc%lak(i) = DZERO
     end do

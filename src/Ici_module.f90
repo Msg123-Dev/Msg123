@@ -10,6 +10,7 @@ module ici_module
   use set_cell, only: get_calc_grid, get_cals_grid, ncalc, ncals
   use make_cell, only: st_geom
   use set_condition, only: st_hydr, st_bcnd
+  use assign_boundary, only: st_forc
   use prep_calculation, only: st_time
   use allocate_output, only: allocate_wtab, wtable
   use calc_output, only: calc_wtable
@@ -131,7 +132,6 @@ module ici_module
     ! -- module
     use constval_module, only: SZERO
     use initial_module, only: st_in_type
-    use assign_boundary, only: st_forc
     use calc_boundary, only: conv_rech2calc
     use set_boundary, only: st_rive
     use ici_api, only: ici_set_time, ici_get_data, ici_get_get_fill_value
@@ -300,22 +300,24 @@ module ici_module
 
   subroutine add_runoff(st_sol)
   !*********************************************************************************************
-  ! add_runoff -- Add river, lake and surface runoff of the time step
+  ! add_runoff -- Add water that does not stay in the ground in the time step
   !*********************************************************************************************
     ! -- module
-    use calc_function, only: func_riveterm, func_laketerm, func_surfterm, add_wet_column
+    use calc_function, only: func_riveterm, func_laketerm, func_surfterm, func_rechterm
+    use calc_function, only: add_wet_column
     ! -- inout
 
     type(sol_set), intent(inout) :: st_sol
     ! -- local
     integer(I4) :: i, s
-    real(DP), allocatable :: rive_flow(:), lake_flow(:), surf_flow(:)
+    real(DP) :: left_rech
+    real(DP), allocatable :: rive_flow(:), lake_flow(:), surf_flow(:), rech_flow(:)
     !-------------------------------------------------------------------------------------------
-    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(st_bcnd%surf_num))
+    allocate(rive_flow(ncalc), lake_flow(ncalc), surf_flow(st_bcnd%surf_num), rech_flow(ncalc))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
-      rive_flow(i) = DZERO ; lake_flow(i) = DZERO
+      rive_flow(i) = DZERO ; lake_flow(i) = DZERO ; rech_flow(i) = DZERO
     end do
     !$omp end do
     !$omp do private(i)
@@ -336,6 +338,8 @@ module ici_module
       ! -- Add flow of the deeper cells to the top cell (wet_column)
         call add_wet_column(surf_flow)
     end if
+    ! -- Function recharge term (rechterm)
+      call func_rechterm(st_sol%head_new, rech_flow)
 
     !$omp parallel
     !$omp do private(i, s)
@@ -357,10 +361,21 @@ module ici_module
       runoff_sum(i) = runoff_sum(i) - surf_flow(i)/st_geom%area_r(i)*st_time%delt
     end do
     !$omp end do
+    ! recharge on the rivers and the lakes, and positive recharge that does not enter the ground
+    !$omp do private(i, s, left_rech)
+    do i = 1, st_bcnd%rech_num
+      s = st_bcnd%rech2cals(i)
+      left_rech = st_forc%read_rech(i)*(st_geom%area_r(s)-st_hydr%rech_area(s))
+      if (st_forc%read_rech(i) > DZERO) then
+        left_rech = left_rech + st_forc%read_rech(i)*st_hydr%rech_area(s) - rech_flow(s)
+      end if
+      runoff_sum(s) = runoff_sum(s) + left_rech/st_geom%area_r(s)*st_time%delt
+    end do
+    !$omp end do
     !$omp end parallel
     runoff_time = runoff_time + st_time%delt
 
-    deallocate(rive_flow, lake_flow, surf_flow)
+    deallocate(rive_flow, lake_flow, surf_flow, rech_flow)
 
   end subroutine add_runoff
 

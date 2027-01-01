@@ -197,8 +197,8 @@ module allocate_output
     integer(I4) :: i
     !-------------------------------------------------------------------------------------------
     allocate(st_msloc%sto(ncalc), st_msloc%con(ncalc), st_msloc%sea(ncalc))
-    allocate(st_msloc%wel(ncalc), st_msloc%rec(ncals), st_msloc%sur(ncals))
-    allocate(st_msloc%riv(ncals), st_msloc%lak(ncals))
+    allocate(st_msloc%wel(ncalc), st_msloc%rec(ncalc), st_msloc%sur(ncalc))
+    allocate(st_msloc%riv(ncalc), st_msloc%lak(ncalc))
     allocate(st_msglo%sto(msout_tnum), st_msglo%con(msout_tnum), st_msglo%sea(msout_tnum))
     allocate(st_msglo%wel(msout_tnum), st_msglo%rec(msout_tnum), st_msglo%sur(msout_tnum))
     allocate(st_msglo%riv(msout_tnum), st_msglo%lak(msout_tnum), st_msglo%tot(msout_tnum))
@@ -207,10 +207,6 @@ module allocate_output
     do i = 1, ncalc
       st_msloc%sto(i) = DZERO ; st_msloc%con(i) = DZERO
       st_msloc%sea(i) = DZERO ; st_msloc%wel(i) = DZERO
-    end do
-    !$omp end do
-    !$omp do private(i)
-    do i = 1, ncals
       st_msloc%rec(i) = DZERO ; st_msloc%sur(i) = DZERO
       st_msloc%riv(i) = DZERO ; st_msloc%lak(i) = DZERO
     end do

@@ -152,7 +152,8 @@ module calc_column
       deallocate(well_next, effect_sta, level_div, well_effect)
     end if
     num = st_bcnd%well_num ; effect_num = 0
-    allocate(well_next(num), effect_sta(num), level_div(num))
+    ! an array of length 0 stays in the table of the GPU after deallocate
+    allocate(well_next(max(num,1)), effect_sta(max(num,1)), level_div(max(num,1)))
     if (num > 0) then
       allocate(cell2col(ncalc))
       !$omp parallel do private(n, i)
@@ -172,7 +173,7 @@ module calc_column
       end do
       deallocate(cell2col)
     end if
-    allocate(well_effect(effect_num))
+    allocate(well_effect(max(effect_num,1)))
     !$omp parallel do private(i)
     do i = 1, effect_num
       well_effect(i) = DZERO

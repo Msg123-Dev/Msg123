@@ -661,6 +661,13 @@ geog_file='model_geog.comp'
 `geog_type` (integer, default not used): `0` reads the geography file. Any other value, or
 leaving the group out, means no geography.
 
+`geog_flow_type` (integer, default 0): how groundwater leaves through ground with relief.
+Added in v1.9.0. See [model.md](model.md#surface-water).
+
+- `0`: from the top cell of each column only
+- `1`: from every cell of the column, each through the ground at its own height. Needs
+  `geog_type = 0` and `surfw_type = 3`
+
 `geog_file` (text): the geography file. No default when `geog_type = 0`. See
 [input_files.md](input_files.md#geography).
 
@@ -714,6 +721,7 @@ written. The optional outputs are:
 
 - `srat`: saturation of each cell
 - `wtab`: water table elevation of each column
+- `wrat`: wet part of the ground in each column (needs `geog_flow_type = 1` in `&set_geog`)
 - `mass`: mass balance of each region (needs `&set_mass`)
 - `velc`: flow in x, y and z (three files)
 - `rivr`: exchange with rivers
@@ -744,7 +752,7 @@ mass_unit='DAY'
 
 `<name>_unit` (text, default empty): the time unit of `<name>_time` for each output. The
 names are `head`, `rest`, `srat`, `wtab`, `mass`, `velc`, `rivr`, `lakr`, `sufr`, `dunr`,
-`horr`, `seal`, `well` and `rech`. The units are those of `calc_unit`, and `MON`.
+`horr`, `seal`, `well`, `rech` and `wrat`. The units are those of `calc_unit`, and `MON`.
 
 ## &set_out_time
 

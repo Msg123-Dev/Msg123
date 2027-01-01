@@ -23,6 +23,7 @@ The other outputs are written only when their name is in `out_list`:
 | `head` | each cell | total head | m |
 | `srat` | each cell | saturation | − |
 | `wtab` | each column | water table elevation | m |
+| `wrat` | each column | wet part of the ground, from 0 to 1 | − |
 | `velc` | each cell | Darcy flux in x, y and z (three files) | m/s |
 | `rivr` | each column | flow from the groundwater to the river | m/s |
 | `lakr` | each column | flow from the groundwater to the lake | m/s |
@@ -46,11 +47,17 @@ Some of these outputs are summed over time:
 the exchange with the ground surface divided by the area of the ground surface: the area of
 the column less the areas of its rivers and lakes. It is the same exchange as in `sufr` and
 `mass`, and it is zero where there is no exchange. Recharge and the exchange with rivers and
-lakes are not in `velc`.
+lakes are not in `velc`. With `geog_flow_type = 1`, the flux at the top face is that of the
+top cell only. The water that leaves the deeper cells through the ground is in `sufr` and
+`mass`, but not in `velc`.
 
 The water table is the elevation where the pressure head is zero. Msg123 looks for it from
 the bottom of each column upward, and interpolates between the tops of two cells. If the
 column is saturated up to the top cell, the water table is the head of the top cell.
+
+`wrat` is the part of the ground in a column that is below the groundwater, at the time of the
+record. It needs `geog_flow_type = 1`, and was added in v1.9.0. See
+[model.md](model.md#surface-water).
 
 `rech` is the given recharge minus the recharge applied to the model. It is zero where all
 the given recharge enters the ground.
@@ -296,6 +303,11 @@ water that enters the groundwater of the region:
 - `SEA`: exchange with the sea
 - `ALL`: the sum of the other eight. It is the mass-balance error of the region, and should
   be small compared with them
+
+Each flow is counted in the region of the cell where it occurs. When the regions divide the
+layers, the flow between a deeper cell and the ground surface, a river or a lake is in the
+region of that cell, not in the region of the top cell of its column. The same holds for
+negative recharge taken from the root cells.
 
 In a steady-state run the values are rates in m³/s.
 

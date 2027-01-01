@@ -729,8 +729,28 @@ in_gzpath='geog.minz', in_grpath='geog.relief', in_gapath='geog.parm'
 - `geor`: relief (m)
 - `geoa`: geography parameter
 
+With `geog_flow_type = 1` in `&set_geog`, the file can have three more inputs (added in
+v1.9.0). Leave out those you do not need:
+
+- `geob_type`, `in_gbpath`: second geography parameter. Without it, 1 everywhere
+- `geop_type`, `in_gppath`: the part of the ground that lies at the minimum elevation, such
+  as a valley floor. Without it, 0 everywhere
+- `geoe_type`, `in_gepath`: mean elevation of the ground (m). Only the ILS build uses it, for
+  the depth of the water given to the land surface model MATSIRO
+
+With `geog_flow_type = 0`, giving one of these three types stops the run.
+
 Each type is `3` or `4`. With geography, `rech_dunn_type` must be `0` and `surfw_type` must
-not be `2`. See [model.md](model.md).
+not be `2`. With `geog_flow_type = 1`, `surfw_type` must be `3`. See
+[model.md](model.md#surface-water).
+
+With `geog_flow_type = 1`, the values are checked in every column whose top cell is
+calculated. The run stops if one of these does not hold:
+
+- `geoz` is given
+- `geor`, `geoa` and `geob` are positive
+- `geop` is from 0 to 1
+- `geoe` is given and is not below `geoz`
 
 ### Mass-balance regions
 

@@ -651,8 +651,7 @@ module write_output
     real(SP) :: cubic
     !-------------------------------------------------------------------------------------------
     !$acc update self(st_msloc%sto, st_msloc%con, st_msloc%sea, st_msloc%wel) if(gpu_run)
-    !$acc update self(st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak)&
-    !$acc   if(gpu_run .and. ncals > 0)
+    !$acc update self(st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak) if(gpu_run)
     cubic = len_scal**3
     !$omp parallel
     !$omp do private(i)
@@ -661,10 +660,6 @@ module write_output
       st_msloc%con(i) = st_msloc%con(i)*cubic
       st_msloc%sea(i) = st_msloc%sea(i)*cubic
       st_msloc%wel(i) = st_msloc%wel(i)*cubic
-    end do
-    !$omp end do
-    !$omp do private(i)
-    do i = 1, ncals
       st_msloc%rec(i) = st_msloc%rec(i)*cubic
       st_msloc%sur(i) = st_msloc%sur(i)*cubic
       st_msloc%riv(i) = st_msloc%riv(i)*cubic
@@ -676,8 +671,7 @@ module write_output
     ! -- Calculate output massbalance (out_mass)
       call calc_out_mass()
     !$acc update device(st_msloc%sto, st_msloc%con, st_msloc%sea, st_msloc%wel) if(gpu_run)
-    !$acc update device(st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak)&
-    !$acc   if(gpu_run .and. ncals > 0)
+    !$acc update device(st_msloc%rec, st_msloc%sur, st_msloc%riv, st_msloc%lak) if(gpu_run)
 
 #ifdef MPI_MSG
     ! -- Reduce output massbalance for MPI (mpi_mass)

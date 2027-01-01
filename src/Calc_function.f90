@@ -366,10 +366,6 @@ module calc_function
       ! -- Function surface term (surfterm)
         call func_surfterm(st_sol%head_new, st_sol%surf_old, st_sol%rel_perm, surm,&
                            st_sol%surf_rati)
-      if (st_schm%geog_flow_type == 1) then
-        ! -- Add flow of the deeper cells to the top cell (wet_column)
-          call add_wet_column(surm)
-      end if
     end if
 
     ! -- Function river term (riveterm)
@@ -389,22 +385,9 @@ module calc_function
         stom(i) = stom(i)*st_time%delt ; conm(i) = conm(i)*st_time%delt
         seam(i) = seam(i)*st_time%delt ; welm(i) = welm(i)*st_time%delt
         rivm(i) = rivm(i)*st_time%delt ; lakm(i) = lakm(i)*st_time%delt
-      end do
-      !$omp end do
-      !$omp do private(i)
-      !$acc parallel loop gang vector if(gpu_now) default(present)
-      do i = 1, ncals
         recm(i) = recm(i)*st_time%delt ; surm(i) = surm(i)*st_time%delt
       end do
       !$omp end do
-      if (st_schm%rech_root_type /= 0) then
-        !$omp do private(i)
-        !$acc parallel loop gang vector if(gpu_now .and. ncalc > ncals) default(present)
-        do i = ncals+1, ncalc
-          recm(i) = recm(i)*st_time%delt
-        end do
-        !$omp end do
-      end if
       !$omp end parallel
     end if
 

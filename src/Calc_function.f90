@@ -1,7 +1,7 @@
 module calc_function
   ! -- modules
   use kind_module, only: I4, DP
-  use constval_module, only: BLOCKLEN, DZERO, DONE
+  use constval_module, only: BLOCKLEN, SZERO, DZERO, DONE
   use types_module, only: matrix_set, sol_set
   use utility_module, only: sum_block, add_sum_block, gpu_now, gpu_run
   use initial_module, only: st_sim, st_schm
@@ -22,7 +22,7 @@ module calc_function
   public :: set_surfw_head, func_rechterm, func_wellterm, func_surfterm, func_riveterm
   public :: func_laketerm, func_sealterm, calc_rech_fact, calc_rech_rej, calc_hort_fcap
   public :: calc_rech_geog, calc_well_head, calc_well_lack, calc_well_cond
-  public :: add_wet_column, calc_wet_cell, calc_wet_head, calc_column_wrat
+  public :: add_wet_column, calc_wet_ground, calc_wet_head, calc_column_wrat
   ! -- local
   real(DP), allocatable :: stof(:), conf(:), welf(:), seaf(:)
   real(DP), allocatable :: funcvs(:)
@@ -75,7 +75,7 @@ module calc_function
     ! -- inout
 
     ! -- local
-    integer(I4) :: i, k, c, nijk, i_num, j_num, up_cell
+    integer(I4) :: i, k, c, n, nijk, i_num, j_num, up_cell
     real(DP) :: up_level, bott_level, bott_rati
     !-------------------------------------------------------------------------------------------
     ! -- Check the column partition (col_part)
@@ -83,11 +83,18 @@ module calc_function
 
     allocate(st_geom%cell_next(ncalc))
     allocate(st_hydr%wet_bott_rati(ncalc), st_hydr%wet_cell_head(ncalc))
+    allocate(st_hydr%bott_loss(ncalc))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
       st_geom%cell_next(i) = 0
       st_hydr%wet_bott_rati(i) = DZERO ; st_hydr%wet_cell_head(i) = DZERO
+      st_hydr%bott_loss(i) = DZERO ; n = st_geom%cell_down(i)
+      ! head lost down to the cell bottom by the water that the cell below lets through
+      if (n > 0 .and. st_hydr%read_hydz(i) > SZERO) then
+        st_hydr%bott_loss(i) = (st_geom%cell_cent(i)-st_geom%cell_bot(i))*&
+                               real(st_hydr%read_hydz(n), DP)/real(st_hydr%read_hydz(i), DP)
+      end if
     end do
     !$omp end do
 
@@ -1044,7 +1051,7 @@ module calc_function
     real(DP), intent(inout) :: wetfunc(:), wetr(:), weth(:)
     ! -- local
     integer(I4) :: i, c, up_cell
-    real(DP) :: cond
+    real(DP) :: cond, wet_rati, wet_head, next_rati, next_head
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
@@ -1054,14 +1061,17 @@ module calc_function
     end do
     !$omp end do
 
-    !$omp do private(i, c, up_cell, cond)
+    !$omp do private(i, c, up_cell, cond, wet_rati, wet_head, next_rati, next_head)
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)&
-    !$acc   private(c, up_cell, cond)
+    !$acc   private(c, up_cell, cond, wet_rati, wet_head, next_rati, next_head)
     do i = 1, ncals
       c = i ; up_cell = 0 ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+      next_rati = DZERO ; next_head = DZERO
       do while (c > 0)
-        ! -- Calculate wet ground of a cell (wet_cell)
-          call calc_wet_cell(i, c, up_cell, infwet(c), wetr(c), weth(c))
+        wetr(c) = next_rati ; weth(c) = next_head
+        ! -- Calculate wet ground beside a cell (wet_ground)
+          call calc_wet_ground(i, c, up_cell, infwet, wet_rati, wet_head, next_rati, next_head)
+        wetr(c) = wetr(c) + wet_rati ; weth(c) = weth(c) + wet_head
         wetfunc(c) = -cond*wetperm(c)*weth(c) ; up_cell = c ; c = st_geom%cell_next(c)
       end do
     end do
@@ -1091,6 +1101,40 @@ module calc_function
     !$omp end parallel do
 
   end subroutine add_wet_column
+
+  subroutine calc_wet_ground(snum, cnum, unum, head, wrat, whead, nrat, nhead)
+  !*********************************************************************************************
+  ! calc_wet_ground -- Calculate wet ground beside a cell drained by the cell and the cell below
+  !*********************************************************************************************
+    ! -- modules
+    !$acc routine seq
+    ! -- inout
+    integer(I4), intent(in) :: snum, cnum, unum
+    real(DP), intent(in) :: head(:)
+    real(DP), intent(out) :: wrat, whead, nrat, nhead
+    ! -- local
+    integer(I4) :: next_cell
+    real(DP) :: cell_head, perch_level
+    !-------------------------------------------------------------------------------------------
+    wrat = DZERO ; whead = DZERO ; nrat = DZERO ; nhead = DZERO
+    next_cell = st_geom%cell_down(cnum) ; cell_head = head(cnum)
+    if (unum == 0 .or. next_cell == 0) then
+      ! -- Calculate wet part of the ground between the faces (wet_cell)
+        call calc_wet_cell(snum, cnum, unum, cell_head, wrat, whead)
+    else
+      ! the groundwater comes up from the cell below
+      perch_level = cell_head - st_hydr%bott_loss(cnum) ; cell_head = head(next_cell)
+      ! -- Calculate wet part of the ground between the faces (wet_cell)
+        call calc_wet_cell(snum, cnum, unum, cell_head, nrat, nhead)
+      if (perch_level > cell_head) then
+        ! water held in the cell by a less permeable cell below
+        ! -- Calculate wet part of the ground between the faces (wet_cell)
+          call calc_wet_cell(snum, cnum, unum, perch_level, wrat, whead)
+        whead = whead - nhead
+      end if
+    end if
+
+  end subroutine calc_wet_ground
 
   subroutine calc_wet_cell(snum, cnum, unum, head, wrat, whead)
   !*********************************************************************************************
@@ -1214,8 +1258,8 @@ module calc_function
     real(DP), intent(in) :: rise
     real(DP), intent(out) :: wrat, dwrat, dwrat_next
     ! -- local
-    integer(I4) :: c, up_cell
-    real(DP) :: bott_level, bott_rati, up_level, up_rati, rati, drati
+    integer(I4) :: c, n, up_cell
+    real(DP) :: bott_level, bott_rati, up_level, up_rati, rati, drati, wet_level, next_level
     !-------------------------------------------------------------------------------------------
     wrat = DZERO ; dwrat = DZERO ; dwrat_next = DZERO
     c = snum ; up_cell = 0 ; up_level = DZERO ; up_rati = DZERO
@@ -1226,19 +1270,23 @@ module calc_function
       end if
       ! -- Calculate smooth start of the wet part (wet_start)
         call calc_wet_start(bott_level-st_hydr%surf_bott(snum), rise, bott_rati)
-      if (head(c) > bott_level) then
-        if (up_cell > 0 .and. head(c) >= up_level) then
+      wet_level = head(c) ; next_level = bott_level ; n = st_geom%cell_down(c)
+      if (up_cell > 0 .and. n > 0) then
+        next_level = head(n) ; wet_level = max(head(c)-st_hydr%bott_loss(c), next_level)
+      end if
+      if (wet_level > bott_level) then
+        if (up_cell > 0 .and. wet_level >= up_level) then
           rati = up_rati ; drati = DZERO
         else
           ! -- Calculate wet part of the ground (wet_rati)
-            call calc_wet_rati(snum, head(c), rati, drati)
+            call calc_wet_rati(snum, wet_level, rati, drati)
           ! -- Calculate smooth start of the wet part (wet_start)
-            call calc_wet_start(head(c)-st_hydr%surf_bott(snum), rise, rati, drati)
+            call calc_wet_start(wet_level-st_hydr%surf_bott(snum), rise, rati, drati)
         end if
         wrat = wrat + rati - bott_rati
         if (up_cell == 0) then
           dwrat = drati
-        else if (up_cell == snum) then
+        else if (up_cell == snum .and. wet_level > next_level) then
           dwrat_next = drati
         end if
       end if

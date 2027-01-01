@@ -192,7 +192,7 @@ module make_linearsystem
 
     if (st_schm%geog_flow_type == 1) then
       ! -- Set wet ground boundary dmat (wetbound)
-        call set_wetbound(st_coef%dkr_dpsi, st_sol, st_coef%surd)
+        call set_wetbound(offind, offrow, st_coef%dkr_dpsi, st_sol, lumat, st_coef%surd)
     else
       ! -- Set surface boundary dmat (surfbound)
         call set_surfbound(st_coef%dkr_dpsi, st_sol, st_coef%surd, st_coef%over_sur,&
@@ -551,37 +551,51 @@ module make_linearsystem
 
   end subroutine set_surfbound
 
-  subroutine set_wetbound(dkr, st_sol, dmat)
+  subroutine set_wetbound(conn_ind, conn_cell, dkr, st_sol, lumat_wet, dmat_wet)
   !*********************************************************************************************
   ! set_wetbound -- Set wet ground boundary to dmat
   !*********************************************************************************************
     ! -- modules
-    use calc_function, only: delh_s
+    use calc_function, only: delh_s, calc_wet_ground
     ! -- inout
+    integer(I4), intent(in) :: conn_ind(0:), conn_cell(:)
     real(DP), intent(in) :: dkr(:)
     type(sol_set), intent(in) :: st_sol
-    real(DP), intent(out) :: dmat(:)
+    real(DP), intent(inout) :: lumat_wet(:)
+    real(DP), intent(out) :: dmat_wet(:)
     ! -- local
-    integer(I4) :: i, c
-    real(DP) :: cond, dkr_val
+    integer(I4) :: i, j, c, n, up_cell
+    real(DP) :: cond, dkr_val, wet_rati, wet_head, next_rati, next_head
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
     do i = 1, ncalc
-      dmat(i) = DZERO
+      dmat_wet(i) = DZERO
     end do
     !$omp end do
 
-    !$omp do private(i, c, cond, dkr_val)
+    !$omp do private(i, j, c, n, up_cell, cond, dkr_val, wet_rati, wet_head)&
+    !$omp&   private(next_rati, next_head)
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)&
-    !$acc   private(c, cond, dkr_val)
+    !$acc   private(j, c, n, up_cell, cond, dkr_val, wet_rati, wet_head, next_rati, next_head)
     do i = 1, ncals
-      c = i ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
+      c = i ; up_cell = 0 ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
       do while (c > 0)
-        dkr_val = merge(dkr(c), DZERO, st_time%form_switch == 1)
-        dmat(c) = -cond*(st_sol%rel_perm(c)*st_sol%surf_rati(c)+dkr_val*delh_s(c))
-        c = st_geom%cell_next(c)
+        n = st_geom%cell_next(c) ; dkr_val = merge(dkr(c), DZERO, st_time%form_switch == 1)
+        dmat_wet(c) = -cond*(st_sol%rel_perm(c)*st_sol%surf_rati(c)+dkr_val*delh_s(c))
+        if (st_time%form_switch == 1) then
+          call calc_wet_ground(i, c, up_cell, st_sol%head_new, wet_rati, wet_head, next_rati,&
+                               next_head)
+          if (wet_rati > DZERO .and. next_rati > DZERO) then
+            do j = conn_ind(c-1)+1, conn_ind(c)
+              if (conn_cell(j) == n) then
+                lumat_wet(j) = lumat_wet(j) + cond*st_sol%rel_perm(c)*next_rati
+              end if
+            end do
+          end if
+        end if
+        up_cell = c ; c = n
       end do
     end do
     !$omp end do

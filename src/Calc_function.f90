@@ -616,14 +616,12 @@ module calc_function
     real(DP), intent(out), optional :: gval, sval, dqval, dqnext
     ! -- local
     real(DP) :: rech_val, dunn_fact, ddunn_fact, fcap, dfcap, smin_val, dsmin, dsmin_next
-    real(DP) :: drech_val, drech_next, geog_fact, dgeog_fact, dgeog_next, rech_rati
+    real(DP) :: geog_fact, dgeog_fact, dgeog_next
     !-------------------------------------------------------------------------------------------
     rech_val = st_forc%calc_rech(rnum) ; dunn_fact = DONE ; ddunn_fact = DZERO
-    drech_val = DZERO ; drech_next = DZERO
+    geog_fact = DONE ; dgeog_fact = DZERO ; dgeog_next = DZERO
     if (st_schm%rech_geog_type == 2) then
       call calc_rech_geog(snum, head_val, geog_fact, dgeog_fact, dgeog_next)
-      drech_val = rech_val*dgeog_fact ; drech_next = rech_val*dgeog_next
-      rech_val = rech_val*geog_fact
     end if
     if (st_schm%rech_dunn_type == 1) then
       dunn_fact = st_forc%dunn_rati(rnum)
@@ -633,19 +631,21 @@ module calc_function
       ddunn_fact = -ddunn_fact
     end if
 
-    smin_val = rech_val ; dsmin = drech_val ; dsmin_next = drech_next
-    if (rech_val <= DZERO) then
-      dsmin = DZERO ; dsmin_next = DZERO
-    else if (st_schm%rech_hort_type /= 0) then
+    smin_val = rech_val ; dsmin = DZERO
+    if (rech_val > DZERO .and. st_schm%rech_hort_type /= 0) then
       if (st_schm%rech_hort_type == 1) then
         fcap = st_forc%hort_fcap(rnum) ; dfcap = DZERO
       else
         call calc_hort_fcap(snum, head_val(snum), fcap, dfcap)
       end if
+      if (st_schm%rech_geog_type == 1) then
+        fcap = fcap*st_forc%geog_rati(rnum) ; dfcap = dfcap*st_forc%geog_rati(rnum)
+      end if
       call calc_rech_smin(rech_val, fcap, smin_val, dsmin)
-      rech_rati = (smin_val-fcap*dsmin)/rech_val ; dsmin_next = rech_rati*drech_next
-      dsmin = dsmin*dfcap + rech_rati*drech_val
+      dsmin = dsmin*dfcap
     end if
+    dsmin = geog_fact*dsmin + smin_val*dgeog_fact ; dsmin_next = smin_val*dgeog_next
+    smin_val = smin_val*geog_fact
 
     qval = dunn_fact*smin_val
     if (present(gval)) then

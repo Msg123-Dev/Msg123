@@ -138,7 +138,7 @@ module make_linearsystem
     logical :: rech_flag
     !-------------------------------------------------------------------------------------------
     rech_flag = st_schm%rech_dreg_type == 1 .or. st_schm%rech_hort_type == 2 .or.&
-                st_schm%rech_dunn_type == 2 .or. st_schm%rech_geog_type == 2
+                st_schm%rech_dunn_type == 2 .or. st_schm%rech_geog_type /= 0
     !$acc update device(st_time%form_switch) if(gpu_now)
     !$omp parallel do private(i)
     !$acc parallel loop gang vector if(gpu_now) default(present)
@@ -801,7 +801,7 @@ module make_linearsystem
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
     rej_flag = st_schm%rech_hort_type == 2 .or. st_schm%rech_dunn_type == 2 .or.&
-               st_schm%rech_geog_type == 2
+               st_schm%rech_geog_type /= 0
     !$omp parallel do private(i, s, c, k, j, up_cell, rech_fact, drech_fact, rech_val)&
     !$omp&            private(sum_rfra, dist_rech, rest_rech, up_dist, up_drech, drech_next)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&

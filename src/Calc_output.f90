@@ -461,7 +461,7 @@ module calc_output
       else if (st_hydr%rech_area(s) > DZERO) then
         if (geog_num /= 0) then
           geog_fact = DONE
-          if (st_schm%rech_geog_type == 2 .and. st_forc%calc_rech(i) > DZERO) then
+          if (st_schm%rech_geog_type /= 0 .and. st_forc%calc_rech(i) > DZERO) then
             call calc_rech_geog(s, st_sol%head_new, geog_fact)
           end if
           dunns(i) = st_forc%read_rech(i) - st_forc%calc_rech(i)*geog_fact/st_hydr%rech_area(s)
@@ -520,7 +520,7 @@ module calc_output
           st_hydr%rech_area(s) > DZERO) then
         call calc_rech_rej(i, s, st_sol%head_new, rech_val, gval=dunn_fact, sval=smin_val)
         geog_fact = DONE
-        if (st_schm%rech_geog_type == 2) then
+        if (st_schm%rech_geog_type /= 0) then
           call calc_rech_geog(s, st_sol%head_new, geog_fact)
         end if
         horts(i) = dunn_fact*(st_forc%calc_rech(i)*geog_fact-smin_val)/st_hydr%rech_area(s)

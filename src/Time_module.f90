@@ -93,7 +93,7 @@ module time_module
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
     !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
-    !$acc   st_hydr%wcell_bott, st_forc%geog_rati) if(gpu_run)
+    !$acc   st_hydr%wcell_bott) if(gpu_run)
     ! -- Calculate next time step (nextst)
       call calc_nextst(st_sol)
 
@@ -150,10 +150,6 @@ module time_module
           st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)
         end do
         !$omp end parallel do
-        if (st_schm%rech_geog_type == 1) then
-          ! -- Change the recharge volume
-            call change_recharge(st_sol)
-        end if
         if (st_schm%rech_hort_type == 1 .or. st_schm%rech_dunn_type == 1) then
           ! -- Set recharge rejection at the step start (rech_step)
             call set_rech_step(st_sol)
@@ -168,7 +164,7 @@ module time_module
     !$acc   st_bcnd%well_index, st_bcnd%well_conn, st_bcnd%rive2calc, st_bcnd%lake2calc,&
     !$acc   st_hydr%abyd_well, st_hydr%well_rati, st_hydr%deri_well, st_hydr%read_rfra,&
     !$acc   st_hydr%abyd_surf, st_hydr%rech_area, st_hydr%open_top, st_hydr%open_bott,&
-    !$acc   st_hydr%wcell_bott, st_forc%geog_rati) if(gpu_run)
+    !$acc   st_hydr%wcell_bott) if(gpu_run)
     !$acc update device(st_time, st_bcnd%rech_num, st_bcnd%well_num, st_bcnd%rive_num,&
     !$acc   st_bcnd%lake_num, st_bcnd%seal_num) if(gpu_run)
 
@@ -1748,39 +1744,6 @@ module time_module
       call calc_vheadin(st_sol)
 
   end subroutine set_vwell_head
-
-  subroutine change_recharge(st_sol)
-  !*********************************************************************************************
-  ! change_recharge -- Change the recharge volume
-  !*********************************************************************************************
-    ! -- modules
-    use calc_function, only: calc_rech_geog
-    ! -- inout
-
-    type(sol_set), intent(in) :: st_sol
-    ! -- local
-    integer(I4) :: i, s
-    !-------------------------------------------------------------------------------------------
-    if (allocated(st_forc%geog_rati)) then
-      if (size(st_forc%geog_rati) /= st_bcnd%rech_num) then
-        deallocate(st_forc%geog_rati)
-      end if
-    end if
-    if (.not. allocated(st_forc%geog_rati)) then
-      allocate(st_forc%geog_rati(st_bcnd%rech_num))
-    end if
-
-    !$omp parallel do private(i, s)
-    do i = 1, st_bcnd%rech_num
-      s = st_bcnd%rech2cals(i) ; st_forc%geog_rati(i) = DONE
-      if (st_forc%read_rech(i) >= SZERO) then
-        call calc_rech_geog(s, st_sol%head_new, st_forc%geog_rati(i))
-      end if
-      st_forc%calc_rech(i) = st_forc%read_rech(i)*st_hydr%rech_area(s)*st_forc%geog_rati(i)
-    end do
-    !$omp end parallel do
-
-  end subroutine change_recharge
 
   subroutine set_rech_step(st_sol)
   !*********************************************************************************************

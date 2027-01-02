@@ -539,7 +539,7 @@ module calc_function
     logical :: rej_flag
     !-------------------------------------------------------------------------------------------
     rej_flag = st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0 .or.&
-               st_schm%rech_geog_type == 2
+               st_schm%rech_geog_type /= 0
     !$omp parallel do private(i, s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
     !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
     !$acc   private(s, c, k, rech_fact, sum_rfra, dist_rech, rest_rech)
@@ -620,7 +620,7 @@ module calc_function
     !-------------------------------------------------------------------------------------------
     rech_val = st_forc%calc_rech(rnum) ; dunn_fact = DONE ; ddunn_fact = DZERO
     geog_fact = DONE ; dgeog_fact = DZERO ; dgeog_next = DZERO
-    if (st_schm%rech_geog_type == 2) then
+    if (st_schm%rech_geog_type /= 0) then
       call calc_rech_geog(snum, head_val, geog_fact, dgeog_fact, dgeog_next)
     end if
     if (st_schm%rech_dunn_type == 1) then
@@ -637,9 +637,6 @@ module calc_function
         fcap = st_forc%hort_fcap(rnum) ; dfcap = DZERO
       else
         call calc_hort_fcap(snum, head_val(snum), fcap, dfcap)
-      end if
-      if (st_schm%rech_geog_type == 1) then
-        fcap = fcap*st_forc%geog_rati(rnum) ; dfcap = dfcap*st_forc%geog_rati(rnum)
       end if
       call calc_rech_smin(rech_val, fcap, smin_val, dsmin)
       dsmin = dsmin*dfcap

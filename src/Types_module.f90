@@ -276,7 +276,7 @@ module types_module
 
   type :: forc_set
     real(DP), allocatable :: read_head(:), abyd_rive(:), abyd_lake(:)
-    real(DP), allocatable :: calc_rech(:), dunn_rati(:), hort_fcap(:), geog_rati(:)
+    real(DP), allocatable :: calc_rech(:), dunn_rati(:), hort_fcap(:)
     real(DP), allocatable :: rive_head(:), rive_bott(:), rive_area(:)
     real(DP), allocatable :: rive_hydk(:), rive_bedt(:)
     real(DP), allocatable :: lake_head(:), lake_bott(:), lake_area(:)

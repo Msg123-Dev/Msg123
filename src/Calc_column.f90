@@ -602,7 +602,7 @@ module calc_column
     !-------------------------------------------------------------------------------------------
     rech = st_forc%calc_rech(rech_num)
     if (rech > DZERO .and. (st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0 .or.&
-                            st_schm%rech_geog_type == 2)) then
+                            st_schm%rech_geog_type /= 0)) then
       call calc_rech_rej(rech_num, surf_num, head, flow, dqval=dflow, dqnext=dflow_next)
       func(surf_num) = func(surf_num) + flow ; col_dia(top_pos) = col_dia(top_pos) + dflow
       col_upp(top_pos) = col_upp(top_pos) + dflow_next

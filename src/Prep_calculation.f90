@@ -229,8 +229,7 @@ module prep_calculation
     end if
 
     if (geog_num /= 0) then
-      st_schm%rech_geog_type = merge(2, 1, st_sim%sim_type == -1 .or.&
-                                     st_schm%geog_flow_type == 1)
+      st_schm%rech_geog_type = 1
       !$omp parallel do private(i)
       do i = 1, ncals
         st_hydr%surf_top(i) = st_hydr%surf_bott(i) + st_hydr%surf_reli(i)

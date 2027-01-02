@@ -384,20 +384,14 @@ module assign_calc
     allocate(geo_fnum(6), geo_ftype(6))
     allocate(geo_cflag(ncals), st_hydr%surf_parm(ncals))
     allocate(geo_val(ncals))
+    allocate(st_hydr%surf_parb(ncals), st_hydr%surf_drain(ncals))
     !$omp parallel do private(i)
     do i = 1, ncals
       geo_cflag(i) = 0
       st_hydr%surf_parm(i) = DZERO
+      st_hydr%surf_parb(i) = DONE ; st_hydr%surf_drain(i) = DZERO
     end do
     !$omp end parallel do
-    if (st_schm%geog_flow_type == 1) then
-      allocate(st_hydr%surf_parb(ncals), st_hydr%surf_drain(ncals))
-      !$omp parallel do private(i)
-      do i = 1, ncals
-        st_hydr%surf_parb(i) = DONE ; st_hydr%surf_drain(i) = DZERO
-      end do
-      !$omp end parallel do
-    end if
 
     geo_fnum(1) = st_geog_fnum%geoz ; geo_fnum(2) = st_geog_fnum%geor
     geo_fnum(3) = st_geog_fnum%geoa ; geo_fnum(4) = st_geog_fnum%geob

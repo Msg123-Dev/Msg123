@@ -411,7 +411,7 @@ module calc_column
     ! -- local
     integer(I4) :: i, j, k, m, w, ind, cell_sta, cell_end
     real(DP) :: vol_dt, stor, dstor, head_dif, kr_adj, dkr_adj, relat, cond, flow, dflow
-    real(DP) :: wet_rati, wet_head, next_rati, next_head
+    real(DP) :: wet_rati, wet_head, next_rati, next_head, dhead_next, perm, dperm
     !-------------------------------------------------------------------------------------------
     cell_sta = col_sta(cnum) ; cell_end = col_sta(cnum+1) - 1
     do k = cell_sta, cell_end
@@ -460,18 +460,24 @@ module calc_column
         next_rati = DZERO ; next_head = DZERO
         do k = cell_sta, cell_end
           j = col_cell(k) ; flow = next_head ; dflow = next_rati
-          call calc_wet_ground(i, j, m, head_val, wet_rati, wet_head, next_rati, next_head)
+          call calc_wet_ground(i, j, m, head_val, wet_rati, wet_head, next_rati, next_head,&
+                               dhead_next)
           flow = flow + wet_head ; dflow = dflow + wet_rati ; m = j
-          func_val(j) = func_val(j) - cond*col_kr(k)*flow
-          col_dia(k) = col_dia(k) - cond*(col_kr(k)*dflow+col_dkr(k)*flow)
-          if (wet_rati > DZERO .and. next_rati > DZERO) then
-            col_upp(k) = col_upp(k) + cond*col_kr(k)*next_rati
+          perm = col_kr(k) ; dperm = col_dkr(k)
+          if (k == cell_sta .and. st_geom%cell_down(j) > 0) then
+            perm = DONE ; dperm = DZERO
+          end if
+          func_val(j) = func_val(j) - cond*perm*flow
+          col_dia(k) = col_dia(k) - cond*(perm*dflow+dperm*flow)
+          if (k < cell_end) then
+            col_upp(k) = col_upp(k) - cond*perm*dhead_next
           end if
         end do
       else
-        call calc_surf_flow(i, head_val(i), col_kr(cell_sta), col_dkr(cell_sta), surf_level(i),&
-                            flow, dflow)
+        call calc_surf_flow(i, head_val, col_kr(cell_sta), col_dkr(cell_sta), surf_level(i),&
+                            flow, dflow, next_rati)
         func_val(i) = func_val(i) + flow ; col_dia(cell_sta) = col_dia(cell_sta) + dflow
+        col_upp(cell_sta) = col_upp(cell_sta) + next_rati
       end if
       if (rech_ind(i) > 0) then
         call add_rech_flow(rech_ind(i), i, cell_sta, head_val, func_val)
@@ -526,35 +532,43 @@ module calc_column
 
   end subroutine calc_column_func
 
-  subroutine calc_surf_flow(snum, head, kr, dkr, surfh, qval, dqval)
+  subroutine calc_surf_flow(cnum, cell_head, kr, dkr, surfh, qval, dqval, dqnext)
   !*********************************************************************************************
   ! calc_surf_flow -- Calculate flow between surface water and a surface cell with its slope
   !*********************************************************************************************
     ! -- modules
-
+    use calc_function, only: calc_topcell_wrat
     !$acc routine seq
     ! -- inout
-    integer(I4), intent(in) :: snum
-    real(DP), intent(in) :: head, kr, dkr, surfh
-    real(DP), intent(out) :: qval, dqval
+    integer(I4), intent(in) :: cnum
+    real(DP), intent(in) :: cell_head(:)
+    real(DP), intent(in) :: kr, dkr, surfh
+    real(DP), intent(out) :: qval, dqval, dqnext
     ! -- local
-    real(DP) :: cond, bott, head_dif, rati, drati
+    real(DP) :: cond, bott, top_head, head_dif, rati, drati, drati_next
     !-------------------------------------------------------------------------------------------
-    cond = st_hydr%hydf_surf(snum)*st_hydr%abyd_surf(snum) ; bott = st_hydr%surf_bott(snum)
-    qval = DZERO ; dqval = DZERO ; rati = DONE ; drati = DZERO
-    if (head >= bott) then
-      head_dif = max(surfh, bott) - head
-      if (head < st_hydr%surf_top(snum) .and. st_hydr%surf_reli(snum) /= DZERO) then
-        rati = min((head-bott)/st_hydr%surf_reli(snum), DONE)**st_hydr%surf_parm(snum)
-        if (head > bott) then
-          drati = st_hydr%surf_parm(snum)*rati/(head-bott)
+    cond = st_hydr%hydf_surf(cnum)*st_hydr%abyd_surf(cnum) ; bott = st_hydr%surf_bott(cnum)
+    qval = DZERO ; dqval = DZERO ; dqnext = DZERO ; rati = DONE ; drati = DZERO
+    top_head = cell_head(cnum)
+    if (top_head >= bott) then
+      head_dif = max(surfh, bott) - top_head
+      if (head_dif < DZERO .and. st_hydr%surf_reli(cnum) /= DZERO .and.&
+          st_geom%cell_down(cnum) > 0) then
+        ! -- Calculate wet part of the ground beside the top cell (topcell_wrat)
+          call calc_topcell_wrat(cnum, cell_head, st_schm%rech_geog_hwid, rati, drati,&
+                                 drati_next)
+        dqnext = cond*head_dif*kr*drati_next
+      else if (top_head < st_hydr%surf_top(cnum) .and. st_hydr%surf_reli(cnum) /= DZERO) then
+        rati = min((top_head-bott)/st_hydr%surf_reli(cnum), DONE)**st_hydr%surf_parm(cnum)
+        if (top_head > bott) then
+          drati = st_hydr%surf_parm(cnum)*rati/(top_head-bott)
         end if
       end if
       qval = cond*head_dif*kr*rati ; dqval = cond*(head_dif*(dkr*rati+kr*drati)-kr*rati)
     else if (surfh > bott) then
       head_dif = surfh - bott
-      if (st_hydr%surf_reli(snum) /= DZERO) then
-        rati = min(head_dif/st_hydr%surf_reli(snum), DONE)**st_hydr%surf_parm(snum)
+      if (st_hydr%surf_reli(cnum) /= DZERO) then
+        rati = min(head_dif/st_hydr%surf_reli(cnum), DONE)**st_hydr%surf_parm(cnum)
       end if
       qval = cond*head_dif*kr*rati ; dqval = cond*head_dif*dkr*rati
     end if
@@ -602,7 +616,7 @@ module calc_column
     !-------------------------------------------------------------------------------------------
     rech = st_forc%calc_rech(rech_num)
     if (rech > DZERO .and. (st_schm%rech_hort_type /= 0 .or. st_schm%rech_dunn_type /= 0 .or.&
-                            st_schm%rech_geog_type == 2)) then
+                            st_schm%rech_geog_type /= 0)) then
       call calc_rech_rej(rech_num, surf_num, head, flow, dqval=dflow, dqnext=dflow_next)
       func(surf_num) = func(surf_num) + flow ; col_dia(top_pos) = col_dia(top_pos) + dflow
       col_upp(top_pos) = col_upp(top_pos) + dflow_next

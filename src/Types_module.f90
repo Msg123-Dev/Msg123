@@ -71,7 +71,7 @@ module types_module
     real(DP), allocatable :: cell_top(:)
     real(DP), allocatable :: cell_cent(:)
     real(DP), allocatable :: cell_bot(:)
-    integer(I4), allocatable :: cell_down(:), cell_next(:)
+    integer(I4), allocatable :: cell_down(:), cell_next(:), cell_prev(:)
     real(DP), allocatable :: dis2face(:,:), face_area(:,:), area_r(:)
     real(DP), allocatable :: cell_lenx(:), cell_leny(:)
   end type geom_set
@@ -250,7 +250,7 @@ module types_module
     real(DP), allocatable :: read_init(:)
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
     real(DP), allocatable :: surf_parb(:), surf_drain(:), wet_bott_rati(:), wet_cell_head(:)
-    real(DP), allocatable :: surf_mean(:), bott_loss(:)
+    real(DP), allocatable :: surf_mean(:), bott_loss(:), loss_rati(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
     real(DP), allocatable :: well_rati(:), deri_well(:)
     real(DP), allocatable :: open_top(:), open_bott(:), wcell_bott(:)
@@ -276,7 +276,7 @@ module types_module
 
   type :: forc_set
     real(DP), allocatable :: read_head(:), abyd_rive(:), abyd_lake(:)
-    real(DP), allocatable :: calc_rech(:), dunn_rati(:), hort_fcap(:), geog_rati(:)
+    real(DP), allocatable :: calc_rech(:), dunn_rati(:), hort_fcap(:)
     real(DP), allocatable :: rive_head(:), rive_bott(:), rive_area(:)
     real(DP), allocatable :: rive_hydk(:), rive_bedt(:)
     real(DP), allocatable :: lake_head(:), lake_bott(:), lake_area(:)
@@ -345,7 +345,7 @@ module types_module
     real(DP), allocatable :: rel_lak(:), tran_lak(:), dkr_lak(:)
     real(DP), allocatable :: over_sur(:), deri_s(:), deri_ks_sur(:), delh_s(:), tran_sur(:)
     real(DP), allocatable :: deri_sea(:), deri_ks_sea(:), delh_sea(:)
-    real(DP), allocatable :: rel_sea(:), tran_sea(:)
+    real(DP), allocatable :: rel_sea(:), tran_sea(:), deri_wrat(:)
   end type coef_set
 
   type :: matrix_int

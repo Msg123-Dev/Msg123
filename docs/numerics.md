@@ -85,24 +85,28 @@ An outer iteration is either a Picard iteration or a Newton iteration.
   taken from the heads of the last iteration. The matrix is symmetric
 - Newton: the matrix also has the derivatives of the relative permeability with respect to
   head. It is the Jacobian of the equations, computed analytically. The matrix is not
-  symmetric. Where the ground has relief inside a cell and the head is within the relief
-  ($z_b < h < z_t$), the matrix also has the derivative of the fraction $r$ of the surface
-  exchange, but only while water flows out to the surface (`geog_flow_type = 0`); see
-  [model.md](model.md#surface-water)
+  symmetric
 
 In both, the change of storage over the step enters with its derivative with respect to
 head.
 
-With `geog_flow_type = 1`, two more terms depend on the heads of several cells of a column;
-see [model.md](model.md#surface-water):
+With geography, the wet part of the ground depends on the heads of several cells of a column;
+see [model.md](model.md#surface-water). Its derivatives enter like this:
 
-- The flow out through the ground enters with its derivative with respect to the head of the
-  cell that loses the water, in both. Where water stands above a less permeable cell
-  ($h' > h_n$), Newton also has the derivative with respect to the head of the cell below
-- The part of the recharge that enters, $1 - r_w$, has its derivative with respect to the head
-  of the top cell, in both, and at most of the cell directly below it, in Newton. The heads
-  further down are left out. So Newton can need many iterations in a steady-state run; raise
-  `maxout_iter` if the changes still go down at the last iteration
+- Flow out through the ground, `geog_flow_type = 0`: Newton has the derivatives of $W$ with
+  respect to the heads of the top cell and of the cell directly below it. Picard takes $W$ from
+  the heads of the last iteration
+- Flow out through the ground, `geog_flow_type = 1`: both have the derivative with respect to
+  the head of the cell that loses the water. Newton also has the one with respect to the head
+  of the cell directly below. For the top cell, Picard adds that one to the diagonal of the
+  matrix, so that the matrix stays symmetric
+- Recharge: both have the derivative with respect to the head of the top cell. Newton also has
+  the one with respect to the head of the cell directly below
+- Recharge, `geog_flow_type = 1`: Newton also counts the heads of the cells further down. The
+  matrix has no term between them and the top cell. So each of these cells is taken to follow
+  the cell above it, by a ratio from the matrix of the column, and the sum is added to the term
+  between the top cell and the cell directly below it. This is left out in the iterations right
+  after a full rollback
 
 `picard_iter` chooses between them: `-1` for Picard only, `0` for Newton only, and a
 positive `N` for `N` Picard iterations, then Newton. Picard iterations are often more robust

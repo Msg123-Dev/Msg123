@@ -153,8 +153,7 @@ All terms are taken at $t^{n+1}$, except where this page says otherwise. Each fl
 
 In a run with time steps, a forcing is constant over each block of its time series, and the
 time steps end at the ends of the blocks. Some values are fixed for a whole step, from the
-heads at the start of the step: the water level on the ground surface, the part of the
-recharge held back by the relief (geography) with `geog_flow_type = 0`, the split of each
+heads at the start of the step: the water level on the ground surface, the split of each
 well rate between its cells with `well_head_type = 1`, and the recharge rejection with
 `rech_hort_type = 1` or `rech_dunn_type = 1`. In a steady-state run, all of these come from
 the current heads. Before v1.5.0, all but the water level came from the initial heads there,
@@ -233,14 +232,52 @@ $$
 r(y) = \min\left( \left( \frac{y - z_b}{R} \right)^{a}, 1 \right)
 $$
 
-with the parameter $a$ (`geoa`). Then:
+with the parameter $a$ (`geoa`). The top cell exchanges water through all the ground:
 
-- $h \ge z_t$: $r = 1$ and $\Delta h_s = \max(H_s, z_b) - h$
-- $z_b \le h < z_t$: $r = r(h)$ and $\Delta h_s = \max(H_s, z_b) - h$
+- $h \ge z_b$: $\Delta h_s = \max(H_s, z_b) - h$. When water leaves ($\Delta h_s < 0$),
+  $r = W$, the wet part of the ground (below). When water enters, $r = r(h)$
 - $h < z_b$ and $H_s > z_b$: $r = r(H_s)$ and $\Delta h_s = H_s - z_b$
 - otherwise: no exchange
 
-With geography, `surfw_type` must not be `2`.
+$r = 1$ when the relief is 0. With geography, `surfw_type` must not be `2`.
+
+$W$ comes from the pressure head $\psi(y)$ beside the top cell $c$ at each level $y$. It is
+taken from the heads of cell $c$ and of the cell $n$ connected directly below it:
+
+- At $z_1$, the top face of cell $c$ (with `krpos_type = 1`, its centre):
+  $\psi_1 = h_c - z_1$
+- At $z_0$, the bottom face of cell $c$: $\psi_0 = h_c - \lambda (h_c - h_n) - z_0$
+- Between $z_0$ and $z_1$: the straight line from $\psi_0$ to $\psi_1$
+- Above $z_1$: $\psi(y) = h_c - y$
+- Below $z_0$: $\psi(y) = h_n - y$. With `krpos_type = 1`, this starts at the centre of cell
+  $n$, and a straight line joins it to $\psi_0$
+
+$$
+\lambda = f \, \frac{l_c / K_{z,c}}{l_c / K_{z,c} + l_n / K_{z,n}}
+$$
+
+- $l_c$: the distance from the centre of cell $c$ to its bottom face
+- $l_n$: the distance from the top face of cell $n$ to its centre
+- $f$: 1 with `krpos_type = 1`. With `krpos_type = 0`, it is the thickness of cell $c$ divided
+  by $l_c$
+
+The ground is wet where $\psi(y) > 0$. $S$ is the sum of the positive pressure heads over the
+ground, each with the part of the ground $dr$ that lies at its level (in m):
+
+$$
+S(h_c, h_n) = \int \max\left( \psi(y), 0 \right) dr(y)
+$$
+
+$W$ is the wet part of the ground, averaged over heads from 0.05 m below to 0.05 m above the
+current ones (lengths in m):
+
+$$
+W = \frac{S(h_c + 0.05, \ h_n + 0.05) - S(h_c - 0.05, \ h_n - 0.05)}{0.10}
+$$
+
+When no cell is connected directly below the top cell, $W$ is $r(h)$. Before v1.11.0, it was
+$r(h)$ in every column. So all the ground below $h$ counted as wet, even where the top cell
+was unsaturated. The cell could then lose too much water and hold back too much recharge.
 
 All this is `geog_flow_type = 0` of `&set_geog`. With `geog_flow_type = 1` (added in v1.9.0),
 water leaves through the ground at every height of the column, from the deeper cells too, and
@@ -270,18 +307,21 @@ F_c(y) = K_z \, \frac{A_s}{d_{top}}
 (y - m) \left( r(m) - r(y_0) \right) \right]
 $$
 
-times a relative permeability (below). $F_c(y) = 0$ when $y \le y_0$.
+times the relative permeability $k_r$ of the cell that loses the water. $F_c(y) = 0$ when
+$y \le y_0$.
 
 - $K_z$, $A_s$, $d_{top}$: of the top cell, as above
 - $m$: the top of the water in this ground. It is $y$, or the upper end of the ground beside
   cell $c$ when $y$ is above that
-- $r(y_0)$: 0 for the lowest cell
+- $r(y_0)$: 0 for the lowest cell, and when $y_0 \le z_b$
 
 The water comes from these cells:
 
-- For the top cell, and for a cell with no cell connected directly below it (the lowest cell,
-  or a cell above an inactive cell), the water comes from cell $c$ itself. It loses
-  $k_{r,c} \, F_c(h_c)$
+- For the top cell, with a cell connected directly below it, the water comes from cell $c$
+  itself. It loses $(K_z A_s / d_{top}) \, S(h_c, h_n)$, with $S$ as above, but only over the
+  ground beside cell $c$. There is no $k_r$, because this ground is saturated
+- For a cell with no cell connected directly below it (the lowest cell, or a cell above an
+  inactive cell), the water also comes from cell $c$ itself. It loses $k_{r,c} \, F_c(h_c)$
 - For any other cell, the water comes up from the cell $n$ directly below. Cell $n$ loses
   $k_{r,n} \, F_c(h_n)$
 - Water can also stand in such a cell $c$, above a less permeable cell $n$. Its level is
@@ -293,11 +333,16 @@ $Q^{surf}$ of a cell is minus the sum of what it loses.
 
 Before v1.10.0, the water always came from cell $c$ itself, with its own head. So a deeper
 cell could lose water through the ground while it was unsaturated, with the water table far
-below. Only the top cell still can, and a cell with no cell connected directly below it.
+below. Before v1.11.0, the top cell still could. Now only a cell with no cell connected
+directly below it can.
 
-The wet part of the ground in the column, $r_w$, is the sum of $r(m) - r(y_0)$ over the cells
-where the water level $y$ is above $y_0$. Here $y$ is $h_c$ in the first case of the list, and
-$\max(h_n, h')$ for the other cells. It is the `wrat` output.
+The wet part of the ground in the column, $r_w$, is the sum of these parts. It is the `wrat`
+output:
+
+- For the top cell, with a cell connected directly below it: the part of the ground beside it
+  where $\psi(y) > 0$
+- For the other cells: $r(m) - r(y_0)$, when the water level $y$ is above $y_0$. Here $y$ is
+  $h_c$ for a cell with no cell connected directly below it, and $\max(h_n, h')$ for the rest
 
 ## Recharge, precipitation and evapotranspiration
 
@@ -312,13 +357,16 @@ $$
 Q^{rech} = g_D \, g_G \cdot \mathrm{smin}\left( R \, A_r,\ F \right)
 $$
 
-- Geography (`&set_geog`): $g_G = 1 - r(h)$, where $r$ is the function of
-  [Surface water](#surface-water) and $h$ is the head of the top cell. Recharge does not
-  enter the part of the cell where the ground is below $h$. $g_G = 1$ when $h \le z_b$, when
-  the relief is 0, and without geography. $h$ is the head at the start of the step, or the
-  current head in a steady-state run. With `geog_flow_type = 1`, $g_G = 1 - r_w$, always from
-  the current heads. For this $r_w$ only, $r(y)$ is multiplied by $x^2 (3 - 2x)$ with
-  $x = \min((y - z_b)/0.1, 1)$ (lengths in m), so that it starts smoothly from 0 at $z_b$
+- Geography (`&set_geog`): $g_G$ is the part of the ground that is not wet, from the current
+  heads; see [Surface water](#surface-water). Recharge does not enter the wet part. $g_G = 1$
+  when the relief is 0, and without geography
+  - `geog_flow_type = 0`: $g_G = 1 - W$. Before v1.11.0, it was $1 - r(h)$, and in a run with
+    time steps $h$ was the head at the start of the step
+  - `geog_flow_type = 1`: $g_G = 1 - r_w$, with two changes to $r_w$ that make it smooth. The
+    part of the top cell, with a cell connected directly below it, is $W$ for the ground
+    beside it. For any other cell, when $z_b$ lies in the ground beside it, $r(m)$ is
+    multiplied by $x^2 (3 - 2x)$. Here $x = \min((y - z_b) / \min(0.1, z_u - z_b), 1)$ (lengths
+    in m), and $z_u$ is the upper end of the ground beside the cell
 - Horton (`rech_hort_type`): $F$ is the infiltration capacity. With `rech_hort_form = 0`,
   $F = K_z A_r \max\left( 1, (z_s - h)/d_{top} \right)$, where the maximum is smoothed over
   ±10 % of $d_{top}$. With `rech_hort_form = 1`, $F = K_z A_r$. Without Horton,

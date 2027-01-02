@@ -195,9 +195,9 @@ module make_linearsystem
         call set_wetbound(offind, offrow, st_coef%dkr_dpsi, st_sol, lumat, st_coef%surd)
     else
       ! -- Set surface boundary dmat (surfbound)
-        call set_surfbound(st_coef%dkr_dpsi, st_sol, st_coef%surd, st_coef%over_sur,&
-                           st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
-                           st_coef%tran_sur)
+        call set_surfbound(offind, offrow, st_coef%dkr_dpsi, st_sol, lumat, st_coef%surd,&
+                           st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur,&
+                           st_coef%delh_s, st_coef%tran_sur)
     end if
 
     ! -- Set sea boundary dmat (seabound)
@@ -473,18 +473,23 @@ module make_linearsystem
 
   end subroutine set_lakebound
 
-  subroutine set_surfbound(dkr, st_sol, dmat, over, deri, deri_ks, delh, tran)
+  subroutine set_surfbound(conn_ind, conn_cell, dkr, st_sol, lumat_sur, dmat, over, deri,&
+                           deri_ks, delh, tran)
   !*********************************************************************************************
   ! set_surfbound -- Set surface boundary to dmat
   !*********************************************************************************************
     ! -- modules
+    use calc_function, only: calc_topcell_wrat
     ! -- inout
+    integer(I4), intent(in) :: conn_ind(0:), conn_cell(:)
     real(DP), intent(in) :: dkr(:)
     type(sol_set), intent(in) :: st_sol
+    real(DP), intent(inout) :: lumat_sur(:)
     real(DP), intent(out) :: dmat(:)
     real(DP), intent(out) :: over(:), deri(:), deri_ks(:), delh(:), tran(:)
     ! -- local
-    integer(I4) :: i
+    integer(I4) :: i, j
+    real(DP) :: wet_rati, drati, drati_next
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
@@ -527,12 +532,24 @@ module make_linearsystem
     !$omp end do
 
     if (st_time%form_switch == 1) then
-      !$omp do private(i)
-      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)
+      !$omp do private(i, j, wet_rati, drati, drati_next)
+      !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)&
+      !$acc   private(j, wet_rati, drati, drati_next)
       do i = 1, ncals
         deri_ks(i) = dkr(i)*delh(i)*tran(i)*st_sol%surf_rati(i)
-        if (delh(i) < DZERO .and. st_sol%head_new(i) < st_hydr%surf_top(i) .and.&
-            st_hydr%surf_reli(i) /= DZERO) then
+        if (delh(i) < DZERO .and. st_hydr%surf_reli(i) /= DZERO .and.&
+            st_geom%cell_down(i) > 0) then
+          ! -- Calculate wet part of the ground beside the top cell (topcell_wrat)
+            call calc_topcell_wrat(i, st_sol%head_new, st_schm%rech_geog_hwid, wet_rati, drati,&
+                               drati_next)
+          deri_ks(i) = deri_ks(i) + tran(i)*st_sol%rel_perm(i)*delh(i)*drati
+          do j = conn_ind(i-1)+1, conn_ind(i)
+            if (conn_cell(j) == st_geom%cell_down(i)) then
+              lumat_sur(j) = lumat_sur(j) + tran(i)*st_sol%rel_perm(i)*delh(i)*drati_next
+            end if
+          end do
+        else if (delh(i) < DZERO .and. st_sol%head_new(i) < st_hydr%surf_top(i) .and.&
+                 st_hydr%surf_reli(i) /= DZERO) then
           deri_ks(i) = deri_ks(i) + tran(i)*st_sol%rel_perm(i)*delh(i)*&
                            st_hydr%surf_parm(i)*st_sol%surf_rati(i)/&
                            (st_sol%head_new(i)-st_hydr%surf_bott(i))
@@ -565,7 +582,7 @@ module make_linearsystem
     real(DP), intent(out) :: dmat_wet(:)
     ! -- local
     integer(I4) :: i, j, c, n, up_cell
-    real(DP) :: cond, dkr_val, wet_rati, wet_head, next_rati, next_head
+    real(DP) :: cond, perm, dperm, wet_rati, wet_head, next_rati, next_head, dhead_next
     !-------------------------------------------------------------------------------------------
     !$omp parallel
     !$omp do private(i)
@@ -575,25 +592,32 @@ module make_linearsystem
     end do
     !$omp end do
 
-    !$omp do private(i, j, c, n, up_cell, cond, dkr_val, wet_rati, wet_head)&
-    !$omp&   private(next_rati, next_head)
+    !$omp do private(i, j, c, n, up_cell, cond, perm, dperm, wet_rati, wet_head)&
+    !$omp&   private(next_rati, next_head, dhead_next)
     !$acc parallel loop gang vector if(gpu_now .and. ncals > 0) default(present)&
-    !$acc   private(j, c, n, up_cell, cond, dkr_val, wet_rati, wet_head, next_rati, next_head)
+    !$acc   private(j, c, n, up_cell, cond, perm, dperm, wet_rati, wet_head, next_rati,&
+    !$acc   next_head, dhead_next)
     do i = 1, ncals
       c = i ; up_cell = 0 ; cond = st_hydr%hydf_surf(i)*st_hydr%abyd_surf(i)
       do while (c > 0)
-        n = st_geom%cell_next(c) ; dkr_val = merge(dkr(c), DZERO, st_time%form_switch == 1)
-        dmat_wet(c) = -cond*(st_sol%rel_perm(c)*st_sol%surf_rati(c)+dkr_val*delh_s(c))
-        if (st_time%form_switch == 1) then
+        n = st_geom%cell_next(c) ; perm = st_sol%rel_perm(c)
+        dperm = merge(dkr(c), DZERO, st_time%form_switch == 1)
+        if (up_cell == 0 .and. st_geom%cell_down(c) > 0) then
+          perm = DONE ; dperm = DZERO
+        end if
+        dmat_wet(c) = -cond*(perm*st_sol%surf_rati(c)+dperm*delh_s(c))
+        ! -- Calculate wet ground beside a cell (wet_ground)
           call calc_wet_ground(i, c, up_cell, st_sol%head_new, wet_rati, wet_head, next_rati,&
-                               next_head)
-          if (wet_rati > DZERO .and. next_rati > DZERO) then
-            do j = conn_ind(c-1)+1, conn_ind(c)
-              if (conn_cell(j) == n) then
-                lumat_wet(j) = lumat_wet(j) + cond*st_sol%rel_perm(c)*next_rati
-              end if
-            end do
-          end if
+                               next_head, dhead_next)
+        if (st_time%form_switch == 1 .and. abs(dhead_next) > DZERO) then
+          do j = conn_ind(c-1)+1, conn_ind(c)
+            if (conn_cell(j) == n) then
+              lumat_wet(j) = lumat_wet(j) - cond*perm*dhead_next
+            end if
+          end do
+        else if (st_time%form_switch /= 1 .and. up_cell == 0) then
+          ! the matrix of the Picard iteration stays symmetric
+          dmat_wet(c) = dmat_wet(c) - cond*perm*dhead_next
         end if
         up_cell = c ; c = n
       end do
@@ -845,9 +869,9 @@ module make_linearsystem
       else if (rej_flag .and. st_forc%calc_rech(i) > DZERO) then
         call calc_rech_rej(i, s, st_sol%head_new, rech_val, dqval=drech_fact, dqnext=drech_next)
         dmat_rec(s) = drech_fact
-        if (st_schm%geog_flow_type == 1 .and. st_time%form_switch == 1) then
+        if (st_time%form_switch == 1 .and. abs(drech_next) > DZERO) then
           do j = offind(s-1)+1, offind(s)
-            if (offrow(j) == st_geom%cell_next(s)) then
+            if (offrow(j) == st_geom%cell_down(s)) then
               lumat_rec(j) = lumat_rec(j) + drech_next
             end if
           end do

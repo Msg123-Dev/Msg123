@@ -250,7 +250,7 @@ module types_module
     real(DP), allocatable :: read_init(:)
     real(DP), allocatable :: surf_bott(:), surf_reli(:), surf_parm(:)
     real(DP), allocatable :: surf_parb(:), surf_drain(:), wet_bott_rati(:), wet_cell_head(:)
-    real(DP), allocatable :: surf_mean(:), bott_loss(:)
+    real(DP), allocatable :: surf_mean(:), bott_loss(:), loss_rati(:)
     real(DP), allocatable :: sat_hydf(:), hydf_surf(:), abyd_surf(:), abyd_well(:)
     real(DP), allocatable :: well_rati(:), deri_well(:)
     real(DP), allocatable :: open_top(:), open_bott(:), wcell_bott(:)

@@ -253,7 +253,7 @@ taken from the heads of cell $c$ and of the cell $n$ connected directly below it
   $n$, and a straight line joins it to $\psi_0$
 
 $$
-\lambda = f \, \frac{l_c / K_{z,c}}{l_c / K_{z,c} + l_n / K_{z,n}}
+\lambda = \min\left( f \, \frac{l_c / K_{z,c}}{l_c / K_{z,c} + l_n / K_{z,n}}, \ 1 \right)
 $$
 
 - $l_c$: the distance from the centre of cell $c$ to its bottom face

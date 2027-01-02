@@ -71,7 +71,7 @@ module types_module
     real(DP), allocatable :: cell_top(:)
     real(DP), allocatable :: cell_cent(:)
     real(DP), allocatable :: cell_bot(:)
-    integer(I4), allocatable :: cell_down(:), cell_next(:)
+    integer(I4), allocatable :: cell_down(:), cell_next(:), cell_prev(:)
     real(DP), allocatable :: dis2face(:,:), face_area(:,:), area_r(:)
     real(DP), allocatable :: cell_lenx(:), cell_leny(:)
   end type geom_set
@@ -345,7 +345,7 @@ module types_module
     real(DP), allocatable :: rel_lak(:), tran_lak(:), dkr_lak(:)
     real(DP), allocatable :: over_sur(:), deri_s(:), deri_ks_sur(:), delh_s(:), tran_sur(:)
     real(DP), allocatable :: deri_sea(:), deri_ks_sea(:), delh_sea(:)
-    real(DP), allocatable :: rel_sea(:), tran_sea(:)
+    real(DP), allocatable :: rel_sea(:), tran_sea(:), deri_wrat(:)
   end type coef_set
 
   type :: matrix_int

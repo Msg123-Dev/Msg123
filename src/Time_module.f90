@@ -57,7 +57,7 @@ module time_module
     !$acc enter data copyin(st_time, st_sim, st_ctrl) if(gpu_run)
     !$acc enter data copyin(st_geom%cell_vol, st_geom%surf_elev, st_geom%cell_top,&
     !$acc   st_geom%cell_cent, st_geom%cell_bot, st_geom%cell_down, st_geom%cell_next,&
-    !$acc   st_hydr%loss_rati, st_hydr%surf_parb, st_hydr%surf_drain,&
+    !$acc   st_geom%cell_prev, st_hydr%loss_rati, st_hydr%surf_parb, st_hydr%surf_drain,&
     !$acc   st_hydr%wet_bott_rati, st_hydr%wet_cell_head, st_hydr%bott_loss, st_hydr%read_vana,&
     !$acc   st_hydr%read_vann, st_hydr%read_resi, st_hydr%read_spst, st_hydr%read_pors,&
     !$acc   st_hydr%surf_bott, st_hydr%surf_reli, st_hydr%surf_parm, st_hydr%surf_top,&

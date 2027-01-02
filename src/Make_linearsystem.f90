@@ -10,6 +10,7 @@ module make_linearsystem
   use set_condition, only: st_hydr, st_bcnd
   use prep_calculation, only: st_time
   use assign_boundary, only: st_forc
+  use calc_function, only: calc_rech_rej
 #ifdef MPI_MSG
   use utility_module, only: st_mpi
   use mpi_solve, only: senrec_rvectv
@@ -40,7 +41,7 @@ module make_linearsystem
     allocate(st_coef%dmats(ncalc))
     allocate(st_coef%rivd(ncalc), st_coef%lakd(ncalc), st_coef%recd(ncalc))
     allocate(st_coef%surd(st_bcnd%surf_num))
-    allocate(st_coef%weld(ncalc))
+    allocate(st_coef%weld(ncalc), st_coef%deri_wrat(ncalc))
     allocate(st_coef%over_riv(st_bcnd%rive_num), st_coef%deri_r(st_bcnd%rive_num))
     allocate(st_coef%deri_ks_riv(st_bcnd%rive_num), st_coef%delh_r(st_bcnd%rive_num))
     allocate(st_coef%rel_riv(st_bcnd%rive_num), st_coef%dkr_riv(st_bcnd%rive_num))
@@ -57,7 +58,7 @@ module make_linearsystem
 
   end subroutine allocate_matvec
 
-  subroutine make_matvec(prev_func, fscal, qext, st_coef, st_sol, st_mat)
+  subroutine make_matvec(prev_func, d_flag, fscal, qext, st_coef, st_sol, st_mat)
   !*********************************************************************************************
   ! make_matvec -- Make matrix and vector
   !*********************************************************************************************
@@ -66,6 +67,7 @@ module make_linearsystem
     use make_amg_matrix, only: make_amgmat
     ! -- inout
     real(DP), intent(in) :: prev_func(:)
+    logical, intent(in) :: d_flag
     real(DP), intent(inout) :: fscal(:), qext
     type(coef_set), intent(inout) :: st_coef
     type(sol_set), intent(inout) :: st_sol
@@ -104,6 +106,12 @@ module make_linearsystem
     ! -- Make matrix (matrix)
       call make_matrix(st_mat%nreg_num, st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
                        st_sol, st_coef, st_mat%array_var(1)%dmat, st_mat%array_var(1)%lumat)
+    if (d_flag .and. st_schm%geog_flow_type == 1 .and. st_schm%rech_geog_type /= 0) then
+      ! -- Add slope of recharge by the deeper cells (deep_rech)
+        call add_deep_rech(st_mat%crs_index(1)%offind, st_mat%crs_index(1)%offrow,&
+                           st_sol%head_new, st_mat%array_var(1)%dmat,&
+                           st_mat%array_var(1)%lumat, st_coef%deri_wrat)
+    end if
 
 #ifdef MPI_MSG
     if (st_mpi%totn /= 1) then
@@ -813,7 +821,7 @@ module make_linearsystem
   ! set_rechbound -- Set recharge boundary to dmat
   !*********************************************************************************************
     ! -- modules
-    use calc_function, only: calc_rech_fact, calc_rech_rej
+    use calc_function, only: calc_rech_fact
     ! -- inout
     integer(I4), intent(in) :: offind(0:), offrow(:)
     type(sol_set), intent(in) :: st_sol
@@ -881,5 +889,65 @@ module make_linearsystem
     !$omp end parallel do
 
   end subroutine set_rechbound
+
+  subroutine add_deep_rech(offind, offrow, cell_head, diamat, lumat, dwrat)
+  !*********************************************************************************************
+  ! add_deep_rech -- Add slope of recharge by the heads of the deeper cells to the next cell
+  !*********************************************************************************************
+    ! -- modules
+    use calc_function, only: calc_column_wrat
+    ! -- inout
+    integer(I4), intent(in) :: offind(0:), offrow(:)
+    real(DP), intent(in) :: cell_head(:), diamat(:)
+    real(DP), intent(inout) :: lumat(:), dwrat(:)
+    ! -- local
+    integer(I4) :: i, s, c, j, up_cell, low_cell
+    real(DP) :: rech_val, dry_rech, rati, drati, drati_next, upper_val, lower_val, diag_val
+    real(DP) :: follow_rati, slope
+    !-------------------------------------------------------------------------------------------
+    !$omp parallel do private(i, s, c, j, up_cell, low_cell, rech_val, dry_rech, rati, drati)&
+    !$omp&            private(drati_next, upper_val, lower_val, diag_val, follow_rati, slope)
+    !$acc parallel loop gang vector if(gpu_now .and. st_bcnd%rech_num > 0) default(present)&
+    !$acc   private(s, c, j, up_cell, low_cell, rech_val, dry_rech, rati, drati, drati_next,&
+    !$acc   upper_val, lower_val, diag_val, follow_rati, slope)
+    do i = 1, st_bcnd%rech_num
+      s = st_bcnd%rech2cals(i) ; c = s ; low_cell = 0 ; slope = DZERO ; follow_rati = DZERO
+      if (st_forc%calc_rech(i) > DZERO) then
+        call calc_rech_rej(i, s, cell_head, rech_val, dryval=dry_rech)
+        ! -- Calculate wet part of the ground of a column (column_wrat)
+          call calc_column_wrat(s, cell_head, st_schm%rech_geog_hwid, rati, drati, drati_next,&
+                                dwrat)
+        do while (st_geom%cell_next(c) > 0)
+          c = st_geom%cell_next(c) ; slope = max(slope, dwrat(c))
+        end do
+      end if
+      if (slope > DZERO) then
+        ! each cell follows the cell above it by the ratio from the matrix of the column
+        slope = DZERO
+        do while (st_geom%cell_prev(c) /= s)
+          up_cell = st_geom%cell_prev(c) ; upper_val = DZERO ; lower_val = DZERO
+          do j = offind(c-1)+1, offind(c)
+            if (offrow(j) == up_cell) then
+              upper_val = lumat(j)
+            else if (offrow(j) == low_cell) then
+              lower_val = lumat(j)
+            end if
+          end do
+          diag_val = diamat(c) + lower_val*follow_rati ; follow_rati = DZERO
+          if (diag_val < DZERO) then
+            follow_rati = min(max(-upper_val/diag_val, DZERO), DONE)
+          end if
+          slope = (slope+dwrat(c))*follow_rati ; low_cell = c ; c = up_cell
+        end do
+        do j = offind(s-1)+1, offind(s)
+          if (offrow(j) == c) then
+            lumat(j) = lumat(j) - dry_rech*slope
+          end if
+        end do
+      end if
+    end do
+    !$omp end parallel do
+
+  end subroutine add_deep_rech
 
 end module make_linearsystem

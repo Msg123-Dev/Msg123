@@ -94,7 +94,7 @@ module nonlinear_solution
     real(DP) :: res_fact, step_pnorm, step_lmax, step_change, res_floor2, res_rati
     logical :: back_flag, res_flag, maxs_flag, stagn_flag, cycle_flag
     logical :: head_change_flag, wpass_flag, beta_flag, pic_retry_flag, floor_step_flag
-    logical :: head_pass_flag, column_flag, column_done
+    logical :: head_pass_flag, column_flag, column_done, deep_flag
 #ifdef MPI_MSG
     real(DP) :: sum_l2
     real(DP) :: var_max, unk_max, var_abs_max
@@ -133,7 +133,7 @@ module nonlinear_solution
     !$acc   st_coef%tran_lak, st_coef%dkr_lak, st_coef%over_sur, st_coef%deri_s,&
     !$acc   st_coef%deri_ks_sur, st_coef%delh_s, st_coef%tran_sur, st_coef%deri_sea,&
     !$acc   st_coef%deri_ks_sea, st_coef%delh_sea, st_coef%rel_sea, st_coef%tran_sea,&
-    !$acc   st_coef%weld, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
+    !$acc   st_coef%weld, st_coef%deri_wrat, new_func, jacvec, func_scal, res_wgt) if(gpu_now)
 #endif
     conv_fnum = st_out_fnum%conv ; eater = DHALF ; maxstep_run = 0
     head_change_flag = .false. ; floor_step_flag = .false. ; head_pass_flag = .false.
@@ -191,8 +191,10 @@ module nonlinear_solution
           call calc_surfw(st_sol)
       end if
 
+      ! leave out the slopes to the deeper cells after a full rollback
+      deep_flag = st_time%form_switch == 1 .and. roll_run == 0
       ! -- Make coefficients matrix and constant vector (matvec)
-        call make_matvec(new_func, func_scal, qext_sum, st_coef, st_sol, st_mat)
+        call make_matvec(new_func, deep_flag, func_scal, qext_sum, st_coef, st_sol, st_mat)
 
       if (st_sim%sim_type == -1 .and. st_ctrl%conv_type == 1) then
         if (st_time%out_iter == 1) then
@@ -632,7 +634,7 @@ module nonlinear_solution
     !$acc   st_coef%over_sur, st_coef%deri_s, st_coef%deri_ks_sur, st_coef%delh_s,&
     !$acc   st_coef%tran_sur, st_coef%deri_sea, st_coef%deri_ks_sea, st_coef%delh_sea,&
     !$acc   st_coef%rel_sea, st_coef%tran_sea, new_func, jacvec, func_scal, st_coef%weld,&
-    !$acc   res_wgt) if(gpu_now)
+    !$acc   st_coef%deri_wrat, res_wgt) if(gpu_now)
     !$acc exit data delete(st_sol, st_coef) if(gpu_now)
     gpu_now = .false.
 #endif

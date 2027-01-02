@@ -107,7 +107,7 @@ module calc_function
 
   subroutine set_wet_cell()
   !*********************************************************************************************
-  ! set_wet_cell -- Set next cell below in the column and wet ground between the cell faces
+  ! set_wet_cell -- Set next cells in the column and wet ground between the cell faces
   !*********************************************************************************************
     ! -- modules
     use utility_module, only: gmap_get
@@ -119,13 +119,13 @@ module calc_function
     integer(I4) :: i, k, c, n, nijk, i_num, j_num, up_cell
     real(DP) :: up_level, bott_level, bott_rati
     !-------------------------------------------------------------------------------------------
-    allocate(st_geom%cell_next(ncalc))
+    allocate(st_geom%cell_next(ncalc), st_geom%cell_prev(ncalc))
     allocate(st_hydr%wet_bott_rati(ncalc), st_hydr%wet_cell_head(ncalc))
     allocate(st_hydr%bott_loss(ncalc))
     !$omp parallel
     !$omp do private(i)
     do i = 1, ncalc
-      st_geom%cell_next(i) = 0
+      st_geom%cell_next(i) = 0 ; st_geom%cell_prev(i) = 0
       st_hydr%wet_bott_rati(i) = DZERO ; st_hydr%wet_cell_head(i) = DZERO
       st_hydr%bott_loss(i) = DZERO ; n = st_geom%cell_down(i)
       ! head lost down to the cell bottom by the water that the cell below lets through
@@ -144,7 +144,7 @@ module calc_function
         nijk = (st_grid%nx*st_grid%ny)*(k-1) + st_grid%nx*(j_num-1) + i_num
         c = gmap_get(st_conn%glo2loc_map, nijk)
         if (c /= 0 .and. c <= ncalc) then
-          st_geom%cell_next(up_cell) = c ; up_cell = c
+          st_geom%cell_next(up_cell) = c ; st_geom%cell_prev(c) = up_cell ; up_cell = c
         end if
       end do
 
@@ -643,7 +643,7 @@ module calc_function
 
   end subroutine calc_rech_fact
 
-  subroutine calc_rech_rej(rnum, snum, head_val, qval, gval, sval, dqval, dqnext)
+  subroutine calc_rech_rej(rnum, snum, head_val, qval, gval, sval, dqval, dqnext, dryval)
   !*********************************************************************************************
   ! calc_rech_rej -- Calculate positive recharge left after horton and dunne rejection
   !*********************************************************************************************
@@ -653,7 +653,7 @@ module calc_function
     integer(I4), intent(in) :: rnum, snum
     real(DP), intent(in) :: head_val(:)
     real(DP), intent(out) :: qval
-    real(DP), intent(out), optional :: gval, sval, dqval, dqnext
+    real(DP), intent(out), optional :: gval, sval, dqval, dqnext, dryval
     ! -- local
     real(DP) :: rech_val, dunn_fact, ddunn_fact, fcap, dfcap, smin_val, dsmin, dsmin_next
     real(DP) :: geog_fact, dgeog_fact, dgeog_next
@@ -682,6 +682,9 @@ module calc_function
       dsmin = dsmin*dfcap
     end if
     dsmin = geog_fact*dsmin + smin_val*dgeog_fact ; dsmin_next = smin_val*dgeog_next
+    if (present(dryval)) then
+      dryval = dunn_fact*smin_val
+    end if
     smin_val = smin_val*geog_fact
 
     qval = dunn_fact*smin_val
@@ -1455,7 +1458,7 @@ module calc_function
 
   end subroutine calc_wet_head
 
-  subroutine calc_column_wrat(snum, head, rise, wrat, dwrat, dwrat_next)
+  subroutine calc_column_wrat(snum, head, rise, wrat, dwrat, dwrat_next, dwrat_cell)
   !*********************************************************************************************
   ! calc_column_wrat -- Calculate wet part of the ground of a column
   !*********************************************************************************************
@@ -1466,6 +1469,7 @@ module calc_function
     real(DP), intent(in) :: head(:)
     real(DP), intent(in) :: rise
     real(DP), intent(out) :: wrat, dwrat, dwrat_next
+    real(DP), intent(inout), optional :: dwrat_cell(:)
     ! -- local
     integer(I4) :: c, n, up_cell, head_cell
     real(DP) :: bott_level, bott_rati, up_level, up_rati, rati, drati, wet_level, start_len
@@ -1476,6 +1480,9 @@ module calc_function
       bott_level = st_hydr%surf_bott(snum) ; bott_rati = st_hydr%wet_bott_rati(c)
       if (st_geom%cell_next(c) > 0) then
         bott_level = max(st_geom%cell_bot(c), bott_level)
+        if (present(dwrat_cell)) then
+          dwrat_cell(st_geom%cell_next(c)) = DZERO
+        end if
       end if
       wet_level = head(c) ; head_cell = c ; n = st_geom%cell_down(c)
       if (up_cell > 0 .and. n > 0) then
@@ -1503,6 +1510,8 @@ module calc_function
           dwrat = drati
         else if (head_cell == st_geom%cell_next(snum)) then
           dwrat_next = dwrat_next + drati
+        else if (present(dwrat_cell)) then
+          dwrat_cell(head_cell) = dwrat_cell(head_cell) + drati
         end if
       end if
       up_cell = c ; up_level = st_geom%cell_bot(c) ; up_rati = bott_rati

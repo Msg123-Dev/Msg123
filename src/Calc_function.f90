@@ -98,6 +98,8 @@ module calc_function
         if (st_schm%krpos_type /= 1) then
           st_hydr%loss_rati(i) = st_hydr%loss_rati(i)*&
                                  (st_geom%cell_top(i)-st_geom%cell_bot(i))/half_dis
+          ! the head at the cell bottom stays between the two heads
+          st_hydr%loss_rati(i) = min(st_hydr%loss_rati(i), DONE)
         end if
       end if
     end do
